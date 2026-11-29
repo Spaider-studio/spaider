@@ -43,7 +43,7 @@ Per-developer setup
    Capture the returned ``api_key``.
 
 2. Add the server to your Claude Code user config ``~/.claude.json`` (or run
-   ``claude mcp add --scope user --transport http spaider <url> --header ...``)::
+   ``spaider mcp install``, which does it without putting the key on a command line)::
 
        {
          "mcpServers": {

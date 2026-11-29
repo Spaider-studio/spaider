@@ -16,3 +16,14 @@ def isolate_config(tmp_path, monkeypatch):
 def no_real_claude(monkeypatch):
     """A test never runs the real `claude` binary of whoever runs the tests."""
     monkeypatch.setattr("spaider_cli.lib.mcp._claude_binary", lambda: None)
+    # Tests may run from inside a Claude Code session; each test decides that itself.
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_real_home(tmp_path, monkeypatch):
+    """Path.home() is a temp folder, so no test can touch the real ~/.claude.json or ~/.claude."""
+    home = tmp_path / "isolated-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))

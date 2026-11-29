@@ -42,8 +42,9 @@ The resulting `opencode.json` looks like:
 }
 ```
 
-> `opencode.json` (and `./.mcp.json` for project-scoped Claude Code) holds a
-> secret bearer token. Add it to `.gitignore` if you write it into a repo.
+> `opencode.json` holds a secret bearer token. Add it to `.gitignore` if you
+> write it into a repo. (Project-scoped Claude Code keeps its key in Claude
+> Code's private local scope instead, never in a repo file.)
 
 Restart OpenCode; it will list and call `spaider.query`, `spaider.ingest_fact`,
 `spaider.list_recent`, and `spaider.feedback`.

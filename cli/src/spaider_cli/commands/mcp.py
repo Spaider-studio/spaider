@@ -68,8 +68,9 @@ def install(
         "--scope",
         help=(
             "claude-code / opencode only. user = global config (default; same "
-            "agent memory in every repo). project = write into THIS repo so it "
-            "uses its own agent memory, overriding the global one."
+            "agent memory in every repo). project = THIS repo uses its own agent "
+            "memory, overriding the global one. For claude-code the key is stored "
+            "privately (Claude Code's local scope), never in a repo file."
         ),
     ),
     name: str = typer.Option(
@@ -84,9 +85,10 @@ def install(
         True,
         "--claude-cli/--no-claude-cli",
         help=(
-            "claude-code user scope only. By default `claude mcp add` writes the "
-            "entry when the claude binary exists. --no-claude-cli edits "
-            "~/.claude.json directly, which keeps the key off the command line."
+            "claude-code only. By default `claude mcp add-json` writes the entry "
+            "(key on stdin, never on the command line) when the claude binary "
+            "exists and this is not run inside a Claude Code session. "
+            "--no-claude-cli always edits ~/.claude.json directly."
         ),
     ),
 ) -> None:
@@ -173,8 +175,10 @@ def migrate(
     """Move what older versions wrote where Claude Code never looked.
 
     MCP servers in ~/.claude/.mcp.json go to ~/.claude.json, and the flat
-    skills/spaider.md becomes skills/spaider/SKILL.md. Keys are kept as they are
-    and are not rotated or printed. Every changed file is backed up first.
+    skills/spaider.md becomes skills/spaider/SKILL.md. With --scope project,
+    SpAIder's entries in this repo's .mcp.json (a key in a file meant to be
+    committed) move to Claude Code's private local scope. Keys are kept as they
+    are and are not rotated or printed. Every changed file is backed up first.
     """
     if scope not in ("user", "project"):
         err_console.print(f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project.")
@@ -234,17 +238,25 @@ def _ensure_agent_key(name: str) -> str:
 def _print_migration(report: mcp_lib.MigrationReport, *, dry_run: bool = False) -> None:
     """Names and paths only. Entries carry bearer tokens and are never printed."""
     verb = "would move" if dry_run else "moved"
+    source = report.source or Path("~/.claude/.mcp.json")
     if report.moved_servers:
-        console.print(f"  {verb} MCP servers to ~/.claude.json: [bold]{', '.join(report.moved_servers)}[/]")
+        console.print(
+            f"  {verb} MCP servers from {source} to ~/.claude.json: [bold]{', '.join(report.moved_servers)}[/]"
+        )
     if report.skill_moved:
         console.print(f"  {verb} the skill to skills/spaider/SKILL.md")
     if report.conflicts:
         console.print(
-            "[yellow]![/] left in ~/.claude/.mcp.json because ~/.claude.json already has a different entry "
+            f"[yellow]![/] left in {source} because ~/.claude.json already has a different entry "
             f"of that name: [bold]{', '.join(report.conflicts)}[/]"
         )
     for backup in report.backups:
         console.print(f"  backup of : [dim]{backup}[/]")
+    if report.secret_in_git:
+        console.print(
+            f"[red]![/] {source.name} is or was tracked by git, so the key may be in this repo's history. "
+            "Rotate it: [bold]spaider agent rotate-key <agent>[/], then re-run [bold]spaider mcp install[/]."
+        )
 
 
 def _report_claude_code(
@@ -267,10 +279,9 @@ def _report_claude_code(
     if report.migration is not None:
         _print_migration(report.migration)
     if scope == "project":
-        console.print()
         console.print(
-            "[yellow]![/] [bold].mcp.json[/] holds a secret Bearer token — add it "
-            "to this repo's [bold].gitignore[/] so it is never committed."
+            "  [dim]The key is in Claude Code's private local scope for this repo, "
+            "not in a repo file, so it can't be committed.[/]"
         )
     console.print()
     console.print(
