@@ -1,12 +1,14 @@
-"""Claude Code reads MCP servers from ``~/.claude.json`` (user scope) and ``<repo>/.mcp.json`` (project scope),
-and skills only from ``skills/<name>/SKILL.md``. Earlier versions wrote ``~/.claude/.mcp.json`` and a flat
-``skills/spaider.md``, which Claude Code never loaded. These tests run against a temporary HOME and a fake
-``claude`` binary; nothing touches the real ``~/.claude``."""
+"""Claude Code reads MCP servers from ``~/.claude.json``: top-level (user scope) and under ``projects`` (local
+scope, private to one repo), and skills only from ``skills/<name>/SKILL.md``. Earlier versions wrote
+``~/.claude/.mcp.json`` and a flat ``skills/spaider.md``, which Claude Code never loaded, and put the project
+key into the repo's ``.mcp.json``, a file meant to be committed. These tests run against a temporary HOME and a
+fake ``claude`` binary; nothing touches the real ``~/.claude``."""
 from __future__ import annotations
 
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -26,16 +28,26 @@ def entry(key: str = KEY) -> dict:
 
 
 def fake_claude(tmp_path: Path, monkeypatch, *, exit_code: int = 0) -> Path:
-    """A `claude` that only records how it was called. Returns the log file."""
+    """A `claude` that only records how it was called: per call its arguments, HOME and working
+    directory, and what it got on stdin when the last argument is ``-``. Returns the log file."""
     log = tmp_path / "claude-calls.log"
     script = tmp_path / "bin" / "claude"
     script.parent.mkdir()
     script.write_text(
-        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\nprintf "HOME=%s\\n" "$HOME" >> "{log}"\nexit {exit_code}\n'
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        f'printf "HOME=%s\\n" "$HOME" >> "{log}"\n'
+        f'printf "PWD=%s\\n" "$(pwd -P)" >> "{log}"\n'
+        f'case "$*" in *" -") cat >> "{stdin_log(log)}" ;; esac\n'
+        f"exit {exit_code}\n"
     )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr("spaider_cli.lib.mcp._claude_binary", lambda: str(script))
     return log
+
+
+def stdin_log(log: Path) -> Path:
+    return log.with_name("claude-stdin.log")
 
 
 @pytest.fixture
@@ -57,6 +69,11 @@ def load(path: Path) -> dict:
 
 def backups(directory: Path, prefix: str) -> list[Path]:
     return sorted(directory.glob(f"{prefix}.*.bak"))
+
+
+def local_servers(home: Path, repo: Path) -> dict:
+    """The servers of Claude Code's local scope for ``repo``."""
+    return load(home / ".claude.json")["projects"][str(repo.resolve())]["mcpServers"]
 
 
 # ---------------------------------------------------------------------------
@@ -108,16 +125,27 @@ class TestUserScopeWithoutClaudeBinary:
 
 
 class TestUserScopeWithClaudeBinary:
-    def test_uses_claude_mcp_add_with_user_scope(self, home, tmp_path, monkeypatch):
+    def test_uses_claude_mcp_add_json_with_the_key_on_stdin(self, home, tmp_path, monkeypatch):
         log = fake_claude(tmp_path, monkeypatch)
         report = mcp_lib.install_for_claude_code(url=URL, api_key=KEY, home=home)
         calls = log.read_text(encoding="utf-8").splitlines()
         assert report.config_method == "claude-cli"
-        # An existing name is removed first, otherwise `claude mcp add` refuses it.
+        # An existing name is removed first, otherwise `claude mcp add-json` refuses it.
         assert calls[0] == "mcp remove --scope user spaider"
-        assert calls[2] == f"mcp add --scope user --transport http spaider {URL} --header Authorization: Bearer {KEY}"
-        assert calls[3] == f"HOME={home}"  # it edits this home, not the real one
+        assert calls[3] == "mcp add-json --scope user spaider -"
+        assert calls[4] == f"HOME={home}"  # it edits this home, not the real one
+        # The key is never on a command line, where other local users could read it.
+        assert KEY not in log.read_text(encoding="utf-8")
+        assert json.loads(stdin_log(log).read_text(encoding="utf-8")) == entry()
         assert not (home / ".claude.json").exists()  # claude did the writing, we did not
+
+    def test_inside_a_claude_code_session_the_file_is_edited_instead(self, home, tmp_path, monkeypatch):
+        # There `claude mcp add-json` refuses stdin, so the binary is not even tried.
+        log = fake_claude(tmp_path, monkeypatch)
+        monkeypatch.setenv("CLAUDECODE", "1")
+        report = mcp_lib.install_for_claude_code(url=URL, api_key=KEY, home=home)
+        assert report.config_method == "file" and not log.exists()
+        assert load(home / ".claude.json")["mcpServers"]["spaider"] == entry()
 
     def test_falls_back_to_the_file_when_claude_fails(self, home, tmp_path, monkeypatch):
         fake_claude(tmp_path, monkeypatch, exit_code=1)
@@ -137,18 +165,36 @@ class TestUserScopeWithClaudeBinary:
 
 
 class TestProjectScope:
-    def test_writes_mcp_json_and_a_nested_skill_and_leaves_the_home_alone(self, home, tmp_path):
+    def test_the_key_goes_to_the_private_local_scope_and_never_into_the_repo(self, home, tmp_path):
         repo = tmp_path / "repo"
         repo.mkdir()
         write_json(repo / ".mcp.json", {"mcpServers": {"other": {"command": "x"}}})
+        project = {str(repo.resolve()): {"allowedTools": ["Bash"]}}
+        write_json(home / ".claude.json", {"numStartups": 3, "projects": project})
 
         report = mcp_lib.install_for_claude_code(url=URL, api_key=KEY, scope="project", project_root=repo, home=home)
 
-        assert load(repo / ".mcp.json")["mcpServers"] == {"other": {"command": "x"}, "spaider": entry()}
+        assert load(repo / ".mcp.json") == {"mcpServers": {"other": {"command": "x"}}}  # the repo file is untouched
+        assert local_servers(home, repo) == {"spaider": entry()}
+        data = load(home / ".claude.json")
+        assert data["numStartups"] == 3 and data["projects"][str(repo.resolve())]["allowedTools"] == ["Bash"]
+        assert "mcpServers" not in data  # not the user scope, so other repos don't get this memory
+        assert report.config_path == home / ".claude.json" and report.config_method == "file"
         assert report.skill_path == repo / ".claude" / "skills" / "spaider" / "SKILL.md"
         assert report.skill_path.read_text(encoding="utf-8").startswith("---\nname: spaider\n")
-        assert report.config_method is None
-        assert list(home.iterdir()) == []  # nothing in the user's home
+        assert not any(KEY in p.read_text(encoding="utf-8") for p in repo.rglob("*") if p.is_file())
+
+    def test_uses_claude_mcp_add_json_with_local_scope_from_the_repo(self, home, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        log = fake_claude(tmp_path, monkeypatch)
+        report = mcp_lib.install_for_claude_code(url=URL, api_key=KEY, scope="project", project_root=repo, home=home)
+        calls = log.read_text(encoding="utf-8").splitlines()
+        assert report.config_method == "claude-cli"
+        assert calls[0] == "mcp remove --scope local spaider" and calls[2] == f"PWD={repo.resolve()}"
+        assert calls[3] == "mcp add-json --scope local spaider -" and calls[5] == f"PWD={repo.resolve()}"
+        assert KEY not in log.read_text(encoding="utf-8")
+        assert json.loads(stdin_log(log).read_text(encoding="utf-8")) == entry()
 
     def test_a_flat_project_skill_moves_to_the_loadable_path(self, tmp_path):
         old = tmp_path / ".claude" / "skills" / "spaider.md"
@@ -158,6 +204,77 @@ class TestProjectScope:
         assert report.skill_moved and not old.exists()
         assert (tmp_path / ".claude" / "skills" / "spaider" / "SKILL.md").read_text(encoding="utf-8") == "OLD"
         assert backups(old.parent, "spaider.md")[0].read_text(encoding="utf-8") == "OLD"
+
+
+class TestProjectMigration:
+    """Versions up to 0.2.1 put the key into the repo's .mcp.json. SpAIder's own entries move to the
+    local scope; everything else in that shared file stays."""
+
+    @staticmethod
+    def repo_with(tmp_path: Path, servers: dict, **extra) -> Path:
+        repo = tmp_path / "repo"
+        write_json(repo / ".mcp.json", {"mcpServers": servers, **extra})
+        return repo
+
+    def test_spaider_entries_leave_the_repo_and_other_servers_stay(self, home, tmp_path):
+        github = {"type": "http", "url": "https://api.github.com/mcp", "headers": {"Authorization": "Bearer ghp_x"}}
+        repo = self.repo_with(tmp_path, {"spaider": entry(), "spaider-uni": entry("sk-uni"), "github": github})
+        (repo / ".mcp.json").chmod(0o644)
+
+        report = mcp_lib.migrate_claude_code(scope="project", project_root=repo, home=home)
+
+        assert report.moved_servers == ["spaider", "spaider-uni"] and report.source == repo / ".mcp.json"
+        assert local_servers(home, repo) == {"spaider": entry(), "spaider-uni": entry("sk-uni")}
+        assert load(repo / ".mcp.json") == {"mcpServers": {"github": github}}
+        assert stat.S_IMODE(os.stat(repo / ".mcp.json").st_mode) == 0o644  # a shared repo file keeps its mode
+        # The copy that still holds the keys is outside the repo, and private.
+        assert not list(repo.glob("*.bak"))
+        (backup,) = backups(home / ".spaider" / "backups", "repo-.mcp.json")
+        assert stat.S_IMODE(os.stat(backup).st_mode) == 0o600
+        assert not report.secret_in_git  # not a git repo
+
+    def test_a_file_that_only_held_spaider_is_removed(self, home, tmp_path):
+        repo = self.repo_with(tmp_path, {"spaider": entry()})
+        mcp_lib.migrate_claude_code(scope="project", project_root=repo, home=home)
+        assert not (repo / ".mcp.json").exists()
+        assert local_servers(home, repo) == {"spaider": entry()}
+
+    def test_env_references_and_other_urls_are_left_alone(self, home, tmp_path):
+        servers = {
+            "spaider": {"type": "http", "url": URL, "headers": {"Authorization": "Bearer ${SPAIDER_API_KEY}"}},
+            "elsewhere": {"type": "http", "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer x"}},
+        }
+        repo = self.repo_with(tmp_path, servers)
+        report = mcp_lib.migrate_claude_code(scope="project", project_root=repo, home=home)
+        assert not report.changed and load(repo / ".mcp.json")["mcpServers"] == servers
+        assert not (home / ".claude.json").exists()
+
+    def test_a_different_local_entry_is_never_overwritten(self, home, tmp_path):
+        repo = self.repo_with(tmp_path, {"spaider": entry()})
+        newer = {"mcpServers": {"spaider": entry("sk-new")}}
+        write_json(home / ".claude.json", {"projects": {str(repo.resolve()): newer}})
+        report = mcp_lib.migrate_claude_code(scope="project", project_root=repo, home=home)
+        assert report.conflicts == ["spaider"] and report.moved_servers == []
+        assert load(repo / ".mcp.json")["mcpServers"] == {"spaider": entry()}
+        assert local_servers(home, repo)["spaider"] == entry("sk-new")
+
+    def test_a_committed_file_says_to_rotate_the_key(self, home, tmp_path, monkeypatch):
+        repo = self.repo_with(tmp_path, {"spaider": entry()})
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                            *args], cwd=repo, check=True, capture_output=True)
+        git("init", "-q")
+        git("add", ".mcp.json")
+        git("commit", "-qm", "add mcp config")
+
+        dry = mcp_lib.migrate_claude_code(scope="project", project_root=repo, home=home, dry_run=True)
+        assert dry.secret_in_git and load(repo / ".mcp.json")["mcpServers"] == {"spaider": entry()}
+
+        monkeypatch.chdir(repo)
+        result = runner.invoke(app, ["mcp", "migrate", "--scope", "project"])
+        assert result.exit_code == 0, result.output
+        assert "rotate-key" in result.output and KEY not in result.output
+        assert not (repo / ".mcp.json").exists() and local_servers(home, repo) == {"spaider": entry()}
 
 
 # ---------------------------------------------------------------------------

@@ -169,24 +169,32 @@ class TestClaudeCodeScope:
         assert paths.legacy_mcp_config == tmp_path / ".claude" / ".mcp.json"
         assert paths.legacy_skill_file == tmp_path / ".claude" / "skills" / "spaider.md"
 
-    def test_project_scope_targets_repo_root(self, tmp_path: Path):
-        paths = mcp_lib.claude_code_paths(scope="project", project_root=tmp_path)
-        assert paths.mcp_config == tmp_path / ".mcp.json"
+    def test_project_scope_targets_the_local_scope_and_the_repo_skill(self, tmp_path: Path):
+        home = tmp_path / "home"
+        paths = mcp_lib.claude_code_paths(scope="project", project_root=tmp_path, home=home)
+        # The key goes to Claude Code's private local scope, never into a repo file.
+        assert paths.mcp_config == home / ".claude.json"
+        assert paths.mcp_project == str(tmp_path.resolve())
         assert paths.skill_file == tmp_path / ".claude" / "skills" / "spaider" / "SKILL.md"
-        assert paths.legacy_mcp_config is None
+        # Older versions wrote the key into the repo's .mcp.json.
+        assert paths.legacy_mcp_config == tmp_path / ".mcp.json" and paths.legacy_spaider_only
         assert paths.legacy_skill_file == tmp_path / ".claude" / "skills" / "spaider.md"
 
-    def test_install_project_scope_writes_repo_files(self, tmp_path: Path):
+    def test_install_project_scope_keeps_the_key_out_of_the_repo(self, tmp_path: Path):
+        home = tmp_path / "home"
         report = mcp_lib.install_for_claude_code(
             url="http://localhost:8000/api/v1/mcp",
             api_key="sk-proj",
             scope="project",
             project_root=tmp_path,
+            home=home,
         )
-        # MCP config lands at the repo root, not in the user's home.
-        assert report.config_path == tmp_path / ".mcp.json"
+        # The MCP entry is private to this user and this repo (Claude Code's local scope).
+        assert report.config_path == home / ".claude.json"
         data = json.loads(report.config_path.read_text())
-        assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer sk-proj"
+        local = data["projects"][str(tmp_path.resolve())]["mcpServers"]
+        assert local["spaider"]["headers"]["Authorization"] == "Bearer sk-proj"
+        assert not (tmp_path / ".mcp.json").exists()
         # Project-level skill.
         assert report.skill_path == tmp_path / ".claude" / "skills" / "spaider" / "SKILL.md"
         assert "spaider.query" in report.skill_path.read_text()
@@ -363,7 +371,7 @@ class TestMcpInstallCommand:
         assert result.exit_code == 2
         assert "unsupported" in result.output.lower()
 
-    def test_install_project_scope_writes_local_mcp_json(self, tmp_path: Path, monkeypatch):
+    def test_install_project_scope_stores_the_key_outside_the_repo(self, tmp_path: Path, monkeypatch):
         # chdir so Path.cwd() inside the command resolves to the temp repo.
         monkeypatch.chdir(tmp_path)
         result = runner.invoke(
@@ -371,12 +379,13 @@ class TestMcpInstallCommand:
             ["mcp", "install", "--api-key", "sk-proj", "--scope", "project"],
         )
         assert result.exit_code == 0, result.output
-        local = tmp_path / ".mcp.json"
-        assert local.exists()
-        data = json.loads(local.read_text())
-        assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer sk-proj"
-        # Warns the user to gitignore the secret.
-        assert ".gitignore" in result.output
+        assert not (tmp_path / ".mcp.json").exists()
+        data = json.loads((Path.home() / ".claude.json").read_text())
+        local = data["projects"][str(tmp_path.resolve())]["mcpServers"]
+        assert local["spaider"]["headers"]["Authorization"] == "Bearer sk-proj"
+        # Nothing left to gitignore: the output says where the key went instead.
+        assert ".gitignore" not in result.output and "private" in result.output
+        assert "sk-proj" not in result.output
 
     def test_install_rejects_bad_scope(self, tmp_path: Path, monkeypatch):
         monkeypatch.setenv("HOME", str(tmp_path))

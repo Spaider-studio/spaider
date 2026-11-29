@@ -15,18 +15,26 @@ for their released versions. The release process is documented in
 - `spaider mcp install` wrote Claude Code's user-scope MCP server to `~/.claude/.mcp.json` and the skill to
   `~/.claude/skills/spaider.md`. Claude Code reads neither: user-scope servers live in `~/.claude.json`, and a
   skill is loaded only from `skills/<name>/SKILL.md`. So the server never connected and the skill never
-  loaded. The server is now added with `claude mcp add --scope user` when the `claude` binary exists,
-  otherwise merged into `~/.claude.json` with every other key kept. The skill goes to
-  `skills/spaider/SKILL.md`, in the project as well with `--scope project`. `spaider mcp add claude-code`
-  had the same wrong path. `spaider doctor` checks the new places.
+  loaded. The server is now added with `claude mcp add-json`, with the entry on stdin so the key never
+  appears on a command line (other local users can read those in the process list), when the `claude`
+  binary exists and this does not run inside a Claude Code session; otherwise it is merged into
+  `~/.claude.json` with every other key kept. The skill goes to `skills/spaider/SKILL.md`, in the project
+  as well with `--scope project`. `spaider mcp add claude-code` had the same wrong path. `spaider doctor`
+  checks the new places.
+- `spaider mcp install --scope project` wrote the bearer token into the repo's `.mcp.json`, a file meant to be
+  committed, and only printed a `.gitignore` hint. The server now goes to Claude Code's local scope
+  (`~/.claude.json` under `projects`), which is private to you and that repo. `spaider mcp migrate --scope
+  project` (and `install`) moves SpAIder's own entries out of `.mcp.json` and leaves every other server in it;
+  the backup of the old file goes to `~/.spaider/backups/`, outside the repo. If the file is or was in git,
+  you are told to rotate the key.
 
 ### Added
 - `spaider mcp migrate` (and `spaider mcp install`, which runs it first) moves what older versions wrote to the
   wrong place: servers from `~/.claude/.mcp.json` to `~/.claude.json`, and the flat skill to
   `skills/spaider/SKILL.md`. Every changed file is backed up first, keys are kept and never printed, and an
   existing entry of the same name is never overwritten. `--dry-run` changes nothing.
-- `spaider mcp install --name spaider-uni` adds a second server next to the first, and `--no-claude-cli` edits
-  `~/.claude.json` directly instead of passing the key to `claude mcp add`.
+- `spaider mcp install --name spaider-uni` adds a second server next to the first, and `--no-claude-cli` always
+  edits `~/.claude.json` directly instead of running `claude mcp add-json`.
 
 ### Fixed
 - `spaider-cli` 0.2.1 unpacks the 0.5.1 stack. Until now `spaider init` and `spaider up` wrote a `.env` with a
