@@ -49,7 +49,7 @@ def _claude_desktop_path(_cwd: Path) -> Path:
 
 
 CLIENTS: dict[str, Client] = {
-    "claude-code": Client(lambda cwd: Path.home() / ".claude/.mcp.json", "mcpServers", _http),
+    "claude-code": Client(lambda cwd: Path.home() / ".claude.json", "mcpServers", _http),
     "claude-desktop": Client(_claude_desktop_path, "mcpServers", _bridge),
     "cursor": Client(lambda cwd: cwd / ".cursor/mcp.json", "mcpServers", _http),
     "windsurf": Client(lambda cwd: Path.home() / ".codeium/windsurf/mcp_config.json", "mcpServers", _windsurf),

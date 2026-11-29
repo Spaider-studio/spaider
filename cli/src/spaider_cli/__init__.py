@@ -5,7 +5,7 @@ Public surface:
     spaider init           # one-shot first-time wizard
     spaider doctor         # self-check + repair
     spaider agent ...      # create / list / rotate-key / delete
-    spaider mcp install    # write ~/.claude/.mcp.json + spaider.md skill
+    spaider mcp install    # add the MCP server to ~/.claude.json + the skill
 
 Implementation lives in ``spaider_cli.commands``; this module only re-exports
 the entry-point app so ``[project.scripts]`` resolution stays simple.

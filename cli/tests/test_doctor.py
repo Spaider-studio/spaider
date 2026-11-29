@@ -34,15 +34,15 @@ def _prime_env(tmp_path: Path, *, llm_key: str = "sk-good") -> Path:
 
 def _prime_claude_dir(home: Path, *, with_spaider: bool = True, with_skill: bool = True) -> None:
     (home / ".claude").mkdir(parents=True, exist_ok=True)
-    mcp_config = home / ".claude" / ".mcp.json"
+    mcp_config = home / ".claude.json"
     if with_spaider:
         mcp_config.write_text(json.dumps({"mcpServers": {"spaider": {}}}))
     else:
         mcp_config.write_text(json.dumps({"mcpServers": {}}))
     if with_skill:
-        skill_dir = home / ".claude" / "skills"
+        skill_dir = home / ".claude" / "skills" / "spaider"
         skill_dir.mkdir(parents=True, exist_ok=True)
-        (skill_dir / "spaider.md").write_text(
+        (skill_dir / "SKILL.md").write_text(
             "name: spaider\nspaider.query\nspaider.feedback\nspaider.recall\nspaider.remember\n"
         )
 
@@ -204,7 +204,7 @@ class TestDoctorEmbeddingDimensions:
 
 class TestDoctorWarnings:
     def test_missing_mcp_is_warn_not_fail(self, tmp_path: Path, monkeypatch):
-        """No ~/.claude/.mcp.json should warn — not block the install."""
+        """No ~/.claude.json should warn, not block the install."""
         repo = _prime_env(tmp_path)
         home = tmp_path / "home"
         home.mkdir()

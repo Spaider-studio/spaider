@@ -1,7 +1,7 @@
 """Unit tests for ``spaider mcp install`` + the underlying mcp_lib helpers.
 
 Filesystem operations use ``tmp_path`` so nothing touches the real
-``~/.claude/.mcp.json``. The API client is mocked at its module boundary.
+``~/.claude.json``. The API client is mocked at its module boundary.
 """
 from __future__ import annotations
 
@@ -136,11 +136,10 @@ class TestInstallForClaudeCode:
         assert "feedback" in skill_text
 
     def test_reinstall_preserves_other_servers_and_backs_up(self, tmp_path: Path):
-        # Prime with an existing config + skill.
-        config = tmp_path / ".claude" / ".mcp.json"
-        config.parent.mkdir(parents=True)
-        config.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}}))
-        skill = tmp_path / ".claude" / "skills" / "spaider.md"
+        # Prime with an existing config + skill, in the places Claude Code reads.
+        config = tmp_path / ".claude.json"
+        config.write_text(json.dumps({"numStartups": 7, "mcpServers": {"other": {"command": "x"}}}))
+        skill = tmp_path / ".claude" / "skills" / "spaider" / "SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("OLD SKILL CONTENT")
 
@@ -155,6 +154,7 @@ class TestInstallForClaudeCode:
         data = json.loads(report.config_path.read_text())
         assert "other" in data["mcpServers"]
         assert "spaider" in data["mcpServers"]
+        assert data["numStartups"] == 7  # Claude Code's own state in the same file survives
         # Skill file overwritten with packaged content.
         assert "spaider.query" in report.skill_path.read_text()
         # Backups have the previous content.
@@ -164,13 +164,17 @@ class TestInstallForClaudeCode:
 class TestClaudeCodeScope:
     def test_user_scope_targets_home(self, tmp_path: Path):
         paths = mcp_lib.claude_code_paths(scope="user", home=tmp_path)
-        assert paths.mcp_config == tmp_path / ".claude" / ".mcp.json"
-        assert paths.skill_file == tmp_path / ".claude" / "skills" / "spaider.md"
+        assert paths.mcp_config == tmp_path / ".claude.json"
+        assert paths.skill_file == tmp_path / ".claude" / "skills" / "spaider" / "SKILL.md"
+        assert paths.legacy_mcp_config == tmp_path / ".claude" / ".mcp.json"
+        assert paths.legacy_skill_file == tmp_path / ".claude" / "skills" / "spaider.md"
 
     def test_project_scope_targets_repo_root(self, tmp_path: Path):
         paths = mcp_lib.claude_code_paths(scope="project", project_root=tmp_path)
         assert paths.mcp_config == tmp_path / ".mcp.json"
-        assert paths.skill_file == tmp_path / ".claude" / "skills" / "spaider.md"
+        assert paths.skill_file == tmp_path / ".claude" / "skills" / "spaider" / "SKILL.md"
+        assert paths.legacy_mcp_config is None
+        assert paths.legacy_skill_file == tmp_path / ".claude" / "skills" / "spaider.md"
 
     def test_install_project_scope_writes_repo_files(self, tmp_path: Path):
         report = mcp_lib.install_for_claude_code(
@@ -179,12 +183,12 @@ class TestClaudeCodeScope:
             scope="project",
             project_root=tmp_path,
         )
-        # MCP config lands at the repo root, not under ~/.claude.
+        # MCP config lands at the repo root, not in the user's home.
         assert report.config_path == tmp_path / ".mcp.json"
         data = json.loads(report.config_path.read_text())
         assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer sk-proj"
         # Project-level skill.
-        assert report.skill_path == tmp_path / ".claude" / "skills" / "spaider.md"
+        assert report.skill_path == tmp_path / ".claude" / "skills" / "spaider" / "SKILL.md"
         assert "spaider.query" in report.skill_path.read_text()
 
 
@@ -302,7 +306,7 @@ class TestMcpInstallCommand:
             ["mcp", "install", "--api-key", "sk-explicit"],
         )
         assert result.exit_code == 0, result.output
-        config = tmp_path / ".claude" / ".mcp.json"
+        config = tmp_path / ".claude.json"
         data = json.loads(config.read_text())
         assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer sk-explicit"
         assert "Restart Claude Code" in result.output
@@ -322,7 +326,7 @@ class TestMcpInstallCommand:
                 ["mcp", "install", "--agent", "dev-mycl"],
             )
         assert result.exit_code == 0, result.output
-        config = tmp_path / ".claude" / ".mcp.json"
+        config = tmp_path / ".claude.json"
         data = json.loads(config.read_text())
         assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer sk-rotated-cli"
 

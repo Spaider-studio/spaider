@@ -14,8 +14,8 @@ Checks (in order, fail-fast for the ones that block later checks):
 5. Backend ``/health`` returns healthy.
 6. Stored embeddings all match ``EMBEDDING_DIMENSIONS`` (no silent vector-index
    degradation from mixing providers/dimensions).
-7. ``~/.claude/.mcp.json`` has a SpAIder MCP entry.
-8. ``~/.claude/skills/spaider.md`` exists and describes the current MCP tools.
+7. ``~/.claude.json`` (user scope) has a SpAIder MCP entry.
+8. ``~/.claude/skills/spaider/SKILL.md`` exists and describes the current MCP tools.
 9. The saved API key is accepted by the server.
 """
 from __future__ import annotations
@@ -168,45 +168,69 @@ def check_embedding_dimensions() -> CheckResult:
     )
 
 
+def _legacy_server_names(home: Path) -> list[str]:
+    """Servers in ~/.claude/.mcp.json, a file older versions wrote and Claude Code never reads."""
+    path = home / ".claude" / ".mcp.json"
+    try:
+        servers = json.loads(path.read_text(encoding="utf-8")).get("mcpServers") or {}
+    except (OSError, ValueError, AttributeError):
+        return []
+    return sorted(servers) if isinstance(servers, dict) else []
+
+
 def check_mcp_config(home: Path | None = None) -> CheckResult:
     home = home or Path.home()
-    path = home / ".claude" / ".mcp.json"
+    path = home / ".claude.json"
+    stale = _legacy_server_names(home)
     if not path.exists():
-        return _warn(
-            "~/.claude/.mcp.json",
-            "no Claude Code MCP config yet. Run `spaider mcp install`.",
-        )
+        if stale:
+            return _warn(
+                "~/.claude.json",
+                f"no user-scope servers, and {len(stale)} entries sit in ~/.claude/.mcp.json, which Claude "
+                "Code does not read. Run `spaider mcp migrate`.",
+            )
+        return _warn("~/.claude.json", "no Claude Code MCP config yet. Run `spaider mcp install`.")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        return _fail("~/.claude/.mcp.json", f"malformed JSON: {exc}")
-    servers = (data.get("mcpServers") or {})
+        return _fail("~/.claude.json", f"malformed JSON: {exc}")
+    servers = (data.get("mcpServers") or {}) if isinstance(data, dict) else {}
     if "spaider" not in servers:
+        if "spaider" in stale:
+            return _warn(
+                "~/.claude.json",
+                "the SpAIder entry is in ~/.claude/.mcp.json, which Claude Code does not read. "
+                "Run `spaider mcp migrate`.",
+            )
+        return _warn("~/.claude.json", "no SpAIder user-scope entry. Run `spaider mcp install`.")
+    if stale:
         return _warn(
-            "~/.claude/.mcp.json",
-            "exists but has no SpAIder entry. Run `spaider mcp install`.",
+            "~/.claude.json",
+            f"SpAIder entry present, but ~/.claude/.mcp.json still holds {len(stale)} entries that Claude Code "
+            "does not read. Run `spaider mcp migrate`.",
         )
-    return _ok("~/.claude/.mcp.json", "SpAIder entry present")
+    return _ok("~/.claude.json", "SpAIder entry present")
 
 
 def check_skill_file(home: Path | None = None) -> CheckResult:
     home = home or Path.home()
-    path = home / ".claude" / "skills" / "spaider.md"
+    label = "~/.claude/skills/spaider/SKILL.md"
+    path = home / ".claude" / "skills" / "spaider" / "SKILL.md"
     if not path.exists():
-        return _warn(
-            "~/.claude/skills/spaider.md",
-            "skill not installed. Run `spaider mcp install`.",
-        )
+        if (home / ".claude" / "skills" / "spaider.md").exists():
+            return _warn(
+                label,
+                "the skill is at ~/.claude/skills/spaider.md, a path Claude Code does not load. "
+                "Run `spaider mcp migrate`.",
+            )
+        return _warn(label, "skill not installed. Run `spaider mcp install`.")
     body = path.read_text(encoding="utf-8")
     missing_tools = [
         t for t in ("spaider.query", "spaider.feedback", "spaider.recall", "spaider.remember") if t not in body
     ]
     if missing_tools:
-        return _warn(
-            "~/.claude/skills/spaider.md",
-            f"out of date (no {', '.join(missing_tools)}). Run `spaider mcp skill`.",
-        )
-    return _ok("~/.claude/skills/spaider.md", "loaded by Claude Code at session start")
+        return _warn(label, f"out of date (no {', '.join(missing_tools)}). Run `spaider mcp skill`.")
+    return _ok(label, "loaded by Claude Code at session start")
 
 
 def check_opencode_config(home: Path | None = None) -> CheckResult:

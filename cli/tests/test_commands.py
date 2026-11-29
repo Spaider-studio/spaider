@@ -242,7 +242,7 @@ def test_doctor_names_the_logged_in_principal(monkeypatch):
 def test_doctor_flags_a_stale_skill(tmp_path):
     from spaider_cli.commands import doctor
 
-    path = tmp_path / ".claude/skills/spaider.md"
+    path = tmp_path / ".claude/skills/spaider/SKILL.md"
     path.parent.mkdir(parents=True)
     path.write_text("spaider.query spaider.feedback", encoding="utf-8")
     result = doctor.check_skill_file(home=tmp_path)
@@ -250,12 +250,11 @@ def test_doctor_flags_a_stale_skill(tmp_path):
 
 
 def test_mcp_skill_refreshes_without_touching_keys(tmp_path):
-    config_file = tmp_path / ".claude/.mcp.json"
-    config_file.parent.mkdir(parents=True)
+    config_file = tmp_path / ".claude.json"
     config_file.write_text('{"mcpServers": {"spaider": {"url": "x"}}}', encoding="utf-8")
     result = runner.invoke(app, ["mcp", "skill"])
     assert result.exit_code == 0, result.output
-    assert "spaider.recall" in (tmp_path / ".claude/skills/spaider.md").read_text(encoding="utf-8")
+    assert "spaider.recall" in (tmp_path / ".claude/skills/spaider/SKILL.md").read_text(encoding="utf-8")
     assert config_file.read_text(encoding="utf-8") == '{"mcpServers": {"spaider": {"url": "x"}}}'
 
 

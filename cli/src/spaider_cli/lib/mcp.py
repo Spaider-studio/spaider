@@ -2,10 +2,13 @@
 
 Writes two things side-by-side for the chosen client:
 
-1. The MCP server config (e.g. ``~/.claude/.mcp.json``) — non-destructive
-   merge that preserves any other servers the user already has.
-2. The skill file (e.g. ``~/.claude/skills/spaider.md``) — the agent-side
-   instruction set lifted from this package's ``skills/claude_code.md``.
+1. The MCP server config. For Claude Code that is ``~/.claude.json`` (user
+   scope, written through ``claude mcp add`` when the ``claude`` binary exists)
+   or ``<repo>/.mcp.json`` (project scope). Non-destructive: every other server
+   and key the user already has is preserved.
+2. The skill (e.g. ``~/.claude/skills/spaider/SKILL.md``): the agent-side
+   instruction set lifted from this package's ``skills/claude_code.md``. Claude
+   Code loads a skill only from ``skills/<name>/SKILL.md``.
 
 Both writes are atomic (temp file + rename) and any pre-existing file is
 backed up with a timestamp suffix so the user can recover.
@@ -16,8 +19,9 @@ import importlib.resources
 import json
 import os
 import shutil
+import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -34,6 +38,9 @@ class ClientPaths:
     name: str
     mcp_config: Path
     skill_file: Path | None  # None means no skill-file slot for this client
+    # Where earlier versions of this CLI wrote the same things. Claude Code never read them.
+    legacy_mcp_config: Path | None = None
+    legacy_skill_file: Path | None = None
 
 
 def claude_code_paths(
@@ -44,24 +51,31 @@ def claude_code_paths(
 ) -> ClientPaths:
     """Paths for the Claude Code MCP client.
 
-    ``scope="user"`` (default) targets the global ``~/.claude`` config that
-    every project sees — one agent memory everywhere. ``scope="project"``
-    targets the current repo so it can use its own agent memory, overriding the
-    global one: ``<root>/.mcp.json`` plus a project-level skill at
-    ``<root>/.claude/skills/spaider.md``.
+    ``scope="user"`` (default) targets the global config that every project
+    sees, one agent memory everywhere: MCP servers live in ``~/.claude.json``
+    under ``mcpServers`` and the skill at ``~/.claude/skills/spaider/SKILL.md``.
+    ``scope="project"`` targets the current repo so it can use its own agent
+    memory, overriding the global one: ``<root>/.mcp.json`` plus a project-level
+    skill at ``<root>/.claude/skills/spaider/SKILL.md``.
+
+    The ``legacy_*`` paths are where versions up to 0.2.1 wrote. Claude Code
+    reads neither, so nothing installed there ever took effect.
     """
     if scope == "project":
         root = project_root or Path.cwd()
         return ClientPaths(
             name="claude-code",
             mcp_config=root / ".mcp.json",
-            skill_file=root / ".claude" / "skills" / "spaider.md",
+            skill_file=root / ".claude" / "skills" / "spaider" / "SKILL.md",
+            legacy_skill_file=root / ".claude" / "skills" / "spaider.md",
         )
     home = home or Path.home()
     return ClientPaths(
         name="claude-code",
-        mcp_config=home / ".claude" / ".mcp.json",
-        skill_file=home / ".claude" / "skills" / "spaider.md",
+        mcp_config=home / ".claude.json",
+        skill_file=home / ".claude" / "skills" / "spaider" / "SKILL.md",
+        legacy_mcp_config=home / ".claude" / ".mcp.json",
+        legacy_skill_file=home / ".claude" / "skills" / "spaider.md",
     )
 
 
@@ -197,10 +211,19 @@ def _timestamp_suffix() -> str:
 
 
 def backup_if_exists(path: Path) -> Path | None:
-    """If ``path`` exists, copy it to ``path.<timestamp>.bak``. Returns the backup path."""
+    """If ``path`` exists, copy it to ``path.<timestamp>.bak``. Returns the backup path.
+
+    The timestamp has one-second resolution, so a second backup in the same second gets a
+    counter instead of overwriting the first, which may be the only copy of the original.
+    """
     if not path.exists():
         return None
-    backup = path.with_name(f"{path.name}.{_timestamp_suffix()}.bak")
+    stamp = _timestamp_suffix()
+    backup = path.with_name(f"{path.name}.{stamp}.bak")
+    counter = 1
+    while backup.exists():
+        backup = path.with_name(f"{path.name}.{stamp}.{counter}.bak")
+        counter += 1
     shutil.copy2(path, backup)
     return backup
 
@@ -253,6 +276,175 @@ def read_mcp_config(path: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Claude Code user scope, and moving what older versions wrote to the wrong place
+# ---------------------------------------------------------------------------
+
+
+def _claude_binary() -> str | None:
+    """The ``claude`` executable, if Claude Code is installed on this machine."""
+    return shutil.which("claude")
+
+
+def _run_claude(binary: str, home: Path, *args: str) -> bool:
+    """Run ``claude <args>`` against ``home``. True when it exited 0.
+
+    The output is dropped: the arguments carry the API key, and the key must
+    never reach a log or the terminal.
+    """
+    try:
+        result = subprocess.run(
+            [binary, *args],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def merge_into_user_config(path: Path, servers: dict[str, Any], *, backup: bool = True) -> Path | None:
+    """Merge ``servers`` into ``mcpServers`` of ``~/.claude.json``, keeping every other key.
+
+    That file also holds Claude Code's own state, so nothing else may change.
+    The write is atomic and the file stays private (it holds bearer tokens).
+    Returns the backup path.
+    """
+    existing = read_mcp_config(path)
+    if not isinstance(existing, dict):
+        raise MalformedConfigError(f"existing {path} is not a JSON object. Move it aside and re-run.")
+    merged = dict(existing)
+    merged["mcpServers"] = {**(existing.get("mcpServers") or {}), **servers}
+    saved = backup_if_exists(path) if backup else None
+    atomic_write_json(path, merged)
+    os.chmod(path, 0o600)
+    return saved
+
+
+def write_user_scope_server(
+    *,
+    name: str,
+    url: str,
+    api_key: str,
+    home: Path,
+    use_claude_cli: bool | None = None,
+) -> str:
+    """Add ``name`` to Claude Code's user scope. Returns ``"claude-cli"`` or ``"file"``.
+
+    ``claude mcp add --scope user`` is what Claude Code itself supports, so it is
+    preferred when the binary exists (``use_claude_cli`` of ``False`` skips it, which
+    keeps the key off the command line). If it is missing or fails, the entry is
+    merged into ``~/.claude.json`` directly.
+    """
+    binary = _claude_binary() if use_claude_cli is not False else None
+    if binary:
+        # `claude mcp add` refuses a name that already exists; replace it so re-runs work.
+        _run_claude(binary, home, "mcp", "remove", "--scope", "user", name)
+        added = _run_claude(
+            binary, home, "mcp", "add", "--scope", "user", "--transport", "http", name, url,
+            "--header", f"Authorization: Bearer {api_key}",
+        )
+        if added:
+            return "claude-cli"
+    merge_into_user_config(home / ".claude.json", {name: _spaider_server_entry(url, api_key)}, backup=False)
+    return "file"
+
+
+@dataclass
+class MigrationReport:
+    """What :func:`migrate_claude_code` moved. Holds names only, never entries or keys."""
+
+    moved_servers: list[str] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)  # same name, different entry: left in place
+    skill_moved: bool = False
+    backups: list[Path] = field(default_factory=list)
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.moved_servers or self.skill_moved)
+
+
+def _migrate_servers(paths: ClientPaths, report: MigrationReport, dry_run: bool) -> None:
+    legacy = paths.legacy_mcp_config
+    if legacy is None or not legacy.exists():
+        return
+    old = read_mcp_config(legacy)
+    stale = old.get("mcpServers") if isinstance(old, dict) else None
+    if not isinstance(stale, dict) or not stale:
+        return
+    current = read_mcp_config(paths.mcp_config).get("mcpServers") or {}
+    to_add: dict[str, Any] = {}
+    leave: dict[str, Any] = {}
+    for name, entry in stale.items():
+        if name not in current:
+            to_add[name] = entry
+        elif current[name] != entry:
+            leave[name] = entry  # the user scope has a different one: never overwrite it
+    report.moved_servers = [name for name in stale if name not in leave]
+    report.conflicts = list(leave)
+    if dry_run or not report.moved_servers:
+        return
+    # New location first, so a crash half way never loses an entry.
+    if to_add:
+        saved = merge_into_user_config(paths.mcp_config, to_add)
+        if saved:
+            report.backups.append(saved)
+    report.backups.append(backup_if_exists(legacy))
+    remaining = {key: value for key, value in old.items() if key != "mcpServers"}
+    if leave:
+        remaining["mcpServers"] = leave
+    if remaining:
+        atomic_write_json(legacy, remaining)
+        os.chmod(legacy, 0o600)
+    else:
+        legacy.unlink()
+
+
+def _migrate_skill(paths: ClientPaths, report: MigrationReport, dry_run: bool) -> None:
+    legacy, new = paths.legacy_skill_file, paths.skill_file
+    if legacy is None or new is None or not legacy.is_file():
+        return
+    report.skill_moved = True
+    if dry_run:
+        return
+    report.backups.append(backup_if_exists(legacy))
+    if not new.exists():
+        atomic_write_text(new, legacy.read_text(encoding="utf-8"))
+    legacy.unlink()
+
+
+def migrate_claude_code(
+    *,
+    scope: str = "user",
+    home: Path | None = None,
+    project_root: Path | None = None,
+    servers: bool = True,
+    skill: bool = True,
+    dry_run: bool = False,
+) -> MigrationReport:
+    """Move what older CLI versions wrote where Claude Code never looked.
+
+    * MCP servers from ``~/.claude/.mcp.json`` go to ``~/.claude.json`` (user scope
+      only). A name that already exists there with a different entry is left alone
+      and reported as a conflict.
+    * The flat ``skills/spaider.md`` becomes ``skills/spaider/SKILL.md``.
+
+    Every file that is changed or removed is backed up first with
+    :func:`backup_if_exists`. The stale entry is removed only after it was written
+    to the new place. Idempotent: nothing to do means an empty report.
+    """
+    paths = claude_code_paths(scope=scope, home=home, project_root=project_root)
+    report = MigrationReport()
+    if servers:
+        _migrate_servers(paths, report, dry_run)
+    if skill:
+        _migrate_skill(paths, report, dry_run)
+    return report
+
+
+# ---------------------------------------------------------------------------
 # High-level orchestration — used by the mcp.install command
 # ---------------------------------------------------------------------------
 
@@ -264,6 +456,8 @@ class InstallReport:
     config_backup: Path | None
     skill_path: Path | None
     skill_backup: Path | None
+    config_method: str | None = None  # "claude-cli" or "file" (Claude Code user scope)
+    migration: MigrationReport | None = None
 
 
 def install_for_claude_code(
@@ -273,23 +467,31 @@ def install_for_claude_code(
     scope: str = "user",
     home: Path | None = None,
     project_root: Path | None = None,
+    server_name: str = "spaider",
+    use_claude_cli: bool | None = None,
 ) -> InstallReport:
     """Idempotently install SpAIder into Claude Code on this machine.
 
-    Steps (paths depend on ``scope`` — see :func:`claude_code_paths`):
-    1. Read the target ``.mcp.json`` (treat missing as empty).
-    2. Merge a ``mcpServers.spaider`` entry pointing at ``url`` with the
-       Bearer ``api_key`` header.
-    3. Back up the existing file (if any), then atomic-write the merged JSON.
-    4. Back up + atomic-write the bundled skill file alongside it.
+    Steps (paths depend on ``scope``, see :func:`claude_code_paths`):
+    1. Move anything older versions left in the wrong place (:func:`migrate_claude_code`).
+    2. User scope: ``claude mcp add --scope user`` when the binary exists, else a
+       merge into ``~/.claude.json``. Project scope: a merge into ``<repo>/.mcp.json``.
+       Every other server and key is preserved, and the existing file is backed up.
+    3. Back up + atomic-write the bundled skill to ``skills/spaider/SKILL.md``.
     """
     paths = claude_code_paths(scope=scope, home=home, project_root=project_root)
-
-    existing = read_mcp_config(paths.mcp_config)
-    merged = merge_mcp_server(existing, url=url, api_key=api_key)
+    migration = migrate_claude_code(scope=scope, home=home, project_root=project_root)
 
     config_backup = backup_if_exists(paths.mcp_config)
-    atomic_write_json(paths.mcp_config, merged)
+    method: str | None = None
+    if scope == "project":
+        existing = read_mcp_config(paths.mcp_config)
+        merged = merge_mcp_server(existing, server_name=server_name, url=url, api_key=api_key)
+        atomic_write_json(paths.mcp_config, merged)
+    else:
+        method = write_user_scope_server(
+            name=server_name, url=url, api_key=api_key, home=home or Path.home(), use_claude_cli=use_claude_cli,
+        )
 
     assert paths.skill_file is not None  # claude-code always has a skill slot
     skill_backup = backup_if_exists(paths.skill_file)
@@ -300,6 +502,8 @@ def install_for_claude_code(
         config_backup=config_backup,
         skill_path=paths.skill_file,
         skill_backup=skill_backup,
+        config_method=method,
+        migration=migration,
     )
 
 

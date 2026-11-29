@@ -38,7 +38,9 @@ spaider init
 
 ## The skill file
 
-A key part of the value: `spaider mcp install` ships not just the MCP server config but a **skill file** (`~/.claude/skills/spaider.md`) that tells the LLM *when* and *why* to use SpAIder's tools. Without it, MCP tools sit unused. With it, the LLM proactively reaches for SpAIder when the conversation warrants, exactly like `Read`/`Edit`/`Bash` are reflexive in Claude Code today.
+A key part of the value: `spaider mcp install` ships not just the MCP server config but a **skill** (`~/.claude/skills/spaider/SKILL.md`, the only layout Claude Code loads) that tells the LLM *when* and *why* to use SpAIder's tools. Without it, MCP tools sit unused. With it, the LLM proactively reaches for SpAIder when the conversation warrants, exactly like `Read`/`Edit`/`Bash` are reflexive in Claude Code today.
+
+If an older version installed SpAIder for Claude Code, its files sit where Claude Code never looked (`~/.claude/.mcp.json` and `~/.claude/skills/spaider.md`). `spaider mcp migrate` moves them to `~/.claude.json` and `skills/spaider/SKILL.md`, backing up every file it changes and keeping your keys as they are (`--dry-run` shows what would move). `spaider mcp install` does the same first. Claude Code user-scope servers are added with `claude mcp add --scope user` when the `claude` binary exists, otherwise by editing `~/.claude.json`; `--no-claude-cli` always edits the file, which keeps the key off the command line. `--name spaider-uni` adds a second knowledge base next to the first.
 
 Source content is at `src/spaider_cli/skills/claude_code.md` (Apache 2.0); copy and adapt for your own tools if useful.
 
