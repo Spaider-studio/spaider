@@ -9,7 +9,7 @@
 #   scripts/dev/setup_mcp_dev_agent.sh --name custom  # → custom
 #
 # Defaults username to $USER. Prints the .mcp.json snippet you can paste
-# into ~/.claude/.mcp.json.
+# into ~/.claude.json (or run `spaider mcp install`).
 #
 # Naming convention (see CLAUDE.md §9):
 #   dev-{username}        → personal sessions (this script)
@@ -101,7 +101,7 @@ cat <<EOF
   (port 8001 = host-side standalone; 8000 = compose backend-api)
 ================================================================
 
-Add to ~/.claude/.mcp.json (merge with existing mcpServers):
+Add to ~/.claude.json (merge with existing mcpServers), or run `spaider mcp install`:
 
 {
   "mcpServers": {

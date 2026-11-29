@@ -72,6 +72,23 @@ def install(
             "uses its own agent memory, overriding the global one."
         ),
     ),
+    name: str = typer.Option(
+        "spaider",
+        "--name",
+        help=(
+            "claude-code only. Name of the MCP server entry. Use another name "
+            "(e.g. spaider-uni) to keep several knowledge bases side by side."
+        ),
+    ),
+    claude_cli: bool = typer.Option(
+        True,
+        "--claude-cli/--no-claude-cli",
+        help=(
+            "claude-code user scope only. By default `claude mcp add` writes the "
+            "entry when the claude binary exists. --no-claude-cli edits "
+            "~/.claude.json directly, which keeps the key off the command line."
+        ),
+    ),
 ) -> None:
     """Install the SpAIder MCP server + skill into your AI coding tool's config.
 
@@ -114,9 +131,14 @@ def install(
         )
         raise typer.Exit(code=2)
 
-    report = spec.install(
-        url=url, api_key=resolved_key, scope=scope, project_root=Path.cwd(),
-    )
+    try:
+        report = spec.install(
+            url=url, api_key=resolved_key, scope=scope, project_root=Path.cwd(),
+            name=name, use_claude_cli=None if claude_cli else False,
+        )
+    except mcp_lib.MalformedConfigError as exc:
+        err_console.print(f"[red]✗[/] {exc}")
+        raise typer.Exit(code=1)
     spec.report(report=report, agent=resolved_agent, scope=scope)
 
 
@@ -126,13 +148,45 @@ def install(
 
 
 @app.command("skill")
-def skill() -> None:
-    """Refresh the Claude Code skill file. Keys and MCP entries are not touched."""
-    path = mcp_lib.claude_code_paths().skill_file
+def skill(
+    scope: str = typer.Option("user", "--scope", help="user (default) or project (this repo)."),
+) -> None:
+    """Refresh the Claude Code skill. Keys and MCP entries are not touched."""
+    if scope not in ("user", "project"):
+        err_console.print(f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project.")
+        raise typer.Exit(code=2)
+    paths = mcp_lib.claude_code_paths(scope=scope, project_root=Path.cwd())
+    # An older flat skills/spaider.md is moved aside first (Claude Code never loaded it).
+    mcp_lib.migrate_claude_code(scope=scope, project_root=Path.cwd(), servers=False)
+    path = paths.skill_file
     path.parent.mkdir(parents=True, exist_ok=True)
     mcp_lib.backup_if_exists(path)
     mcp_lib.atomic_write_text(path, mcp_lib.read_packaged_skill())
     console.print(f"[green]✓[/] {path}")
+
+
+@app.command("migrate")
+def migrate(
+    scope: str = typer.Option("user", "--scope", help="user (default) or project (this repo)."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would move and change nothing."),
+) -> None:
+    """Move what older versions wrote where Claude Code never looked.
+
+    MCP servers in ~/.claude/.mcp.json go to ~/.claude.json, and the flat
+    skills/spaider.md becomes skills/spaider/SKILL.md. Keys are kept as they are
+    and are not rotated or printed. Every changed file is backed up first.
+    """
+    if scope not in ("user", "project"):
+        err_console.print(f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project.")
+        raise typer.Exit(code=2)
+    try:
+        report = mcp_lib.migrate_claude_code(scope=scope, project_root=Path.cwd(), dry_run=dry_run)
+    except mcp_lib.MalformedConfigError as exc:
+        err_console.print(f"[red]✗[/] {exc}")
+        raise typer.Exit(code=1)
+    _print_migration(report, dry_run=dry_run)
+    if not report.changed and not report.conflicts:
+        console.print("[green]✓[/] nothing to migrate")
 
 
 @app.command("add")
@@ -177,6 +231,22 @@ def _ensure_agent_key(name: str) -> str:
     return created.api_key
 
 
+def _print_migration(report: mcp_lib.MigrationReport, *, dry_run: bool = False) -> None:
+    """Names and paths only. Entries carry bearer tokens and are never printed."""
+    verb = "would move" if dry_run else "moved"
+    if report.moved_servers:
+        console.print(f"  {verb} MCP servers to ~/.claude.json: [bold]{', '.join(report.moved_servers)}[/]")
+    if report.skill_moved:
+        console.print(f"  {verb} the skill to skills/spaider/SKILL.md")
+    if report.conflicts:
+        console.print(
+            "[yellow]![/] left in ~/.claude/.mcp.json because ~/.claude.json already has a different entry "
+            f"of that name: [bold]{', '.join(report.conflicts)}[/]"
+        )
+    for backup in report.backups:
+        console.print(f"  backup of : [dim]{backup}[/]")
+
+
 def _report_claude_code(
     *, report: mcp_lib.InstallReport, agent: str, scope: str = "user",
 ) -> None:
@@ -186,13 +256,16 @@ def _report_claude_code(
     console.print(f"  scope     : [bold]{scope}[/]" + (
         "  [dim](this repo only)[/]" if scope == "project" else "  [dim](global)[/]"
     ))
-    console.print(f"  config    : {report.config_path}")
+    how = {"claude-cli": "  [dim](written by `claude mcp add`)[/]", "file": "  [dim](edited directly)[/]"}
+    console.print(f"  config    : {report.config_path}" + how.get(report.config_method or "", ""))
     if report.config_backup:
         console.print(f"  backup of : [dim]{report.config_backup}[/]")
     if report.skill_path:
         console.print(f"  skill     : {report.skill_path}")
     if report.skill_backup:
         console.print(f"  backup of : [dim]{report.skill_backup}[/]")
+    if report.migration is not None:
+        _print_migration(report.migration)
     if scope == "project":
         console.print()
         console.print(
@@ -266,21 +339,22 @@ class _TargetSpec:
 _TARGETS: dict[str, _TargetSpec] = {
     "claude-code": _TargetSpec(
         scoped=True,
-        install=lambda *, url, api_key, scope, project_root: mcp_lib.install_for_claude_code(
+        install=lambda *, url, api_key, scope, project_root, name, use_claude_cli: mcp_lib.install_for_claude_code(
             url=url, api_key=api_key, scope=scope, project_root=project_root,
+            server_name=name, use_claude_cli=use_claude_cli,
         ),
         report=_report_claude_code,
     ),
     "opencode": _TargetSpec(
         scoped=True,
-        install=lambda *, url, api_key, scope, project_root: mcp_lib.install_for_opencode(
+        install=lambda *, url, api_key, scope, project_root, name, use_claude_cli: mcp_lib.install_for_opencode(
             url=url, api_key=api_key, scope=scope, project_root=project_root,
         ),
         report=_report_opencode,
     ),
     "cursor": _TargetSpec(
         scoped=False,
-        install=lambda *, url, api_key, scope, project_root: mcp_lib.install_for_cursor(
+        install=lambda *, url, api_key, scope, project_root, name, use_claude_cli: mcp_lib.install_for_cursor(
             project_root=project_root, url=url, api_key=api_key,
         ),
         report=_report_cursor,

@@ -8,7 +8,7 @@ pip install -e ./cli         # or: pipx install ./cli
 spaider init                 # interactive setup wizard
 ```
 
-That's the whole flow. `spaider init` checks Docker, prompts for your LLM provider (OpenAI / Anthropic / Ollama) and validates the credentials (Ollama needs none), generates the JWT/connector/Neo4j secrets, writes `.env`, brings up `backend-api`, provisions a personal `dev-<USER>` agent, and writes `~/.claude/.mcp.json` + `~/.claude/skills/spaider.md` so Claude Code reflexively reaches for SpAIder. Restart Claude Code and you're done. (Re-running is safe: existing secrets are preserved.)
+That's the whole flow. `spaider init` checks Docker, prompts for your LLM provider (OpenAI / Anthropic / Ollama) and validates the credentials (Ollama needs none), generates the JWT/connector/Neo4j secrets, writes `.env`, brings up `backend-api`, provisions a personal `dev-<USER>` agent, and adds the SpAIder server to Claude Code (`~/.claude.json`) plus the skill `~/.claude/skills/spaider/SKILL.md`, so Claude Code reflexively reaches for SpAIder. Restart Claude Code and you're done. (Re-running is safe: existing secrets are preserved.)
 
 Run `spaider doctor` any time for a read-only audit of the install.
 
@@ -28,7 +28,7 @@ The default compose builds the app images from source (`docker compose up --buil
 `spaider init` wires Claude Code automatically. For other MCP clients, one command writes the config (Streamable HTTP endpoint + your agent's bearer token):
 
 ```bash
-spaider mcp install --for claude-code   # ~/.claude/.mcp.json  (default)
+spaider mcp install --for claude-code   # ~/.claude.json + ~/.claude/skills/spaider/SKILL.md  (default)
 spaider mcp install --for opencode      # ~/.config/opencode/opencode.json + AGENTS.md
 spaider mcp install --for cursor        # ./.cursorrules
 ```
@@ -71,7 +71,8 @@ Bring up the stack and wire MCP by hand:
 ```bash
 make dev          # development with hot reload   (make prod for production)
 scripts/dev/setup_mcp_dev_agent.sh
-# copy the printed JSON block into ~/.claude/.mcp.json under mcpServers
+# copy the printed JSON block into ~/.claude.json under mcpServers,
+# or into a repo's .mcp.json for that repo only (Claude Code does not read ~/.claude/.mcp.json)
 ```
 
 (`spaider init` does all of the above in one command.)
@@ -86,7 +87,7 @@ Set `COMPOSE_PROFILES=lite` in `.env` for the Lite profile. Key-value, job and a
 
 Once `spaider init` completes:
 
-1. Restart Claude Code so it picks up `~/.claude/.mcp.json` and the new `~/.claude/skills/spaider.md` skill.
+1. Restart Claude Code so it picks up the server in `~/.claude.json` and the new `~/.claude/skills/spaider/SKILL.md` skill. If an older version put them in `~/.claude/.mcp.json` and `~/.claude/skills/spaider.md`, run `spaider mcp migrate` once: Claude Code never read those files.
 2. In a fresh session, ask Claude *"what do you remember about this project?"*. It should reach for `spaider.list_recent` and `spaider.query` on its own.
 3. Capture non-obvious learnings via `spaider.ingest_fact`. The skill file documents when each tool is appropriate, the feedback protocol (`spaider.feedback`), and how to fail gracefully when the backend is down.
 

@@ -10,3 +10,9 @@ def isolate_config(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "spaider_cli.lib.api.bootstrap", lambda token, org, owner: {"api_key": "sk-bootstrapped"}, raising=True
     )
+
+
+@pytest.fixture(autouse=True)
+def no_real_claude(monkeypatch):
+    """A test never runs the real `claude` binary of whoever runs the tests."""
+    monkeypatch.setattr("spaider_cli.lib.mcp._claude_binary", lambda: None)

@@ -6,5 +6,5 @@ Will house in the v0.1.0 release:
 - ``env``: read / write / merge .env files; generate secrets.
 - ``api``: SpAIder REST client (agents, health).
 - ``llm``: provider key validation via small test calls.
-- ``mcp``: ``~/.claude/.mcp.json`` and skill-file management.
+- ``mcp``: Claude Code MCP config (``~/.claude.json``, ``.mcp.json``) and skill management.
 """
