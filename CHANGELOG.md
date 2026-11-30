@@ -12,6 +12,11 @@ for their released versions. The release process is documented in
 ## [Unreleased]
 
 ### Fixed
+- The server entries that older versions and hand-written files left in `~/.claude/.mcp.json` have a `url` but no
+  `"type": "http"`, and Claude Code skips such an entry (`claude mcp list` warns about it), so they never
+  connected, even after being moved. `spaider mcp migrate` now adds the type while moving them, repairs entries
+  that are already in `~/.claude.json` or in the local scope of a repo, and `spaider doctor` warns about an
+  entry without it. Only SpAIder's own entries are touched.
 - `spaider mcp install` wrote Claude Code's user-scope MCP server to `~/.claude/.mcp.json` and the skill to
   `~/.claude/skills/spaider.md`. Claude Code reads neither: user-scope servers live in `~/.claude.json`, and a
   skill is loaded only from `skills/<name>/SKILL.md`. So the server never connected and the skill never

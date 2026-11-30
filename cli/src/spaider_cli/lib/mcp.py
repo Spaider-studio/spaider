@@ -394,10 +394,28 @@ class MigrationReport:
     backups: list[Path] = field(default_factory=list)
     source: Path | None = None  # the file the servers moved out of
     secret_in_git: bool = False  # that file is (or was) in git, so a key may be in the repo history
+    repaired: list[str] = field(default_factory=list)  # entries that got the `type` Claude Code needs
 
     @property
     def changed(self) -> bool:
-        return bool(self.moved_servers or self.skill_moved)
+        return bool(self.moved_servers or self.skill_moved or self.repaired)
+
+
+def _typed(entry: Any) -> Any:
+    """A SpAIder entry that has a ``url`` but no ``type``, with ``"type": "http"`` added.
+
+    Claude Code skips such an entry (``claude mcp list`` warns that it has a url but no type), which is why
+    the entries older versions and hand-written files left in ``~/.claude/.mcp.json`` never connected. Any
+    other entry is returned as it is.
+    """
+    if (
+        isinstance(entry, dict)
+        and "type" not in entry
+        and isinstance(entry.get("url"), str)
+        and entry["url"].rstrip("/").endswith("/api/v1/mcp")
+    ):
+        return {"type": "http", **entry}
+    return entry
 
 
 def _holds_spaider_key(entry: Any) -> bool:
@@ -438,7 +456,7 @@ def _migrate_servers(
     if not isinstance(stale, dict) or not stale:
         return
     # A repo's .mcp.json is shared with the team and other tools: only SpAIder's own entries leave it.
-    movable = {n: e for n, e in stale.items() if not paths.legacy_spaider_only or _holds_spaider_key(e)}
+    movable = {n: _typed(e) for n, e in stale.items() if not paths.legacy_spaider_only or _holds_spaider_key(e)}
     if not movable:
         return
     home = paths.mcp_config.parent
@@ -475,6 +493,20 @@ def _migrate_servers(
         os.chmod(legacy, mode if paths.legacy_spaider_only else 0o600)
     else:
         legacy.unlink()
+
+
+def _repair_types(paths: ClientPaths, report: MigrationReport, dry_run: bool) -> None:
+    """Give the SpAIder entries that are already in ``~/.claude.json`` the ``type`` they lack."""
+    if not paths.mcp_config.exists():
+        return
+    servers = _servers_in(read_mcp_config(paths.mcp_config), paths.mcp_project)
+    fixes = {name: _typed(entry) for name, entry in servers.items() if _typed(entry) is not entry}
+    report.repaired = list(fixes)
+    if dry_run or not fixes:
+        return
+    saved = merge_into_user_config(paths.mcp_config, fixes, project=paths.mcp_project)
+    if saved:
+        report.backups.append(saved)
 
 
 def _migrate_skill(paths: ClientPaths, report: MigrationReport, dry_run: bool) -> None:
@@ -518,6 +550,7 @@ def migrate_claude_code(
     report = MigrationReport()
     if servers:
         _migrate_servers(paths, report, dry_run, use_claude_cli)
+        _repair_types(paths, report, dry_run)
     if skill:
         _migrate_skill(paths, report, dry_run)
     return report
