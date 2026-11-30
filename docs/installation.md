@@ -72,9 +72,10 @@ Bring up the stack and wire MCP by hand:
 make dev          # development with hot reload   (make prod for production)
 scripts/dev/setup_mcp_dev_agent.sh
 # copy the printed JSON block into ~/.claude.json under mcpServers,
-# or, for one repo only, run `claude mcp add-json --scope local spaider '<json>'` inside it
+# or, for one repo only, run `spaider mcp install --scope project` inside it
 # (private to you; a repo's .mcp.json would put the key in a file meant to be committed.
-#  Claude Code does not read ~/.claude/.mcp.json)
+#  Do not paste the key into a `claude mcp add-json '<json>'` argument either: command
+#  lines are visible to other users. Claude Code does not read ~/.claude/.mcp.json)
 ```
 
 (`spaider init` does all of the above in one command.)

@@ -51,6 +51,41 @@ class ClientPaths:
     legacy_spaider_only: bool = False
 
 
+def _git(path: Path, *args: str) -> str | None:
+    """Output of ``git <args>`` run in ``path``, or None when git is missing, fails or says nothing."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(path), *args], capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else None
+
+
+def project_roots(start: Path) -> tuple[Path, Path]:
+    """``(where the repo's files are, the key Claude Code files its local-scope settings under)``.
+
+    Claude Code identifies a project by its git root, wherever in the repo you stand, and
+    every worktree of a repo by the main working tree. Outside git it is the directory
+    itself. Symlinks are followed. An entry under any other key is one Claude Code never
+    finds. The first path is the working tree you are in: the skill and a stale
+    ``.mcp.json`` live there, and for a worktree that is not the main tree.
+    """
+    here = start.resolve()
+    top = _git(here, "rev-parse", "--show-toplevel")
+    if top is None:
+        return here, here
+    work = Path(top).resolve()
+    common = _git(here, "rev-parse", "--git-common-dir")
+    if common:
+        common_dir = Path(common)
+        common_dir = (common_dir if common_dir.is_absolute() else here / common_dir).resolve()
+        # <main>/.git is shared by a repo's worktrees; a submodule's lives elsewhere and keeps its own root.
+        if common_dir.name == ".git" and common_dir.parent != work:
+            return work, common_dir.parent
+    return work, work
+
+
 def claude_code_paths(
     *,
     scope: str = "user",
@@ -67,6 +102,8 @@ def claude_code_paths(
     scope (``~/.claude.json`` under ``projects[<root>]``): private to this user
     and this repo, so the bearer token is never in a file that gets committed.
     The skill holds no secret and goes to ``<root>/.claude/skills/spaider/SKILL.md``.
+    ``<root>`` is the repo the directory belongs to, not the directory itself (see
+    :func:`project_roots`), so running this from a subdirectory or a worktree works.
 
     The ``legacy_*`` paths are where versions up to 0.2.1 wrote. Claude Code
     never read the user-scope ones. The repo's ``.mcp.json`` was read, but it put
@@ -74,11 +111,11 @@ def claude_code_paths(
     """
     home = home or Path.home()
     if scope == "project":
-        root = project_root or Path.cwd()
+        root, project_key = project_roots(project_root or Path.cwd())
         return ClientPaths(
             name="claude-code",
             mcp_config=home / ".claude.json",
-            mcp_project=str(root.resolve()),
+            mcp_project=str(project_key),
             skill_file=root / ".claude" / "skills" / "spaider" / "SKILL.md",
             legacy_mcp_config=root / ".mcp.json",
             legacy_skill_file=root / ".claude" / "skills" / "spaider.md",

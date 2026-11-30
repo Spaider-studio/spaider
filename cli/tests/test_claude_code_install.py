@@ -206,6 +206,90 @@ class TestProjectScope:
         assert backups(old.parent, "spaider.md")[0].read_text(encoding="utf-8") == "OLD"
 
 
+def git(*args: str, cwd: Path) -> None:
+    subprocess.run(
+        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+        cwd=cwd, check=True, capture_output=True,
+    )
+
+
+def make_repo(path: Path) -> Path:
+    path.mkdir(parents=True)
+    git("init", "-q", cwd=path)
+    git("commit", "-q", "--allow-empty", "-m", "init", cwd=path)
+    return path
+
+
+class TestProjectRoot:
+    """Claude Code files a project's local-scope servers under its git root, whatever directory you stand in,
+    and under the main working tree for every worktree of a repo. Outside git it is the directory itself.
+    An entry under any other key is one Claude Code never finds. Checked against claude 2.1.331."""
+
+    def test_from_a_subdirectory_the_key_is_the_repo_root_and_the_files_go_there(self, home, tmp_path):
+        repo = make_repo(tmp_path / "repo")
+        sub = repo / "sub" / "dir"
+        sub.mkdir(parents=True)
+        paths = mcp_lib.claude_code_paths(scope="project", home=home, project_root=sub)
+        assert paths.mcp_project == str(repo.resolve())
+        assert paths.skill_file == repo.resolve() / ".claude" / "skills" / "spaider" / "SKILL.md"
+        assert paths.legacy_mcp_config == repo.resolve() / ".mcp.json"
+
+    def test_the_file_fallback_from_a_subdirectory_writes_the_key_claude_code_reads(self, home, tmp_path):
+        repo = make_repo(tmp_path / "repo")
+        sub = repo / "sub"
+        sub.mkdir()
+        mcp_lib.install_for_claude_code(url=URL, api_key=KEY, scope="project", project_root=sub, home=home)
+        assert list(load(home / ".claude.json")["projects"]) == [str(repo.resolve())]
+        assert local_servers(home, repo) == {"spaider": entry()}
+        assert not (sub / ".claude").exists()  # the skill is at the repo root
+
+    def test_claude_is_run_from_the_repo_root(self, home, tmp_path, monkeypatch):
+        repo = make_repo(tmp_path / "repo")
+        sub = repo / "sub"
+        sub.mkdir()
+        log = fake_claude(tmp_path, monkeypatch)
+        mcp_lib.install_for_claude_code(url=URL, api_key=KEY, scope="project", project_root=sub, home=home)
+        pwds = {line for line in log.read_text(encoding="utf-8").splitlines() if line.startswith("PWD=")}
+        assert pwds == {f"PWD={repo.resolve()}"}
+
+    def test_in_a_worktree_the_key_is_the_main_working_tree_but_the_files_stay_in_the_worktree(self, home, tmp_path):
+        main = make_repo(tmp_path / "main")
+        git("worktree", "add", "-q", str(tmp_path / "wt"), "-b", "feature", cwd=main)
+        deep = tmp_path / "wt" / "deep"
+        deep.mkdir()
+        paths = mcp_lib.claude_code_paths(scope="project", home=home, project_root=deep)
+        assert paths.mcp_project == str(main.resolve())
+        assert paths.skill_file == (tmp_path / "wt").resolve() / ".claude" / "skills" / "spaider" / "SKILL.md"
+        assert paths.legacy_mcp_config == (tmp_path / "wt").resolve() / ".mcp.json"
+
+    def test_in_the_main_working_tree_of_a_repo_with_worktrees_nothing_changes(self, home, tmp_path):
+        main = make_repo(tmp_path / "main")
+        git("worktree", "add", "-q", str(tmp_path / "wt"), "-b", "feature", cwd=main)
+        paths = mcp_lib.claude_code_paths(scope="project", home=home, project_root=main)
+        assert paths.mcp_project == str(main.resolve())
+        assert paths.skill_file.parent.parent.parent.parent == main.resolve()
+
+    def test_outside_git_it_is_the_directory_itself(self, home, tmp_path):
+        plain = tmp_path / "plain" / "sub"
+        plain.mkdir(parents=True)
+        paths = mcp_lib.claude_code_paths(scope="project", home=home, project_root=plain)
+        assert paths.mcp_project == str(plain.resolve())
+        assert paths.skill_file == plain.resolve() / ".claude" / "skills" / "spaider" / "SKILL.md"
+
+    def test_a_symlinked_path_is_followed_to_the_real_one(self, home, tmp_path):
+        repo = make_repo(tmp_path / "repo")
+        (repo / "s").mkdir()
+        (tmp_path / "link").symlink_to(repo)
+        paths = mcp_lib.claude_code_paths(scope="project", home=home, project_root=tmp_path / "link" / "s")
+        assert paths.mcp_project == str(repo.resolve())
+
+    def test_without_a_working_git_it_falls_back_to_the_directory(self, home, tmp_path, monkeypatch):
+        repo = make_repo(tmp_path / "repo")
+        monkeypatch.setattr(mcp_lib, "_git", lambda *a, **k: None)
+        paths = mcp_lib.claude_code_paths(scope="project", home=home, project_root=repo)
+        assert paths.mcp_project == str(repo.resolve())
+
+
 class TestProjectMigration:
     """Versions up to 0.2.1 put the key into the repo's .mcp.json. SpAIder's own entries move to the
     local scope; everything else in that shared file stays."""

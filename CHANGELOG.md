@@ -26,7 +26,14 @@ for their released versions. The release process is documented in
   (`~/.claude.json` under `projects`), which is private to you and that repo. `spaider mcp migrate --scope
   project` (and `install`) moves SpAIder's own entries out of `.mcp.json` and leaves every other server in it;
   the backup of the old file goes to `~/.spaider/backups/`, outside the repo. If the file is or was in git,
-  you are told to rotate the key.
+  you are told to rotate the key. The repo is the one the directory belongs to: from a subdirectory the
+  entry and the skill go to the git root, and in a git worktree the entry is filed under the main working
+  tree, which is where Claude Code looks for it.
+- `spaider-cli` 0.2.1 unpacks the 0.5.1 stack. Until now `spaider init` and `spaider up` wrote a `.env` with a
+  rate limit of 60 requests a minute, which a Studio session hits within a minute, and a compose file without
+  Kong's quick re-resolve of a recreated backend and without the expiry of ClickHouse's system logs.
+  `spaider doctor` also said "healthy" whenever `/health` answered, even with Kafka down. It now names the
+  services that are unavailable and does not count the ones that are switched off on purpose.
 
 ### Added
 - `spaider mcp migrate` (and `spaider mcp install`, which runs it first) moves what older versions wrote to the
@@ -35,13 +42,6 @@ for their released versions. The release process is documented in
   existing entry of the same name is never overwritten. `--dry-run` changes nothing.
 - `spaider mcp install --name spaider-uni` adds a second server next to the first, and `--no-claude-cli` always
   edits `~/.claude.json` directly instead of running `claude mcp add-json`.
-
-### Fixed
-- `spaider-cli` 0.2.1 unpacks the 0.5.1 stack. Until now `spaider init` and `spaider up` wrote a `.env` with a
-  rate limit of 60 requests a minute, which a Studio session hits within a minute, and a compose file without
-  Kong's quick re-resolve of a recreated backend and without the expiry of ClickHouse's system logs.
-  `spaider doctor` also said "healthy" whenever `/health` answered, even with Kafka down. It now names the
-  services that are unavailable and does not count the ones that are switched off on purpose.
 
 ## [0.5.1] - 2026-11-23
 
