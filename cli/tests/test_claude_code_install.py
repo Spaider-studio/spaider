@@ -470,6 +470,82 @@ class TestMigration:
         assert one != two and one.read_text(encoding="utf-8") == "first" and two.read_text(encoding="utf-8") == "second"
 
 
+def untyped(key: str) -> dict:
+    """How older versions and hand-written files had it: a url and headers, but no `type`."""
+    return {"url": URL, "headers": {"Authorization": f"Bearer {key}"}}
+
+
+class TestMissingType:
+    """Claude Code skips a server entry that has a `url` but no `"type": "http"`, with a warning in
+    `claude mcp list`. That is why the entries in ~/.claude/.mcp.json never connected, and moving them
+    verbatim would not have fixed it."""
+
+    def test_a_moved_entry_without_a_type_gets_one_and_keeps_its_key(self, home):
+        prime_legacy(home, {"spaider-uni": untyped("sk-uni")})
+        mcp_lib.migrate_claude_code(home=home)
+        moved = load(home / ".claude.json")["mcpServers"]["spaider-uni"]
+        assert moved == {"type": "http", **untyped("sk-uni")}
+
+    def test_an_entry_already_in_the_user_scope_is_repaired(self, home):
+        write_json(
+            home / ".claude.json",
+            {"numStartups": 3, "mcpServers": {"spaider-uni": untyped("sk-uni"), "other": {"command": "x"}}},
+        )
+        report = mcp_lib.migrate_claude_code(home=home)
+        data = load(home / ".claude.json")
+        assert report.repaired == ["spaider-uni"] and report.changed
+        assert data["mcpServers"]["spaider-uni"]["type"] == "http" and data["numStartups"] == 3
+        assert data["mcpServers"]["other"] == {"command": "x"}  # nothing else is touched
+        assert load(backups(home, ".claude.json")[0])["mcpServers"]["spaider-uni"] == untyped("sk-uni")
+
+    def test_it_is_done_once(self, home):
+        write_json(home / ".claude.json", {"mcpServers": {"spaider": untyped(KEY)}})
+        mcp_lib.migrate_claude_code(home=home)
+        assert mcp_lib.migrate_claude_code(home=home).changed is False
+
+    def test_other_urls_and_entries_with_a_type_are_left_alone(self, home):
+        elsewhere = {"url": "https://example.com/sse", "headers": {}}
+        typed = {"type": "sse", "url": URL}
+        write_json(home / ".claude.json", {"mcpServers": {"x": elsewhere, "y": typed, "z": {"command": "c"}}})
+        report = mcp_lib.migrate_claude_code(home=home)
+        assert report.repaired == [] and load(home / ".claude.json")["mcpServers"] == {
+            "x": elsewhere, "y": typed, "z": {"command": "c"},
+        }
+
+    def test_a_dry_run_reports_and_writes_nothing(self, home):
+        write_json(home / ".claude.json", {"mcpServers": {"spaider": untyped(KEY)}})
+        report = mcp_lib.migrate_claude_code(home=home, dry_run=True)
+        assert report.repaired == ["spaider"]
+        assert load(home / ".claude.json")["mcpServers"]["spaider"] == untyped(KEY)
+        assert not backups(home, ".claude.json")
+
+    def test_an_untyped_old_entry_equals_its_typed_twin_and_is_not_a_conflict(self, home):
+        prime_legacy(home, {"spaider": untyped(KEY)})
+        write_json(home / ".claude.json", {"mcpServers": {"spaider": entry()}})
+        report = mcp_lib.migrate_claude_code(home=home)
+        assert report.conflicts == [] and report.moved_servers == ["spaider"]
+
+    def test_local_scope_entries_are_repaired_too(self, home, tmp_path):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        key = str(repo.resolve())
+        write_json(home / ".claude.json", {"projects": {key: {"mcpServers": {"spaider": untyped(KEY)}}}})
+        mcp_lib.migrate_claude_code(scope="project", home=home, project_root=repo)
+        assert local_servers(home, repo)["spaider"]["type"] == "http"
+
+    def test_the_command_names_what_it_fixed_and_never_a_key(self, home):
+        write_json(home / ".claude.json", {"mcpServers": {"spaider-uni": untyped(KEY)}})
+        result = runner.invoke(app, ["mcp", "migrate"])
+        assert result.exit_code == 0, result.output
+        said = " ".join(result.output.split())
+        assert "added the missing `type: http`" in said and "spaider-uni" in said and KEY not in result.output
+
+    def test_doctor_warns_about_an_entry_without_a_type(self, home):
+        write_json(home / ".claude.json", {"mcpServers": {"spaider": untyped(KEY)}})
+        result = doctor.check_mcp_config(home=home)
+        assert result.status == "warn" and "no type" in result.detail and "spaider mcp migrate" in result.detail
+
+
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------

@@ -209,6 +209,12 @@ def check_mcp_config(home: Path | None = None) -> CheckResult:
                 "Run `spaider mcp migrate`.",
             )
         return _warn("~/.claude.json", "no SpAIder user-scope entry. Run `spaider mcp install`.")
+    entry = servers.get("spaider")
+    if isinstance(entry, dict) and "type" not in entry and "url" in entry:
+        return _warn(
+            "~/.claude.json",
+            "the SpAIder entry has a url but no type, so Claude Code skips it. Run `spaider mcp migrate`.",
+        )
     if stale:
         return _warn(
             "~/.claude.json",

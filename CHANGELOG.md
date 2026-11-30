@@ -11,7 +11,19 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-11-30
+
+Connecting coding clients: one setup for nine MCP clients, a key of its own per client and none in a repository,
+the skill as a standard `SKILL.md`, and five lines of server instructions. `spaider-cli` 0.3.0 carries the client
+side. No data migration; if an older version installed SpAIder for Claude Code, run `spaider mcp migrate` once,
+because Claude Code never read the files it wrote.
+
 ### Fixed
+- The server entries that older versions and hand-written files left in `~/.claude/.mcp.json` have a `url` but no
+  `"type": "http"`, and Claude Code skips such an entry (`claude mcp list` warns about it), so they never
+  connected, even after being moved. `spaider mcp migrate` now adds the type while moving them, repairs entries
+  that are already in `~/.claude.json` or in the local scope of a repo, and `spaider doctor` warns about an
+  entry without it. Only SpAIder's own entries are touched.
 - `spaider mcp install` wrote Claude Code's user-scope MCP server to `~/.claude/.mcp.json` and the skill to
   `~/.claude/skills/spaider.md`. Claude Code reads neither: user-scope servers live in `~/.claude.json`, and a
   skill is loaded only from `skills/<name>/SKILL.md`. So the server never connected and the skill never

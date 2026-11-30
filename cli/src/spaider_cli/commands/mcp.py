@@ -307,6 +307,12 @@ def _print_migration(report: mcp_lib.MigrationReport, *, dry_run: bool = False) 
         console.print(
             f"  {verb} MCP servers from {source} to ~/.claude.json: [bold]{', '.join(report.moved_servers)}[/]"
         )
+    if report.repaired:
+        label = "would add" if dry_run else "added"
+        console.print(
+            f"  {label} the missing `type: http` (Claude Code skips an entry without it) to: "
+            f"[bold]{', '.join(report.repaired)}[/]"
+        )
     if report.skill_moved:
         console.print(f"  {verb} the skill to skills/spaider/SKILL.md")
     if report.conflicts:
