@@ -19,7 +19,7 @@ spaider init
 | `spaider init` | ✅ One-shot setup wizard |
 | `spaider doctor` | ✅ Read-only health audit |
 | `spaider agent create / list / rotate-key / delete` | ✅ |
-| `spaider mcp install` | ✅ Claude Code + OpenCode + Cursor |
+| `spaider mcp install` | ✅ Claude Code, Cursor, opencode, Codex, VS Code, Gemini CLI, Claude Desktop (Windsurf and Zed: printed snippet) |
 
 ## What it does
 
@@ -32,9 +32,9 @@ spaider init
    - Install the MCP server + skill into `~/.claude/` (idempotent merge).
 
    Flags: `--provider`, `--llm-key`, `--llm-base-url`, `--skip-docker`, `--skip-mcp`, `--agent`.
-2. **`spaider doctor`**: read-only audit covering Docker, `.env`, LLM key, backend `/health`, embedding-dimension consistency, and the `~/.claude` MCP + skill wiring. Exit 0 when all green/warn, 1 on a blocking failure.
+2. **`spaider doctor`**: read-only audit covering Docker, `.env`, LLM key, backend `/health`, embedding-dimension consistency, the MCP + skill wiring of every client that has a SpAIder entry, and a warning for a literal key in a repo file. Exit 0 when all green/warn, 1 on a blocking failure.
 3. **`spaider agent ...`**: create / list / rotate-key / delete agents against the REST API (resolves agents by name).
-4. **`spaider mcp install`**: non-destructively merge SpAIder into your MCP client config (`--for claude-code` | `opencode` | `cursor`, `--scope user` | `project`); also writes the agent-side skill/guidance file so LLMs reflexively know when to call SpAIder. Targets the modern Streamable HTTP endpoint (`/api/v1/mcp`).
+4. **`spaider mcp install`**: non-destructively merge SpAIder into the MCP config of one or more clients (`--for` can be repeated: `claude-code`, `cursor`, `opencode`, `codex`, `vscode`, `gemini`, `claude-desktop`, `windsurf`, `zed`; `--scope user` | `project`); each client gets its own key (a service account `mcp-<client>`, reused on later runs), a literal key only ever goes into a private file in your home folder, and the standard `spaider` skill is installed so LLMs reflexively know when to call SpAIder. `spaider mcp add <client>` writes only the MCP entry. Targets the modern Streamable HTTP endpoint (`/api/v1/mcp`).
 
 ## The skill file
 

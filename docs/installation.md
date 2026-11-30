@@ -25,15 +25,31 @@ The default compose builds the app images from source (`docker compose up --buil
 
 ## Wire it into your coding agent
 
-`spaider init` wires Claude Code automatically. For other MCP clients, one command writes the config (Streamable HTTP endpoint + your agent's bearer token):
+`spaider init` wires Claude Code automatically. Any other MCP client takes one command, and you can name several at once:
 
 ```bash
-spaider mcp install --for claude-code   # ~/.claude.json + ~/.claude/skills/spaider/SKILL.md  (default)
-spaider mcp install --for opencode      # ~/.config/opencode/opencode.json + AGENTS.md
-spaider mcp install --for cursor        # ./.cursorrules
+spaider mcp install                                    # Claude Code (default)
+spaider mcp install --for cursor --for codex --for opencode
+spaider mcp add gemini                                 # the MCP entry only, no skill
+spaider doctor                                         # what is connected, how the key is held, which skills are current
 ```
 
-All three point at the same backend (`http://localhost:8000/api/v1/mcp`); each agent then sees the `spaider.*` tools. `spaider doctor` reports which agents are wired up.
+Every client gets **its own key**: one service account per client (`mcp-cursor`, `mcp-codex`, ...), created once and reused on later runs, so connecting a second client never breaks the first. `--rotate-key` replaces a client's key, `--api-key` uses one key for everything, and `--rotate-agent-key` is the old behavior of rotating the agent's own key.
+
+| Client | User scope (`--scope user`, default) | Project scope (`--scope project`) | Skills folder it reads |
+|---|---|---|---|
+| Claude Code | `~/.claude.json`, written with `claude mcp add-json` | private local scope, keyed by the git root | `~/.claude/skills` |
+| Cursor | `~/.cursor/mcp.json` | `.cursor/mcp.json` with `${env:SPAIDER_MCP_KEY}` | `~/.agents/skills`, `~/.cursor/skills`, `~/.claude/skills` |
+| opencode | `~/.config/opencode/opencode.json` | `opencode.json` with `{env:SPAIDER_MCP_KEY}` | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` |
+| Codex | `~/.codex/config.toml`, native `url` and `http_headers` | `.codex/config.toml` with `bearer_token_env_var` (trusted projects) | `~/.agents/skills` |
+| VS Code | by hand (the path is not documented): `MCP: Open User Configuration` | `.vscode/mcp.json` with a password prompt | `~/.copilot/skills`, `~/.claude/skills`, `~/.agents/skills` |
+| Gemini CLI | `~/.gemini/settings.json` | by hand (variables are documented only for `env`) | `~/.gemini/skills`, `~/.agents/skills` |
+| Claude Desktop | its config file, through an `mcp-remote` bridge | none | none |
+| Windsurf, Zed | by hand: the snippet is printed | by hand | none confirmed |
+
+**Where the key goes.** A literal key is written only into a private file in your home folder (mode 0600), never into a file inside a repository. With `--scope project` a repo file gets a reference, and the key waits in `~/.spaider/env/<client>.env`: run `source` on it in the shell you start the client from (a client started from a launcher may not see your shell environment). The variable is `SPAIDER_MCP_KEY`, not `SPAIDER_API_KEY`, which the CLI itself reads as your login key. A bridge gets the key through its `env`, not its arguments, where the process list would show it. A file with comments is never rewritten: the exact snippet is printed instead.
+
+**The skill.** The packaged skill is the open-standard `spaider/SKILL.md`. It goes into the fewest folders that reach every client you selected, and never twice into folders one client reads, where that can be avoided; the result says when it cannot. Older versions put guidance into `AGENTS.md` (opencode) and `.cursorrules` (Cursor, which also held the key); that block moves out once the client has the skill. The MCP server also sends the core rules as its own instructions, five lines, so a client that honors them behaves sensibly even without the skill.
 
 ## Run fully local
 
@@ -81,6 +97,11 @@ scripts/dev/setup_mcp_dev_agent.sh
 (`spaider init` does all of the above in one command.)
 
 </details>
+
+
+### Coding clients on local models
+
+Ollama is a model runtime, not an MCP client, so SpAIder needs no adapter for it. `ollama launch claude` and `ollama launch opencode` (Ollama 0.15 or later, a context of at least 64000 tokens) run those clients on a local model, and the SpAIder setup in them works unchanged. Small local models are worse at deciding on their own when to use memory, which is why the rules the MCP server sends (and, later, hooks) matter more there.
 
 ## Running only Neo4j and the API
 

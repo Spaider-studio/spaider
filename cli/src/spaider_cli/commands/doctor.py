@@ -17,10 +17,13 @@ Checks (in order, fail-fast for the ones that block later checks):
 7. ``~/.claude.json`` (user scope) has a SpAIder MCP entry.
 8. ``~/.claude/skills/spaider/SKILL.md`` exists and describes the current MCP tools.
 9. The saved API key is accepted by the server.
+10. Every other client with a SpAIder entry or skill: where it points, how it holds the key, and a current
+    skill. A literal key in a repo file is a warning.
 """
 from __future__ import annotations
 
 import json
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,9 +33,12 @@ from rich.console import Console
 from rich.table import Table
 
 from spaider_cli.lib import api as api_client
+from spaider_cli.lib import clients as clients_lib
 from spaider_cli.lib import config as config_lib
 from spaider_cli.lib import docker as docker_lib
 from spaider_cli.lib import llm as llm_lib
+from spaider_cli.lib import mcp as mcp_lib
+from spaider_cli.lib import skills as skills_lib
 from spaider_cli.lib.client import headers as client_headers
 
 console = Console()
@@ -233,25 +239,128 @@ def check_skill_file(home: Path | None = None) -> CheckResult:
     return _ok(label, "loaded by Claude Code at session start")
 
 
-def check_opencode_config(home: Path | None = None) -> CheckResult:
-    """OpenCode is an optional target; absent is fine, not a warning."""
-    home = home or Path.home()
-    path = home / ".config" / "opencode" / "opencode.json"
-    if not path.exists():
-        return _ok(
-            "~/.config/opencode/opencode.json",
-            "not configured (optional; `spaider mcp install --for opencode` to add)",
-        )
+# Files in a repo that older versions, or a hand edit, may have put a literal key into.
+_REPO_FILES = (
+    ".mcp.json",
+    ".cursor/mcp.json",
+    ".vscode/mcp.json",
+    "opencode.json",
+    "opencode.jsonc",
+    ".codex/config.toml",
+    ".gemini/settings.json",
+    ".cursorrules",
+    "AGENTS.md",
+)
+
+
+def _entry_of(path: Path, target: clients_lib.Target) -> dict | None:
+    """SpAIder's entry in ``path``, or None. Comments are fine: this only reads."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        return _fail("~/.config/opencode/opencode.json", f"malformed JSON: {exc}")
-    if "spaider" not in (data.get("mcp") or {}):
+        if target.fmt == "toml":
+            return (tomllib.loads(path.read_text(encoding="utf-8")).get("mcp_servers") or {}).get("spaider")
+        data, _ = clients_lib.load_json_config(path)
+    except (OSError, ValueError, mcp_lib.MalformedConfigError):
+        return None
+    return (data.get(target.container) or {}).get("spaider")
+
+
+def _key_kind(entry: dict) -> str:
+    text = json.dumps(entry)
+    if clients_lib.holds_key(text):
+        return "literal key"
+    if "bearer_token_env_var" in entry or "${env:" in text or "{env:" in text:
+        return "env reference"
+    if "${input:" in text:
+        return "password prompt"
+    return "no key found"
+
+
+def _url_of(entry: dict) -> str:
+    for field in ("url", "httpUrl", "serverUrl"):
+        if isinstance(entry.get(field), str):
+            return entry[field]
+    return next((a for a in entry.get("args", []) if isinstance(a, str) and a.startswith("http")), "?")
+
+
+def _shown(path: Path, home: Path, root: Path) -> Path:
+    if root in path.parents:
+        return path.relative_to(root)
+    return Path("~") / path.relative_to(home) if home in path.parents else path
+
+
+def _skill_row(spec: clients_lib.ClientSpec, name: str, home: Path, root: Path) -> tuple[str, str] | None:
+    """``(status, detail)`` for the skill of a connected client, or None when it has no skills folder."""
+    base_of = {"user": home, "project": root}
+    reads = {"user": spec.skill_user, "project": spec.skill_project}
+    if not any(reads.values()):
+        return None
+    packaged = mcp_lib.read_packaged_skill()
+    found = [
+        skills_lib.skill_path(base_of[scope], folder)
+        for scope in ("user", "project")
+        for folder in reads[scope]
+        if skills_lib.skill_path(base_of[scope], folder).exists()
+    ]
+    if not found:
+        return "warn", f"skill: missing, run `spaider mcp install --for {name}`"
+    if any(path.read_text(encoding="utf-8") != packaged for path in found):
+        return "warn", "skill: out of date, run `spaider mcp skill`"
+    return "ok", f"skill: current ({_shown(found[0].parent.parent, home, root)})"
+
+
+def check_clients(home: Path | None = None, repo: Path | None = None) -> list[CheckResult]:
+    """One row per client other than Claude Code that has a SpAIder entry: where it points, how it holds the
+    key, and whether its skill is there and current. A literal key in a repo file is a warning. A client that is
+    installed but not connected gets an informational row."""
+    home = home or Path.home()
+    root = mcp_lib.project_roots(repo or Path.cwd())[0]
+    present = clients_lib.detected(home)
+    results: list[CheckResult] = []
+    for name, spec in clients_lib.REGISTRY.items():
+        if name == "claude-code":  # has its own rows above
+            continue
+        parts: list[str] = []
+        status = "ok"
+        for scope, target in (("user", spec.user), ("project", spec.project)):
+            path = target.path(home, root) if target else None
+            entry = _entry_of(path, target) if path and path.exists() else None
+            if entry is None:
+                continue
+            kind = _key_kind(entry)
+            parts.append(f"{scope}: {_shown(path, home, root)} -> {_url_of(entry)} ({kind})")
+            if kind == "literal key" and root in path.parents:
+                status = "warn"
+                parts.append("a literal key in a repo file: run `spaider mcp install --scope project` and rotate it")
+        if not parts:
+            if name in present:
+                results.append(_ok(spec.label, f"installed, not connected (optional: `spaider mcp add {name}`)"))
+            continue
+        skill = _skill_row(spec, name, home, root)
+        if skill is not None:
+            parts.append(skill[1])
+            status = "warn" if "warn" in (status, skill[0]) else "ok"
+        results.append(CheckResult(spec.label, status, "; ".join(parts)))
+    return results
+
+
+def check_repo_keys(repo: Path | None = None) -> CheckResult:
+    """A literal SpAIder key anywhere in the repo's client files. Names only, never the key."""
+    root = mcp_lib.project_roots(repo or Path.cwd())[0]
+    leaks = []
+    for relative in _REPO_FILES:
+        path = root / relative
+        try:
+            if path.is_file() and clients_lib.holds_key(path.read_text(encoding="utf-8", errors="replace")):
+                leaks.append(relative)
+        except OSError:
+            continue
+    if leaks:
         return _warn(
-            "~/.config/opencode/opencode.json",
-            "exists but has no SpAIder entry. Run `spaider mcp install --for opencode`.",
+            "keys in the repo",
+            f"a literal SpAIder key is in {', '.join(leaks)}. Move it with `spaider mcp install --scope project`, "
+            "then rotate it with `spaider mcp install --rotate-key`.",
         )
-    return _ok("~/.config/opencode/opencode.json", "SpAIder entry present")
+    return _ok("keys in the repo", "no literal SpAIder key in the client files of this repo")
 
 
 # ---------------------------------------------------------------------------
@@ -279,7 +388,8 @@ def run(
     results.append(check_embedding_dimensions())
     results.append(check_mcp_config())
     results.append(check_skill_file())
-    results.append(check_opencode_config())
+    results.extend(check_clients(repo=repo))
+    results.append(check_repo_keys(repo))
 
     table = Table(title="SpAIder doctor", header_style="bold cyan")
     table.add_column("Check")

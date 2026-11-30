@@ -13,7 +13,7 @@ authenticated with a per-agent bearer token.
 
 ## 2. Wire SpAIder into OpenCode
 
-One command writes the OpenCode config and an `AGENTS.md` guidance block:
+One command writes the OpenCode config and installs the skill:
 
 ```bash
 spaider mcp install --for opencode
@@ -21,11 +21,13 @@ spaider mcp install --for opencode
 
 This:
 
-- mints (or rotates) a `dev-$USER` agent key via the API,
+- creates (once) and reuses a service account `mcp-opencode` on your `dev-$USER` agent, so the key
+  of any other client is not touched,
 - writes an `mcp.spaider` entry into `~/.config/opencode/opencode.json`
   (use `--scope project` to write `./opencode.json` for the current repo only),
-- appends a SpAIder guidance section to `AGENTS.md` so OpenCode knows when to
-  reach for the `spaider.*` tools.
+- installs the `spaider` skill, a standard `SKILL.md`, where opencode reads it (`~/.agents/skills`),
+  so OpenCode knows when to reach for the `spaider.*` tools. A SpAIder block that older versions
+  appended to `AGENTS.md` is removed; the rest of that file is left alone.
 
 The resulting `opencode.json` looks like:
 
@@ -42,9 +44,10 @@ The resulting `opencode.json` looks like:
 }
 ```
 
-> `opencode.json` holds a secret bearer token. Add it to `.gitignore` if you
-> write it into a repo. (Project-scoped Claude Code keeps its key in Claude
-> Code's private local scope instead, never in a repo file.)
+> The user-level `opencode.json` holds the key and is private (mode 0600). With
+> `--scope project` the repo file contains only `{env:SPAIDER_MCP_KEY}` and the key
+> waits in `~/.spaider/env/opencode.env`; `source` it before you start opencode.
+> A key never goes into a file inside a repository.
 
 Restart OpenCode; it will list and call `spaider.query`, `spaider.ingest_fact`,
 `spaider.list_recent`, and `spaider.feedback`.
