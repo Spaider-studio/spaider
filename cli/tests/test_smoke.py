@@ -85,7 +85,7 @@ def test_skill_file_is_packaged():
     in pyproject.toml — without it, the wheel ships without the skill and
     `spaider mcp install` would silently fail at runtime.
     """
-    skill = importlib.resources.files("spaider_cli.skills").joinpath("claude_code.md")
+    skill = importlib.resources.files("spaider_cli.skills").joinpath("spaider", "SKILL.md")
     assert skill.is_file()
     content = skill.read_text(encoding="utf-8")
     assert "name: spaider" in content

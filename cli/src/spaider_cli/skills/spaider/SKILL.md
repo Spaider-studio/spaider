@@ -1,17 +1,14 @@
 ---
 name: spaider
-description: |
-  Use SpAIder MCP tools for durable, queryable memory across sessions.
-  Trigger whenever the user references prior conversations, decisions, preferences,
-  or facts from past work, and to persist non-obvious learnings worth carrying
-  into future sessions. Skip on trivial one-off requests where the tool round-trip
-  costs more than the value.
+description: Use SpAIder MCP tools for durable, queryable memory across sessions. Trigger whenever the user references prior conversations, decisions, preferences, or facts from past work, and to persist non-obvious learnings worth carrying into future sessions. Skip on trivial one-off requests where the tool round-trip costs more than the value.
 ---
 
 # SpAIder: durable memory for AI agents
 
 SpAIder is an MCP server that gives every AI session a persistent, queryable
-knowledge graph. These tools are exposed:
+knowledge graph. These tools are exposed. Your client may show them with a
+prefix (for example `mcp__spaider__...`) or with underscores instead of dots;
+use the name it lists.
 
 | Tool | Purpose |
 |---|---|
