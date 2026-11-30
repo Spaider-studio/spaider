@@ -42,6 +42,36 @@ for their released versions. The release process is documented in
   existing entry of the same name is never overwritten. `--dry-run` changes nothing.
 - `spaider mcp install --name spaider-uni` adds a second server next to the first, and `--no-claude-cli` always
   edits `~/.claude.json` directly instead of running `claude mcp add-json`.
+- One registry of MCP clients behind `spaider mcp install` and `spaider mcp add`, with `--for` repeatable:
+  Claude Code, Cursor, opencode, Codex, VS Code, Gemini CLI and Claude Desktop are written; Windsurf and Zed
+  print the exact snippet and a manual step, as does anything whose current official documentation does not
+  confirm the path or format (the VS Code user file, the Gemini project file, a file with comments, which is
+  never rewritten). `--scope project` puts only a reference in a repo file: `${env:SPAIDER_MCP_KEY}` for
+  Cursor, `{env:SPAIDER_MCP_KEY}` for opencode, a password prompt for VS Code, `bearer_token_env_var` for
+  Codex. The key waits in `~/.spaider/env/<client>.env` (mode 0600).
+- The `spaider` skill is a standard `SKILL.md` (agentskills.io) written to the fewest folders that reach
+  every selected client, with a note where a client may list it twice. SpAIder's old block in `AGENTS.md`
+  (opencode) and `.cursorrules` (Cursor, which also held the key) is removed once the client has the skill.
+- The MCP server sends five lines of instructions (when to recall, remember, ingest and give feedback), so a
+  client that honors server instructions behaves sensibly with nothing installed.
+- `spaider doctor` checks every client that has a SpAIder entry: where it points, how it holds the key and
+  whether its skill is current, and warns about a literal key in a repo file without printing it.
+- `docs/installation.md` has a table of the clients, the key rules and a note on running coding clients on
+  local models with `ollama launch`.
+
+### Changed
+- Every client now has its own key: a service account `mcp-<client>`, created once and reused (replaced if it
+  was revoked, rotated only with `--rotate-key`). `spaider mcp install` no longer rotates the agent's own key,
+  which silently broke every other client, and `spaider mcp add` no longer creates a new account on every run.
+  `--rotate-agent-key` keeps the old behavior.
+- A literal key is written only into a private (0600) file in your home folder, never into a file inside a
+  repository, and never as an argument of a subprocess: the `mcp-remote` bridge of Claude Desktop gets it
+  through `env`. Backups are 0600, and one that holds a key and sits in a repo goes to `~/.spaider/backups/`.
+- Codex is configured with native streamable HTTP instead of an `npx mcp-remote` bridge whose arguments held the
+  key. The old block is replaced and the rest of `config.toml` is left alone.
+- `spaider mcp install --for cursor` writes Cursor's MCP config and the skill, not a `.cursorrules` file, and
+  `spaider mcp add` takes `--scope`. A project reference uses `SPAIDER_MCP_KEY`, because the CLI itself reads
+  `SPAIDER_API_KEY` as your login key.
 
 ## [0.5.1] - 2026-11-23
 
