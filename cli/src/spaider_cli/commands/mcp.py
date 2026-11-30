@@ -21,6 +21,7 @@ from spaider_cli.lib import client as http_client
 from spaider_cli.lib import clientkeys
 from spaider_cli.lib import clients as clients_lib
 from spaider_cli.lib import mcp as mcp_lib
+from spaider_cli.lib import skills as skills_lib
 
 app = typer.Typer(no_args_is_help=True)
 console = Console()
@@ -189,23 +190,38 @@ def _connect(
                     use_claude_cli=None if claude_cli else False, server_name=server_name,
                 )
             )
-        if with_skill and "claude-code" in chosen:
-            paths = mcp_lib.claude_code_paths(scope=scope, project_root=here)
-            mcp_lib.migrate_claude_code(scope=scope, project_root=here, servers=False)
-            skill_backup = mcp_lib.write_claude_skill(paths)
-        else:
-            paths, skill_backup = None, None
+        skill_report = None
+        if with_skill:
+            if "claude-code" in chosen:  # a flat skills/spaider.md moves to SKILL.md first
+                mcp_lib.migrate_claude_code(scope=scope, project_root=here, servers=False)
+            skill_report = skills_lib.install(
+                chosen, scope, home=Path.home(), root=mcp_lib.project_roots(here)[0], cwd=here
+            )
     except (mcp_lib.MalformedConfigError, OSError) as exc:
         err_console.print(f"[red]✗[/] {exc}")
         raise typer.Exit(code=1)
     for result in results:
         _print_result(result, agent, how[result.client], scope)
-    if paths is not None:
-        console.print(f"  skill     : {paths.skill_file}")
-        if skill_backup:
-            console.print(f"  backup of : [dim]{skill_backup}[/]")
+    if skill_report is not None:
+        _print_skills(skill_report)
     console.print()
     console.print("[yellow]Restart the client(s)[/] so they pick up the new server and skill.")
+
+
+def _print_skills(report: skills_lib.SkillReport) -> None:
+    for path in report.written:
+        console.print(f"  skill     : {path}")
+    for path in report.guidance_removed:
+        console.print(f"  moved the old SpAIder guidance out of [bold]{path}[/] (the skill replaces it)")
+    for backup in report.backups:
+        console.print(f"  backup of : [dim]{backup}[/]")
+    for path in report.rotate:
+        console.print(
+            f"[red]![/] {path.name} held the key and is or was tracked by git, so it may be in this repo's "
+            "history. Rotate it with [bold]spaider mcp install --rotate-key[/]."
+        )
+    for note in report.notes:
+        console.print(f"  [yellow]![/] {note}")
 
 
 def _print_result(result: clients_lib.Result, agent: str, how: str, scope: str) -> None:
@@ -240,15 +256,16 @@ def _print_result(result: clients_lib.Result, agent: str, how: str, scope: str) 
 def skill(
     scope: str = typer.Option("user", "--scope", help="user (default) or project (this repo)."),
 ) -> None:
-    """Refresh the Claude Code skill. Keys and MCP entries are not touched."""
+    """Refresh the SpAIder skill wherever it is installed. Keys and MCP entries are not touched."""
     if scope not in _SCOPES:
         err_console.print(f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project.")
         raise typer.Exit(code=2)
-    paths = mcp_lib.claude_code_paths(scope=scope, project_root=Path.cwd())
+    here = Path.cwd()
     # An older flat skills/spaider.md is moved aside first (Claude Code never loaded it).
-    mcp_lib.migrate_claude_code(scope=scope, project_root=Path.cwd(), servers=False)
-    mcp_lib.write_claude_skill(paths)
-    console.print(f"[green]✓[/] {paths.skill_file}")
+    mcp_lib.migrate_claude_code(scope=scope, project_root=here, servers=False)
+    report = skills_lib.refresh(scope, home=Path.home(), root=mcp_lib.project_roots(here)[0])
+    for path in report.written:
+        console.print(f"[green]✓[/] {path}")
 
 
 @app.command("migrate")
