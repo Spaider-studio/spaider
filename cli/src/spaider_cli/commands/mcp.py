@@ -1,27 +1,24 @@
-"""``spaider mcp install`` — write SpAIder into MCP client configs.
+"""``spaider mcp install`` and ``spaider mcp add``: connect SpAIder to the MCP clients on this machine.
 
-Two things land for the chosen client:
+Both are thin entry points over one registry (``lib/clients.py``), so every client is connected the same
+way. Each client gets its own service-account key (``lib/clientkeys.py``), so connecting a second client
+never breaks the first. A literal key goes only into a private file in your home folder. A file inside a
+repository gets a reference, never the key.
 
-1. The MCP server entry (URL + Authorization Bearer header).
-2. The skill file — the agent-side usage protocol that converts "MCP server
-   present" into "LLM reflexively reaches for SpAIder when context warrants".
-
-The skill is the higher-leverage half: without it Claude Code sees the
-``spaider.*`` tools as just-another-tool and rarely invokes them. The skill
-file teaches the LLM when to call each tool, the feedback protocol, and the
-failure-mode etiquette.
+``install`` also puts the skill in place: the agent-side usage protocol that turns "MCP server present"
+into "the model reaches for SpAIder when it matters".
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
 from pathlib import Path
-from typing import Callable
 
 import typer
 from rich.console import Console
 
 from spaider_cli.lib import api as api_client
 from spaider_cli.lib import client as http_client
+from spaider_cli.lib import clientkeys
 from spaider_cli.lib import clients as clients_lib
 from spaider_cli.lib import mcp as mcp_lib
 
@@ -31,122 +28,212 @@ err_console = Console(stderr=True)
 
 
 DEFAULT_MCP_URL = "http://localhost:8000/api/v1/mcp"
+_SCOPES = ("user", "project")
+
+
+def _check(clients: list[str], scope: str, *, unknown_code: int = 2) -> None:
+    unknown = [name for name in clients if name not in clients_lib.SUPPORTED]
+    if unknown:
+        err_console.print(
+            f"[red]✗[/] unsupported client '{unknown[0]}'. Supported: {', '.join(clients_lib.SUPPORTED)}."
+        )
+        raise typer.Exit(code=unknown_code)
+    if scope not in _SCOPES:
+        err_console.print(f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project.")
+        raise typer.Exit(code=2)
+
+
+def _default_agent_name() -> str:
+    """Return ``dev-${USER}`` (falling back to ``dev-user`` on no $USER)."""
+    user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
+    return f"dev-{user}"
+
+
+def _agent_id(name: str) -> str:
+    """The id of the agent called ``name``; it is created if it does not exist. Its own key is not touched."""
+    existing = api_client.find_agent_by_name(name)
+    if existing is not None:
+        return existing.id
+    return api_client.create_agent(name).id
+
+
+def _ensure_agent_key(name: str) -> str:
+    """Find or create an agent named ``name`` and return a fresh key of the agent itself (it rotates)."""
+    existing = api_client.find_agent_by_name(name)
+    if existing is not None:
+        return api_client.rotate_key(existing.id)
+    created = api_client.create_agent(name)
+    if not created.api_key:
+        raise api_client.SpaiderApiError("create_agent returned no api_key: the backend may be misconfigured.")
+    return created.api_key
 
 
 @app.command("install")
 def install(
+    clients: list[str] = typer.Option(
+        None,
+        "--for",
+        help=(
+            "MCP client to connect, repeatable: "
+            + ", ".join(clients_lib.SUPPORTED)
+            + ". Default: claude-code."
+        ),
+    ),
     agent: str | None = typer.Option(
         None,
         "--agent",
-        help=(
-            "Agent name to use for the MCP credential. Looked up via the API; "
-            "if not found, the command prompts to create it. "
-            "Defaults to dev-$USER."
-        ),
+        help="Agent (knowledge base) name. Found by name, created if missing. Defaults to dev-$USER.",
     ),
     api_key: str | None = typer.Option(
         None,
         "--api-key",
         help=(
-            "Bearer token to embed in the MCP config. If omitted, the CLI "
-            "rotates the agent's key (or creates the agent + new key) so a "
-            "valid credential is always written. Pass an existing key to skip rotation."
+            "Use this key for every client instead of a per-client service account. "
+            "The default is one service account per client, reused on later runs."
         ),
     ),
-    url: str = typer.Option(
-        DEFAULT_MCP_URL,
-        "--url",
-        help="MCP server URL. Override if you run the standalone MCP host on :8001.",
-    ),
-    client: str = typer.Option(
-        "claude-code",
-        "--for",
-        help="Which MCP client to install for: claude-code (default), opencode, or cursor.",
-    ),
+    url: str = typer.Option(DEFAULT_MCP_URL, "--url", help="MCP server URL. Override for a standalone MCP host."),
     scope: str = typer.Option(
         "user",
         "--scope",
         help=(
-            "claude-code / opencode only. user = global config (default; same "
-            "agent memory in every repo). project = THIS repo uses its own agent "
-            "memory, overriding the global one. For claude-code the key is stored "
-            "privately (Claude Code's local scope), never in a repo file."
+            "user = global config (default; one literal key in a private file in your home folder). "
+            "project = THIS repo only: files inside the repo get a reference, never the key, "
+            "and the key waits in ~/.spaider/env/."
         ),
     ),
     name: str = typer.Option(
         "spaider",
         "--name",
-        help=(
-            "claude-code only. Name of the MCP server entry. Use another name "
-            "(e.g. spaider-uni) to keep several knowledge bases side by side."
-        ),
+        help="claude-code only. Name of the MCP server entry. Use another (e.g. spaider-uni) to keep several.",
     ),
     claude_cli: bool = typer.Option(
         True,
         "--claude-cli/--no-claude-cli",
         help=(
-            "claude-code only. By default `claude mcp add-json` writes the entry "
-            "(key on stdin, never on the command line) when the claude binary "
-            "exists and this is not run inside a Claude Code session. "
+            "claude-code only. `claude mcp add-json` writes the entry (key on stdin, never on the command "
+            "line) when the claude binary exists and this is not run inside a Claude Code session. "
             "--no-claude-cli always edits ~/.claude.json directly."
         ),
     ),
+    rotate_key: bool = typer.Option(False, "--rotate-key", help="Replace each client's key with a new one."),
+    rotate_agent_key: bool = typer.Option(
+        False,
+        "--rotate-agent-key",
+        help="Use the agent's own key, rotating it. This breaks every other place that holds the old one.",
+    ),
 ) -> None:
-    """Install the SpAIder MCP server + skill into your AI coding tool's config.
+    """Connect SpAIder to one or more MCP clients and put the skill in place.
 
-    Idempotent: re-running upgrades the skill, refreshes the credential, and
-    backs up any prior config. Non-destructive — other MCP servers in your
-    config are preserved.
+    Idempotent: re-running reuses each client's key, refreshes the skill and backs up any file it changes.
+    Other servers and settings in a client's config are preserved. A file with comments is never rewritten:
+    the exact snippet is printed instead.
     """
-    # Resolve the credential we'll embed.
-    resolved_key: str
-    resolved_agent: str
-    if api_key:
-        resolved_key = api_key
-        resolved_agent = agent or "unspecified"
-    else:
-        resolved_agent = agent or _default_agent_name()
-        try:
-            resolved_key = _ensure_agent_key(resolved_agent)
-        except api_client.SpaiderApiError as exc:
-            err_console.print(
-                f"[red]✗[/] could not resolve credentials for agent "
-                f"'{resolved_agent}': {exc}"
-            )
-            err_console.print(
-                "  Pass [bold]--api-key sk-...[/] to skip the API lookup, "
-                "or start the SpAIder backend first (make dev)."
-            )
-            raise typer.Exit(code=1)
-
-    # Dispatch via the target registry (see _TARGETS at the bottom).
-    spec = _TARGETS.get(client)
-    if spec is None:
-        err_console.print(
-            f"[red]✗[/] unsupported --for value '{client}'. "
-            f"Supported: {', '.join(_TARGETS)}."
-        )
-        raise typer.Exit(code=2)
-    if spec.scoped and scope not in ("user", "project"):
-        err_console.print(
-            f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project."
-        )
-        raise typer.Exit(code=2)
-
+    chosen = clients or ["claude-code"]
+    _check(chosen, scope)
+    agent_name = agent or _default_agent_name()
     try:
-        report = spec.install(
-            url=url, api_key=resolved_key, scope=scope, project_root=Path.cwd(),
-            name=name, use_claude_cli=None if claude_cli else False,
-        )
-    except mcp_lib.MalformedConfigError as exc:
+        if api_key:
+            keys = {c: api_key for c in chosen}
+            how = {c: "given" for c in chosen}
+        elif rotate_agent_key:
+            shared = _ensure_agent_key(agent_name)
+            keys = {c: shared for c in chosen}
+            how = {c: "agent key rotated" for c in chosen}
+        else:
+            kb = _agent_id(agent_name)
+            pairs = {c: clientkeys.key_for(kb, c, rotate=rotate_key) for c in chosen}
+            keys = {c: key for c, (key, _) in pairs.items()}
+            how = {c: why for c, (_, why) in pairs.items()}
+    except api_client.SpaiderApiError as exc:
+        err_console.print(f"[red]✗[/] could not resolve credentials for agent '{agent_name}': {exc}")
+        err_console.print("  Pass [bold]--api-key sk-...[/] to skip the API lookup, or start the backend first.")
+        raise typer.Exit(code=1)
+    _connect(chosen, keys, how, url, scope, name, claude_cli, agent_name, with_skill=True)
+
+
+@app.command("add")
+def add(
+    client: str = typer.Argument(..., help=f"One of: {', '.join(clients_lib.SUPPORTED)}."),
+    agent: str | None = typer.Option(None, "--agent", help="Knowledge base id."),
+    url: str = typer.Option(DEFAULT_MCP_URL, "--url"),
+    scope: str = typer.Option("user", "--scope", help="user (default) or project (no key in the repo)."),
+    rotate_key: bool = typer.Option(False, "--rotate-key", help="Replace this client's key with a new one."),
+) -> None:
+    """Connect one client, with its own key that can be revoked separately. No skill is written."""
+    _check([client], scope, unknown_code=1)
+    kb = http_client.agent_or_exit(agent)
+    key, why = clientkeys.key_for(kb, client, rotate=rotate_key)
+    _connect([client], {client: key}, {client: why}, url, scope, "spaider", True, kb, with_skill=False)
+
+
+def _connect(
+    chosen: list[str],
+    keys: dict[str, str],
+    how: dict[str, str],
+    url: str,
+    scope: str,
+    server_name: str,
+    claude_cli: bool,
+    agent: str,
+    *,
+    with_skill: bool,
+) -> None:
+    here = Path.cwd()
+    results = []
+    try:
+        for client in chosen:
+            results.append(
+                clients_lib.install(
+                    client, url, keys[client], scope=scope, cwd=here,
+                    use_claude_cli=None if claude_cli else False, server_name=server_name,
+                )
+            )
+        if with_skill and "claude-code" in chosen:
+            paths = mcp_lib.claude_code_paths(scope=scope, project_root=here)
+            mcp_lib.migrate_claude_code(scope=scope, project_root=here, servers=False)
+            skill_backup = mcp_lib.write_claude_skill(paths)
+        else:
+            paths, skill_backup = None, None
+    except (mcp_lib.MalformedConfigError, OSError) as exc:
         err_console.print(f"[red]✗[/] {exc}")
         raise typer.Exit(code=1)
-    spec.report(report=report, agent=resolved_agent, scope=scope)
+    for result in results:
+        _print_result(result, agent, how[result.client], scope)
+    if paths is not None:
+        console.print(f"  skill     : {paths.skill_file}")
+        if skill_backup:
+            console.print(f"  backup of : [dim]{skill_backup}[/]")
+    console.print()
+    console.print("[yellow]Restart the client(s)[/] so they pick up the new server and skill.")
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+def _print_result(result: clients_lib.Result, agent: str, how: str, scope: str) -> None:
+    """Names, paths and instructions only. A key is never printed."""
+    console.print()
+    if result.method == "manual":
+        console.print(f"[yellow]![/] [bold]{result.label}[/]: set up by hand")
+        console.print(result.manual or "")
+    else:
+        console.print(f"[bold green]✓[/] SpAIder connected to [bold]{result.label}[/]")
+        via = {"claude-cli": "  [dim](written by `claude mcp add-json`)[/]", "file": ""}.get(result.method, "")
+        console.print(f"  config    : {result.config_path}{via}")
+    console.print(f"  agent     : [bold]{agent}[/]  [dim](key: {how})[/]")
+    console.print(f"  scope     : [bold]{scope}[/]" + ("  [dim](this repo only)[/]" if scope == "project" else ""))
+    if result.backup:
+        console.print(f"  backup of : [dim]{result.backup}[/]")
+    if result.env_file:
+        console.print(f"  key       : kept private in [bold]{result.env_file}[/] (mode 0600, outside any repo)")
+    if result.reference == "env":
+        console.print(
+            f"  [dim]The repo file only refers to ${clients_lib.ENV_VAR}. Run `source {result.env_file}` in the "
+            "shell you start the client from. A client started from a launcher may not see your shell "
+            "environment.[/]"
+        )
+    elif result.reference == "prompt":
+        console.print(f"  [dim]{result.label} asks for the key once and stores it. Paste it from {result.env_file}.[/]")
+    if result.migration is not None:
+        _print_migration(result.migration)
 
 
 @app.command("skill")
@@ -154,17 +241,14 @@ def skill(
     scope: str = typer.Option("user", "--scope", help="user (default) or project (this repo)."),
 ) -> None:
     """Refresh the Claude Code skill. Keys and MCP entries are not touched."""
-    if scope not in ("user", "project"):
+    if scope not in _SCOPES:
         err_console.print(f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project.")
         raise typer.Exit(code=2)
     paths = mcp_lib.claude_code_paths(scope=scope, project_root=Path.cwd())
     # An older flat skills/spaider.md is moved aside first (Claude Code never loaded it).
     mcp_lib.migrate_claude_code(scope=scope, project_root=Path.cwd(), servers=False)
-    path = paths.skill_file
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mcp_lib.backup_if_exists(path)
-    mcp_lib.atomic_write_text(path, mcp_lib.read_packaged_skill())
-    console.print(f"[green]✓[/] {path}")
+    mcp_lib.write_claude_skill(paths)
+    console.print(f"[green]✓[/] {paths.skill_file}")
 
 
 @app.command("migrate")
@@ -180,7 +264,7 @@ def migrate(
     committed) move to Claude Code's private local scope. Keys are kept as they
     are and are not rotated or printed. Every changed file is backed up first.
     """
-    if scope not in ("user", "project"):
+    if scope not in _SCOPES:
         err_console.print(f"[red]✗[/] unsupported --scope '{scope}'. Supported: user, project.")
         raise typer.Exit(code=2)
     try:
@@ -191,48 +275,6 @@ def migrate(
     _print_migration(report, dry_run=dry_run)
     if not report.changed and not report.conflicts:
         console.print("[green]✓[/] nothing to migrate")
-
-
-@app.command("add")
-def add(
-    client: str = typer.Argument(..., help=f"One of: {', '.join(clients_lib.SUPPORTED)}."),
-    agent: str | None = typer.Option(None, "--agent", help="Knowledge base id."),
-    url: str = typer.Option(DEFAULT_MCP_URL, "--url"),
-) -> None:
-    """Connect one client, with its own key that can be revoked separately."""
-    if client not in clients_lib.SUPPORTED:
-        console.print(f"[red]✗[/] Unknown client. Choose from: {', '.join(clients_lib.SUPPORTED)}")
-        raise typer.Exit(code=1)
-    kb = http_client.agent_or_exit(agent)
-    account = http_client.request(
-        "POST", f"/agents/{kb}/service-accounts", json={"name": f"mcp-{client}", "role": "contributor"}
-    )
-    path = clients_lib.install(client, url, account["api_key"])
-    console.print(f"[green]✓[/] {client} connected ({path})")
-
-
-def _default_agent_name() -> str:
-    """Return ``dev-${USER}`` (falling back to ``dev-user`` on no $USER)."""
-    import os
-    user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
-    return f"dev-{user}"
-
-
-def _ensure_agent_key(name: str) -> str:
-    """Find or create an agent named ``name`` and return a fresh API key.
-
-    - If the agent exists: rotate its key (matches setup_mcp_dev_agent.sh).
-    - If not: create it and return the just-issued key.
-    """
-    existing = api_client.find_agent_by_name(name)
-    if existing is not None:
-        return api_client.rotate_key(existing.id)
-    created = api_client.create_agent(name)
-    if not created.api_key:
-        raise api_client.SpaiderApiError(
-            "create_agent returned no api_key — backend may be misconfigured."
-        )
-    return created.api_key
 
 
 def _print_migration(report: mcp_lib.MigrationReport, *, dry_run: bool = False) -> None:
@@ -255,119 +297,5 @@ def _print_migration(report: mcp_lib.MigrationReport, *, dry_run: bool = False) 
     if report.secret_in_git:
         console.print(
             f"[red]![/] {source.name} is or was tracked by git, so the key may be in this repo's history. "
-            "Rotate it: [bold]spaider agent rotate-key <agent>[/], then re-run [bold]spaider mcp install[/]."
+            "Rotate it with [bold]spaider mcp install --rotate-key[/]."
         )
-
-
-def _report_claude_code(
-    *, report: mcp_lib.InstallReport, agent: str, scope: str = "user",
-) -> None:
-    console.print()
-    console.print("[bold green]✓[/] SpAIder MCP installed for Claude Code")
-    console.print(f"  agent     : [bold]{agent}[/]")
-    console.print(f"  scope     : [bold]{scope}[/]" + (
-        "  [dim](this repo only)[/]" if scope == "project" else "  [dim](global)[/]"
-    ))
-    how = {"claude-cli": "  [dim](written by `claude mcp add`)[/]", "file": "  [dim](edited directly)[/]"}
-    console.print(f"  config    : {report.config_path}" + how.get(report.config_method or "", ""))
-    if report.config_backup:
-        console.print(f"  backup of : [dim]{report.config_backup}[/]")
-    if report.skill_path:
-        console.print(f"  skill     : {report.skill_path}")
-    if report.skill_backup:
-        console.print(f"  backup of : [dim]{report.skill_backup}[/]")
-    if report.migration is not None:
-        _print_migration(report.migration)
-    if scope == "project":
-        console.print(
-            "  [dim]The key is in Claude Code's private local scope for this repo, "
-            "not in a repo file, so it can't be committed.[/]"
-        )
-    console.print()
-    console.print(
-        "[yellow]Restart Claude Code[/] so it picks up the new MCP server "
-        "and skill file."
-    )
-
-
-def _report_cursor(*, report: mcp_lib.InstallReport, agent: str, scope: str = "user") -> None:
-    console.print()
-    console.print("[bold green]✓[/] SpAIder rules installed for Cursor")
-    console.print(f"  agent     : [bold]{agent}[/]")
-    console.print(f"  rules     : {report.config_path}")
-    if report.config_backup:
-        console.print(f"  backup of : [dim]{report.config_backup}[/]")
-    console.print()
-    console.print(
-        "[yellow]Reload the Cursor window[/] so it picks up the updated .cursorrules."
-    )
-
-
-def _report_opencode(
-    *, report: mcp_lib.InstallReport, agent: str, scope: str = "user",
-) -> None:
-    console.print()
-    console.print("[bold green]✓[/] SpAIder MCP installed for OpenCode")
-    console.print(f"  agent     : [bold]{agent}[/]")
-    console.print(f"  scope     : [bold]{scope}[/]" + (
-        "  [dim](this repo only)[/]" if scope == "project" else "  [dim](global)[/]"
-    ))
-    console.print(f"  config    : {report.config_path}")
-    if report.config_backup:
-        console.print(f"  backup of : [dim]{report.config_backup}[/]")
-    if report.skill_path:
-        console.print(f"  guidance  : {report.skill_path}  [dim](AGENTS.md)[/]")
-    if report.skill_backup:
-        console.print(f"  backup of : [dim]{report.skill_backup}[/]")
-    if scope == "project":
-        console.print()
-        console.print(
-            "[yellow]![/] [bold]opencode.json[/] holds a secret Bearer token; add it "
-            "to this repo's [bold].gitignore[/] so it is never committed."
-        )
-    console.print()
-    console.print(
-        "[yellow]Restart OpenCode[/] so it picks up the new MCP server. "
-        "Tip: OpenCode runs on local models too. Point it at an Ollama model "
-        "for a fully self-hosted, no-API-key setup."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Target registry. Adding an MCP client is one entry here; `scoped` controls
-# whether `--scope user|project` applies; `install` adapts the common kwargs to
-# the target's installer; `report` prints the result.
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class _TargetSpec:
-    scoped: bool
-    install: Callable[..., mcp_lib.InstallReport]
-    report: Callable[..., None]
-
-
-_TARGETS: dict[str, _TargetSpec] = {
-    "claude-code": _TargetSpec(
-        scoped=True,
-        install=lambda *, url, api_key, scope, project_root, name, use_claude_cli: mcp_lib.install_for_claude_code(
-            url=url, api_key=api_key, scope=scope, project_root=project_root,
-            server_name=name, use_claude_cli=use_claude_cli,
-        ),
-        report=_report_claude_code,
-    ),
-    "opencode": _TargetSpec(
-        scoped=True,
-        install=lambda *, url, api_key, scope, project_root, name, use_claude_cli: mcp_lib.install_for_opencode(
-            url=url, api_key=api_key, scope=scope, project_root=project_root,
-        ),
-        report=_report_opencode,
-    ),
-    "cursor": _TargetSpec(
-        scoped=False,
-        install=lambda *, url, api_key, scope, project_root, name, use_claude_cli: mcp_lib.install_for_cursor(
-            project_root=project_root, url=url, api_key=api_key,
-        ),
-        report=_report_cursor,
-    ),
-}

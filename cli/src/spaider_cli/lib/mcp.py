@@ -269,7 +269,7 @@ def backup_if_exists(path: Path, directory: Path | None = None) -> Path | None:
 
     ``directory`` puts the backup there instead of next to the file, named after the
     file's folder too. Use it for a file inside a repo that holds a secret, so the copy
-    can't be committed by accident. Such a backup is private (mode 0600).
+    can't be committed by accident. Every backup is private (mode 0600).
     """
     if not path.exists():
         return None
@@ -285,8 +285,7 @@ def backup_if_exists(path: Path, directory: Path | None = None) -> Path | None:
         backup = folder / f"{base}.{stamp}.{counter}.bak"
         counter += 1
     shutil.copy2(path, backup)
-    if directory is not None:
-        os.chmod(backup, 0o600)
+    os.chmod(backup, 0o600)  # a backup may hold a key, and is never more open than it needs to be
     return backup
 
 
@@ -614,6 +613,14 @@ class InstallReport:
     migration: MigrationReport | None = None
 
 
+def write_claude_skill(paths: ClientPaths) -> Path | None:
+    """Write the packaged skill to its Claude Code place. Returns the backup of the one it replaced."""
+    assert paths.skill_file is not None  # claude-code always has a skill slot
+    backup = backup_if_exists(paths.skill_file)
+    atomic_write_text(paths.skill_file, read_packaged_skill("claude_code.md"))
+    return backup
+
+
 def install_for_claude_code(
     *,
     url: str,
@@ -648,9 +655,7 @@ def install_for_claude_code(
         use_claude_cli=use_claude_cli,
     )
 
-    assert paths.skill_file is not None  # claude-code always has a skill slot
-    skill_backup = backup_if_exists(paths.skill_file)
-    atomic_write_text(paths.skill_file, read_packaged_skill("claude_code.md"))
+    skill_backup = write_claude_skill(paths)
 
     return InstallReport(
         config_path=paths.mcp_config,

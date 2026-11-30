@@ -516,8 +516,9 @@ class TestCommands:
     def test_mcp_add_claude_code_writes_the_file_claude_code_reads(self, home):
         from spaider_cli.lib import clients
 
-        path = clients.install("claude-code", URL, KEY, cwd=home)
-        assert path == home / ".claude.json" and load(path)["mcpServers"]["spaider"] == entry()
+        result = clients.install("claude-code", URL, KEY, home=home, cwd=home)
+        assert result.config_path == home / ".claude.json"
+        assert load(result.config_path)["mcpServers"]["spaider"] == entry()
 
 
 # ---------------------------------------------------------------------------
