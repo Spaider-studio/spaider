@@ -27,3 +27,11 @@ def no_real_home(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
+
+
+@pytest.fixture(autouse=True)
+def no_real_cwd(tmp_path, monkeypatch):
+    """A test runs in a temp folder, so a command that writes into the current repo cannot touch this checkout."""
+    folder = tmp_path / "isolated-cwd"
+    folder.mkdir()
+    monkeypatch.chdir(folder)

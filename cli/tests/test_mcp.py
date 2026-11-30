@@ -317,9 +317,9 @@ class TestMcpInstallCommand:
         config = tmp_path / ".claude.json"
         data = json.loads(config.read_text())
         assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer sk-explicit"
-        assert "Restart Claude Code" in result.output
+        assert "Restart the client" in result.output
 
-    def test_install_resolves_agent_via_api(self, tmp_path: Path, monkeypatch):
+    def test_install_gives_each_client_its_own_account_and_spares_the_agent_key(self, tmp_path: Path, monkeypatch):
         monkeypatch.setenv("HOME", str(tmp_path))
         agent = Agent(id="aaa-111", name="dev-mycl", api_key=None)
         with patch(
@@ -327,15 +327,31 @@ class TestMcpInstallCommand:
             return_value=agent,
         ), patch(
             "spaider_cli.commands.mcp.api_client.rotate_key",
-            return_value="sk-rotated-cli",
-        ):
+        ) as rotate_agent, patch(
+            "spaider_cli.commands.mcp.clientkeys.key_for",
+            return_value=("ss-client", "created"),
+        ) as key_for:
             result = runner.invoke(
                 app,
                 ["mcp", "install", "--agent", "dev-mycl"],
             )
         assert result.exit_code == 0, result.output
+        key_for.assert_called_once_with("aaa-111", "claude-code", rotate=False)
+        rotate_agent.assert_not_called()  # connecting a client no longer breaks the others
         config = tmp_path / ".claude.json"
         data = json.loads(config.read_text())
+        assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer ss-client"
+        assert "ss-client" not in result.output
+
+    def test_rotating_the_agent_key_is_still_there_behind_its_own_flag(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        agent = Agent(id="aaa-111", name="dev-mycl", api_key=None)
+        with patch("spaider_cli.commands.mcp.api_client.find_agent_by_name", return_value=agent), patch(
+            "spaider_cli.commands.mcp.api_client.rotate_key", return_value="sk-rotated-cli"
+        ):
+            result = runner.invoke(app, ["mcp", "install", "--agent", "dev-mycl", "--rotate-agent-key"])
+        assert result.exit_code == 0, result.output
+        data = json.loads((tmp_path / ".claude.json").read_text())
         assert data["mcpServers"]["spaider"]["headers"]["Authorization"] == "Bearer sk-rotated-cli"
 
     def test_install_handles_api_unreachable(self, tmp_path: Path, monkeypatch):
@@ -360,13 +376,13 @@ class TestMcpInstallCommand:
         data = json.loads(cfg.read_text())
         assert data["mcp"]["spaider"]["headers"]["Authorization"] == "Bearer sk-oc"
         assert data["mcp"]["spaider"]["type"] == "remote"
-        assert "OpenCode" in result.output
+        assert "opencode" in result.output
 
     def test_install_for_unsupported_client_fails(self, tmp_path: Path, monkeypatch):
         monkeypatch.setenv("HOME", str(tmp_path))
         result = runner.invoke(
             app,
-            ["mcp", "install", "--api-key", "sk-x", "--for", "windsurf"],
+            ["mcp", "install", "--api-key", "sk-x", "--for", "emacs"],
         )
         assert result.exit_code == 2
         assert "unsupported" in result.output.lower()

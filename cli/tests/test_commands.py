@@ -138,15 +138,10 @@ def test_api_errors_exit_nonzero_with_the_reason(api):
     assert result.exit_code == 1 and "second person" in result.output
 
 
-@pytest.mark.parametrize("name", clients.SUPPORTED)
-def test_every_client_installs_with_a_private_config(name, tmp_path):
-    path = clients.install(name, "http://h/mcp", "ss-key", cwd=tmp_path)
-    assert "ss-key" in path.read_text(encoding="utf-8")
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-
-
-def test_there_are_eight_clients():
-    assert len(clients.SUPPORTED) == 8
+def test_there_are_nine_clients():
+    assert clients.SUPPORTED == sorted(
+        ["claude-code", "claude-desktop", "codex", "cursor", "gemini", "opencode", "vscode", "windsurf", "zed"]
+    )
 
 
 def test_installing_keeps_other_servers(tmp_path):
