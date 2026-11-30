@@ -298,8 +298,10 @@ class TestMcpInstallCommand:
         data = json.loads((Path.home() / ".claude.json").read_text())
         local = data["projects"][str(tmp_path.resolve())]["mcpServers"]
         assert local["spaider"]["headers"]["Authorization"] == "Bearer sk-proj"
-        # Nothing left to gitignore: the output says where the key went instead.
-        assert ".gitignore" not in result.output and "private" in result.output
+        # Nothing left to gitignore: the output says where the key went instead. (A bare "private" would also
+        # match a macOS temp path such as /private/var/..., so the sentence itself is checked.)
+        said = " ".join(result.output.split())
+        assert ".gitignore" not in said and "private local scope for this repo, not in a repo file" in said
         assert "sk-proj" not in result.output
 
     def test_install_rejects_bad_scope(self, tmp_path: Path, monkeypatch):

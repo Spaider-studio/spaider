@@ -238,6 +238,11 @@ def _print_result(result: clients_lib.Result, agent: str, how: str, scope: str) 
     console.print(f"  scope     : [bold]{scope}[/]" + ("  [dim](this repo only)[/]" if scope == "project" else ""))
     if result.backup:
         console.print(f"  backup of : [dim]{result.backup}[/]")
+    if result.client == "claude-code" and scope == "project" and result.method != "manual":
+        console.print(
+            "  [dim]The key is in Claude Code's private local scope for this repo, not in a repo file, "
+            "so it can't be committed.[/]"
+        )
     if result.env_file:
         console.print(f"  key       : kept private in [bold]{result.env_file}[/] (mode 0600, outside any repo)")
     if result.reference == "env":
