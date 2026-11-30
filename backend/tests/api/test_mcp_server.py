@@ -703,3 +703,33 @@ async def test_call_tool_feedback_requires_agent_context():
     """No agent_id contextvar → refuse, never apply cross-agent updates."""
     with pytest.raises(ValueError, match="auth bug"):
         await call_tool("spaider.feedback", {"used_node_ids": ["a"], "success": True})
+
+
+# ---------------------------------------------------------------------------
+# Server instructions: the core rules travel with the server, with nothing installed
+# ---------------------------------------------------------------------------
+
+
+def test_the_server_sends_instructions():
+    # Any client that honors MCP server instructions then knows when to recall and remember, without a skill.
+    assert mcp_module.mcp_server.instructions == mcp_module.SERVER_INSTRUCTIONS
+    assert mcp_module.SERVER_INSTRUCTIONS.strip()
+
+
+def test_the_instructions_stay_short():
+    # They go into the system prompt of every session, once for every connected SpAIder server. A user with
+    # three (dev, uni, business) pays three times, so they are a few lines, far below the 4096 characters
+    # Claude Code would cut them at. The skill is the long version.
+    text = mcp_module.SERVER_INSTRUCTIONS
+    assert len(text.strip().splitlines()) <= 8
+    assert len(text) <= 1000
+
+
+@pytest.mark.asyncio
+async def test_the_instructions_name_only_tools_that_exist_and_cover_the_core_ones():
+    import re
+
+    real = {tool.name for tool in await list_tools()}
+    named = set(re.findall(r"spaider\.[a-z_]+", mcp_module.SERVER_INSTRUCTIONS))
+    assert named <= real, named - real
+    assert {"spaider.recall", "spaider.query", "spaider.remember", "spaider.ingest_fact", "spaider.feedback"} <= named

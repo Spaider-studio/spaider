@@ -705,9 +705,23 @@ def _spaider_version() -> str:
         return "0.0.0"
 
 
+# The core rules, sent to every client that honors server instructions, so memory is used reliably with nothing
+# installed. They enter the system prompt of every session for every connected SpAIder server (three for a user
+# with a dev, a uni and a business server), so they stay at a few lines. The `spaider` skill is the long version.
+SERVER_INSTRUCTIONS = (
+    "SpAIder is durable memory across sessions.\n"
+    "- Before work that may depend on earlier sessions: spaider.recall (fast, no LLM) or spaider.query "
+    "(an answer with sources).\n"
+    "- While you work: spaider.remember for a quick note, spaider.ingest_fact for a durable, non-obvious fact.\n"
+    "- After you use retrieved facts, say whether they helped: spaider.feedback(used_node_ids, success).\n"
+    "- Skip memory for trivial one-off requests. If a tool fails, carry on without it and say so once."
+)
+
+
 mcp_server = Server(
     "spaider",
     version=_spaider_version(),
+    instructions=SERVER_INSTRUCTIONS,
     on_list_tools=_on_list_tools,
     on_call_tool=_on_call_tool,
     on_list_resources=_on_list_resources,
