@@ -10,8 +10,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
+from app.core.kv import bump_cache_generation
 from app.models.responses import DeleteNodeResponse
 from app.services.audit_store import AuditStore
+from app.services.retirement import Erased, erase_fact, remaining_mentions
 
 logger = logging.getLogger(__name__)
 
@@ -39,10 +41,15 @@ async def delete_node(
     auth: Principal = Depends(get_principal),
 ):
     """
-    GDPR killswitch: permanently delete a node and all its relationships.
+    Permanently delete a node and all its relationships.
+
+    Deleting a FACT also deletes the raw episode it came from, the relations and
+    copies extracted from it, and saved answers that cited it. Deleting an entity
+    removes the entity only: ``remaining_mentions`` counts the stored texts that
+    still name it.
 
     Requires the editor role on the KB that owns the node. Every deletion is
-    written to the audit log.
+    written to the audit log, without the deleted text.
     """
     graph = _get_graph_service()
     agent_id = resolve_kb(auth, agent_id)
@@ -66,9 +73,13 @@ async def delete_node(
     # audit log, the log line, and the response model (passing the object
     # itself triggered a Pydantic "1 validation error" while the node was
     # already gone).
+    is_fact = node.type == "FACT"
+    erased = Erased()
     try:
+        if is_fact:
+            erased = await erase_fact(graph._driver, node.agent_id, node_id)
         result = await graph.delete_node_cascade(node_id, agent_id=node.agent_id)
-        deleted_edges = int(getattr(result, "deleted_edges", result) or 0)
+        deleted_edges = int(getattr(result, "deleted_edges", result) or 0) + erased.edges
     except AttributeError:
         # Fallback to existing delete_node method if delete_node_cascade not yet implemented
         deleted_edges = int(await graph.delete_node(node_id) or 0)
@@ -76,15 +87,30 @@ async def delete_node(
         logger.exception("Error deleting node %s: %s", node_id, exc)
         raise HTTPException(status_code=500, detail=str(exc))
 
+    try:
+        # Answers built from this node must not be served from the cache.
+        await bump_cache_generation(node.agent_id)
+    except Exception as exc:  # noqa: BLE001 — the delete already happened
+        logger.error("Cache generation not bumped after deleting %s: %s", node_id, type(exc).__name__)
+    try:
+        remaining = await remaining_mentions(
+            graph._driver, node.agent_id, erased.text if is_fact else node.label, auth.clearance_level
+        )
+    except Exception as exc:  # noqa: BLE001 — a count, not the deletion
+        logger.warning("Could not count remaining mentions of %s: %s", node_id, type(exc).__name__)
+        remaining = 0
+
     # Build audit entry
     audit_entry = {
         "event": "node_deleted",
         "node_id": node_id,
-        "node_label": node.label,
+        # A fact's label is its text, which the log must not keep.
+        "node_label": "[deleted fact]" if is_fact else node.label,
         "node_type": node.type,
         "agent_id": node.agent_id,
         "actor_id": auth.id,
         "deleted_edges": deleted_edges,
+        "deleted_episodes": erased.episodes,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -101,7 +127,7 @@ async def delete_node(
     logger.info(
         "Node %s (%s) deleted by agent_id=%s, %d edges removed",
         node_id,
-        node.label,
+        audit_entry["node_label"],
         auth.id,
         deleted_edges,
     )
@@ -110,5 +136,7 @@ async def delete_node(
         success=True,
         deleted_node_id=node_id,
         deleted_edges=deleted_edges,
+        deleted_episodes=erased.episodes,
+        remaining_mentions=remaining,
         audit_entry=audit_entry,
     )

@@ -212,6 +212,7 @@ async def _get_random_subgraph(
             MATCH (n:SpaiderNode {agent_id: $agent_id})
             WHERE NOT n:SystemAgent AND n.properties IS NOT NULL
               AND coalesce(n.clearance_level, 1) <= $max_clearance
+              AND NOT coalesce(n.superseded, false)
             WITH n ORDER BY rand() LIMIT 8
             RETURN n.label AS label, n.type AS type,
                    n.properties AS properties, n.agent_id AS agent_id
@@ -223,6 +224,7 @@ async def _get_random_subgraph(
             WHERE NOT n:SystemAgent AND n.properties IS NOT NULL
               AND ($kbs IS NULL OR n.agent_id IN $kbs)
               AND coalesce(n.clearance_level, 1) <= $max_clearance
+              AND NOT coalesce(n.superseded, false)
             WITH n ORDER BY rand() LIMIT 8
             RETURN n.label AS label, n.type AS type,
                    n.properties AS properties, n.agent_id AS agent_id
@@ -496,6 +498,7 @@ async def export_chatml_stream(
                 MATCH (n:SpaiderNode {agent_id: $agent_id})
                 WHERE NOT n:SystemAgent
                   AND coalesce(n.clearance_level, 0) <= $caller_clearance
+                  AND NOT coalesce(n.superseded, false)
                 RETURN
                     n.id         AS id,
                     n.label      AS label,
@@ -513,6 +516,7 @@ async def export_chatml_stream(
                 MATCH (n:SpaiderNode)
                 WHERE NOT n:SystemAgent AND n.agent_id IS NOT NULL
                   AND coalesce(n.clearance_level, 0) <= $caller_clearance
+                  AND NOT coalesce(n.superseded, false)
                 RETURN
                     n.id         AS id,
                     n.label      AS label,

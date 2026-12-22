@@ -17,15 +17,16 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 
+from app.core.authorship import Author, Origin, may_change
 from app.core.jobs import get_job_queue, spawn
 from app.core.kb_lock import kb_write_lock
 from app.core.kv import bump_cache_generation
 from app.core.throttled_log import warn_throttled
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services.episode_store import EpisodeInput, EpisodeStore
+from app.services.retirement import fact_label, restate_episode
 from app.services.supersession import resolve_supersession
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,6 @@ logger = logging.getLogger(__name__)
 Progress = Callable[[str], Awaitable[None]]
 
 INGEST_JOB = "ingest_text"
-_FACT_LABEL_PREVIEW_CHARS = 200
 
 
 @dataclass
@@ -60,12 +60,9 @@ def attach_fact_node(payload: GraphPayload, text: str, source: Optional[str]) ->
     """
     if not text or not text.strip():
         return
-    label_preview = text.strip().replace("\n", " ")[:_FACT_LABEL_PREVIEW_CHARS]
-    if len(text) > _FACT_LABEL_PREVIEW_CHARS:
-        label_preview += "…"
     fact_source = source or "ingest_text_sync"
     fact_node = Node(
-        label=f"fact: {label_preview}",
+        label=fact_label(text),
         type="FACT",
         description=text,
         properties={"source": fact_source},
@@ -153,12 +150,15 @@ class IngestPipeline:
 
     # ── Preparation ───────────────────────────────────────────────────────
 
-    async def _record_episode(self, agent_id: str, text: str, source: Optional[str]) -> Optional[str]:
+    async def _record_episode(
+        self, agent_id: str, text: str, source: Optional[str], author: Optional[Author]
+    ) -> Optional[str]:
         episode = EpisodeInput(
             content=text,
             kind="ingest",
             source=source,
             idempotency_key=_episode_key(agent_id, text, source),
+            author=author,
         )
         try:
             rows = await EpisodeStore(self._graph._driver).write_batch(agent_id, [episode])
@@ -179,10 +179,13 @@ class IngestPipeline:
         on_progress: Optional[Progress] = None,
         episode_id: Optional[str] = None,
         clearance: int = 1,
+        author: Optional[Author] = None,
     ) -> Prepared:
         """``episode_id`` is set when sleep extracts an episode that already exists."""
-        payload, episode_id = await self._extract(agent_id, text, source, context, on_progress, episode_id)
-        prepared = await self.prepare_payload(agent_id, payload, caller_context=caller_context, episode_id=episode_id)
+        payload, episode_id = await self._extract(agent_id, text, source, context, on_progress, episode_id, author)
+        prepared = await self.prepare_payload(
+            agent_id, payload, caller_context=caller_context, episode_id=episode_id, author=author
+        )
         prepared.clearance = clearance
         return prepared
 
@@ -194,10 +197,11 @@ class IngestPipeline:
         context: Optional[dict],
         on_progress: Optional[Progress],
         episode_id: Optional[str] = None,
+        author: Optional[Author] = None,
     ) -> tuple[GraphPayload, Optional[str]]:
         """Everything before the write lock: the LLM call must not block other writers."""
         if episode_id is None:
-            episode_id = await self._record_episode(agent_id, text, source)
+            episode_id = await self._record_episode(agent_id, text, source, author)
         payload = await self._compressor.extract(
             text=text, context=context if context is not None else ({"source": source} if source else None)
         )
@@ -213,13 +217,54 @@ class IngestPipeline:
         *,
         caller_context: str = "api",
         episode_id: Optional[str] = None,
+        author: Optional[Author] = None,
     ) -> Prepared:
         for node in payload.nodes:
             node.agent_id = agent_id
         for edge in payload.edges:
             edge.agent_id = agent_id
         resolved = await self._resolver.resolve(payload, agent_id, self._graph, caller_context=caller_context)
+        if author is not None:
+            await self._keep_protected(agent_id, resolved, author)
+        resolved._origin = Origin(author=author, episode_id=episode_id)
         return Prepared(agent_id=agent_id, payload=resolved, episode_id=episode_id)
+
+    async def _keep_protected(self, agent_id: str, payload: GraphPayload, author: Author) -> None:
+        """Drop updates to existing items that ``author`` may not make.
+
+        A write is a MERGE by id, so without this a contributor could replace any
+        fact by naming its id, or a skill that agents follow, or read a node above
+        their clearance from the merged result. Other entities stay open to
+        everyone who may write, and new statements may still connect to a
+        protected node.
+        """
+        async with self._graph._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $nodes
+                RETURN n.id AS id, 'node' AS kind, n.author_id AS written_by,
+                       n.type IN ['FACT', 'SKILL', 'LESSON'] AS statement, coalesce(n.clearance_level, 1) AS clearance
+                UNION ALL
+                UNWIND $edges AS edge_id
+                MATCH (a)-[r:RELATION {id: edge_id, agent_id: $kb}]->(b)
+                RETURN r.id AS id, 'edge' AS kind, r.author_id AS written_by, true AS statement,
+                       CASE WHEN coalesce(a.clearance_level, 1) > coalesce(b.clearance_level, 1)
+                            THEN coalesce(a.clearance_level, 1) ELSE coalesce(b.clearance_level, 1) END AS clearance
+                """,
+                kb=agent_id,
+                nodes=[node.id for node in payload.nodes],
+                edges=[edge.id for edge in payload.edges],
+            )
+            existing = await result.data()
+        protected = {
+            (row["kind"], row["id"])
+            for row in existing
+            if row["clearance"] > author.clearance or (row["statement"] and not may_change(author, row["written_by"]))
+        }
+        if protected:
+            logger.info("Kept %d existing item(s) in %s that %s may not change", len(protected), agent_id, author.id)
+            payload.nodes = [node for node in payload.nodes if ("node", node.id) not in protected]
+            payload.edges = [edge for edge in payload.edges if ("edge", edge.id) not in protected]
 
     # ── Commit ────────────────────────────────────────────────────────────
 
@@ -239,12 +284,7 @@ class IngestPipeline:
         if episode_id is None:
             return
         try:
-            async with self._graph._driver.session() as session:
-                await session.run(
-                    "MATCH (e:Episode {id: $id, status: 'new'}) SET e.status = 'extracted', e.extracted_at = $now",
-                    id=episode_id,
-                    now=datetime.now(timezone.utc).isoformat(),
-                )
+            await restate_episode(self._graph._driver, episode_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Episode %s not marked extracted: %s", episode_id, type(exc).__name__)
 
@@ -303,10 +343,11 @@ class IngestPipeline:
         source: Optional[str] = None,
         workflow_id: Optional[str] = None,
         on_progress: Optional[Progress] = None,
+        author: Optional[Author] = None,
     ) -> IngestOutcome:
-        payload, episode_id = await self._extract(agent_id, text, source, None, on_progress)
+        payload, episode_id = await self._extract(agent_id, text, source, None, on_progress, author=author)
         async with kb_write_lock(agent_id):
-            prepared = await self.prepare_payload(agent_id, payload, episode_id=episode_id)
+            prepared = await self.prepare_payload(agent_id, payload, episode_id=episode_id, author=author)
             if on_progress:
                 await on_progress(f"Writing {len(prepared.payload.nodes)} nodes to graph…")
             result = await self.commit(prepared, workflow_id=workflow_id)
@@ -318,9 +359,10 @@ class IngestPipeline:
         payload: GraphPayload,
         *,
         workflow_id: Optional[str] = None,
+        author: Optional[Author] = None,
     ) -> IngestOutcome:
         async with kb_write_lock(agent_id):
-            prepared = await self.prepare_payload(agent_id, payload)
+            prepared = await self.prepare_payload(agent_id, payload, author=author)
             result = await self.commit(prepared, workflow_id=workflow_id)
         return IngestOutcome(payload=prepared.payload, result=result)
 
@@ -332,14 +374,19 @@ async def _run_ingest_job(job: dict) -> None:
 
     pipeline = IngestPipeline(get_graph_service(), SemanticCompressor(), EntityResolver())
     await pipeline.ingest_text(
-        job["agent_id"], job["text"], source=job.get("source"), workflow_id=job.get("workflow_id")
+        job["agent_id"],
+        job["text"],
+        source=job.get("source"),
+        workflow_id=job.get("workflow_id"),
+        author=Author.from_dict(job.get("author")),
     )
 
 
-async def enqueue_text(agent_id: str, text: str, source: Optional[str]) -> str:
+async def enqueue_text(agent_id: str, text: str, source: Optional[str], author: Optional[Author] = None) -> str:
     """Background ingest without Kafka. Raises ``QueueFull`` at capacity."""
     queue = get_job_queue()
     queue.register(INGEST_JOB, _run_ingest_job)
     queue.start()
-    job_id = await queue.submit(INGEST_JOB, {"agent_id": agent_id, "text": text, "source": source}, agent_id=agent_id)
+    job = {"agent_id": agent_id, "text": text, "source": source, "author": author.as_dict() if author else None}
+    job_id = await queue.submit(INGEST_JOB, job, agent_id=agent_id)
     return job_id

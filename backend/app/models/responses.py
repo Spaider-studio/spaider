@@ -3,7 +3,7 @@ Response models for SpAIder API endpoints.
 """
 from typing import Any, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .schemas import (
     Agent,
@@ -68,6 +68,10 @@ class DeleteNodeResponse(BaseModel):
     success: bool
     deleted_node_id: str
     deleted_edges: int
+    deleted_episodes: int = Field(default=0, description="Raw episodes and saved answers deleted with the fact.")
+    remaining_mentions: int = Field(
+        default=0, description="Other stored texts, visible to the caller, that still contain the deleted text or name."
+    )
     audit_entry: dict
 
 

@@ -15,8 +15,13 @@ module resolves that at ingest:
      HAS_ROLE), so structure alone would wrongly supersede every employee. The
      judge only marks a fact stale when it is the SAME single-valued attribute
      with a changed value, never a coexisting multi-valued fact.
-  3. Mark the superseded edge AND its FACT node (the raw sentence, retrievable by
-     embedding) so neither leaks into retrieval.
+  3. Mark the superseded edge, and retire the sentence everywhere else it was
+     stored (see ``retirement``), so it does not leak back into retrieval.
+
+Retiring a fact removes it from view, so it needs the same right as editing it.
+A new fact whose author lacks that right leaves the old one in place, marks it
+disputed, and records an audit event for someone who can decide. Facts above the
+author's clearance are not considered, and never reach the judge.
 
 Per-agent (SystemAgent.supersede; default settings.default_supersession). A
 per-fact state-vs-event gate means events skip supersession entirely; a
@@ -33,7 +38,11 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from app.config import settings
+from app.core.authorship import Author, clearance_of, may_change
+from app.core.kb_lock import kb_write_lock
 from app.lib.litellm_retry import acompletion_with_retry
+from app.services.audit_store import AuditStore
+from app.services.retirement import Statement, retire_statement
 
 logger = logging.getLogger(__name__)
 
@@ -49,54 +58,32 @@ logger = logging.getLogger(__name__)
 # only narrows to "facts about a shared entity" and caps the count.
 _CANDIDATE_CYPHER = """
 MATCH ()-[new:RELATION {id: $new_id, agent_id: $aid}]->()
-WITH coalesce(new.recorded_at, new.created_at, '') AS new_at
+WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
 MATCH (a:SpaiderNode {agent_id: $aid})-[r:RELATION]->(b:SpaiderNode {agent_id: $aid})
 WHERE NOT coalesce(r.superseded, false)
   AND r.id <> $new_id
   AND coalesce(r.recorded_at, r.created_at, '') < new_at
   AND coalesce(r.relation, '') <> 'MENTIONS'
   AND (a.id IN [$src, $tgt] OR b.id IN [$src, $tgt])
+  AND coalesce(a.clearance_level, 1) <= $clearance AND coalesce(b.clearance_level, 1) <= $clearance
 RETURN r.id AS edge_id, a.label AS subj, coalesce(r.relation, 'RELATED') AS rel,
-       b.label AS obj, coalesce(r.properties, '{}') AS props
+       b.label AS obj, coalesce(r.properties, '{}') AS props,
+       r.author_id AS written_by, coalesce(r.episode_ids, []) AS episode_ids,
+       new_at, coalesce(new.episode_ids, []) AS new_episode_ids
 LIMIT $max
 """
 
-# Mark superseded edges, then the FACT nodes whose verbatim text matches a
-# superseded edge's source sentence (so the stale text stops being retrievable).
-_MARK_CYPHER = """
-UNWIND $items AS item
-MATCH ()-[r:RELATION {id: item.edge_id, agent_id: $aid}]->()
+_RETIRE_EDGES = """
+UNWIND $ids AS edge_id
+MATCH ()-[r:RELATION {id: edge_id, agent_id: $aid}]->()
 SET r.superseded = true, r.superseded_by = $new_id,
     r.valid_to = coalesce(r.valid_to, $now), r.expired_at = $now
-WITH collect(item.text) AS texts
-MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'})
-WHERE any(t IN texts WHERE t <> '' AND f.description CONTAINS t)
-SET f.superseded = true, f.superseded_by = $new_id, f.superseded_at = $now
-RETURN count(f) AS facts_marked
 """
 
-# Neutralize the stale denormalized role. Extraction copies a role onto the
-# entity ("Idris Kane" -> description "Chief executive"); the person is NOT
-# superseded (he still exists), but that description is now stale and leaks into
-# the answer. For each superseded edge's endpoint entities, clear the
-# description IF it derives from the superseded fact AND no OTHER non-superseded
-# FACT still mentions that entity (guard against wiping a still-supported one).
-_NEUTRALIZE_CYPHER = """
-UNWIND $items AS item
-MATCH (a:SpaiderNode)-[r:RELATION {id: item.edge_id, agent_id: $aid}]->(b:SpaiderNode)
-WITH [a, b] AS ents, item.text AS ftext
-UNWIND ents AS ent
-WITH DISTINCT ent, ftext
-WHERE ent.agent_id = $aid
-  AND coalesce(ent.type, '') <> 'FACT'
-  AND ent.description IS NOT NULL AND ent.description <> ''
-  AND toLower(ftext) CONTAINS toLower(ent.description)
-OPTIONAL MATCH (f:SpaiderNode {type: 'FACT'})-[:MENTIONS]->(ent)
-  WHERE NOT coalesce(f.superseded, false)
-WITH ent, count(f) AS other_facts
-WHERE other_facts = 0
-SET ent.description = null, ent.role_superseded = true
-RETURN count(ent) AS entities_neutralized
+_DISPUTE_EDGES = """
+UNWIND $ids AS edge_id
+MATCH ()-[r:RELATION {id: edge_id, agent_id: $aid}]->()
+SET r.disputed_by = $new_id, r.disputed_by_author = $author, r.disputed_at = $now
 """
 
 
@@ -216,11 +203,54 @@ async def _judge(new_text: str, candidates: list[dict]) -> set[str]:
     return _parse_superseded_ids(content, {c["edge_id"] for c in candidates})
 
 
+async def _retire(driver, agent_id: str, new_id: str, outdated: list[dict], author: Optional[Author]) -> None:
+    edge_ids = [item["edge_id"] for item in outdated]
+    # One at a time: two statements cut from the same text would otherwise
+    # overwrite each other's result.
+    async with kb_write_lock(agent_id):
+        for item in outdated:
+            await retire_statement(
+                driver,
+                agent_id,
+                Statement(item["edge_id"], item["text"], item["episode_ids"]),
+                retiring=edge_ids,
+                replaced_by=new_id,
+                before=item["new_at"],
+                keep_episodes=item["new_episode_ids"],
+                author=author,
+            )
+        # Last, so that a failure above leaves the edges to be judged again.
+        async with driver.session() as session:
+            await session.run(
+                _RETIRE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, now=datetime.now(timezone.utc).isoformat()
+            )
+    logger.info("supersession: new edge %s superseded %d prior fact(s)", new_id, len(outdated))
+
+
+async def _dispute(driver, agent_id: str, new_id: str, edge_ids: list[str], author: Author) -> None:
+    async with driver.session() as session:
+        await session.run(
+            _DISPUTE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, author=author.id,
+            now=datetime.now(timezone.utc).isoformat(),
+        )
+    # Ids only: the audit log is read by people who may not read the knowledge.
+    await AuditStore(driver).record_event(
+        workflow_id=f"dispute:{new_id}",
+        agent_id=agent_id,
+        event_type="fact_disputed",
+        payload={"actor_id": author.id, "new_edge_id": new_id, "disputed_edge_ids": edge_ids},
+    )
+    logger.info("supersession: %s disputes %d fact(s) it may not retire", author.id, len(edge_ids))
+
+
 async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
     """Mark prior facts that the newly written edges supersede. Returns the count.
 
-    Fire-safe: any failure is logged and swallowed so ingest always succeeds.
+    The payload's origin says on whose authority. Fire-safe: any failure is
+    logged and swallowed so ingest always succeeds.
     """
+    origin = getattr(resolved_payload, "_origin", None)
+    author: Optional[Author] = origin.author if origin else None
     # Per-agent gate: supersede is a memory-behaviour choice (archive keeps the
     # full history and superseding would erase it; working memory wants the
     # current state). Read the agent's flag, default from config.
@@ -251,8 +281,8 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
     if not candidates_edges:
         return 0
 
-    # A failed LLM call looks like "not a state update", so remember it: those
-    # edges must stay unchecked for the sleep cycle to retry.
+    # A failed LLM call looks like "not a state update", so remember it, like any
+    # failed write: those edges must stay unchecked for the sleep cycle to retry.
     failures: list = []
     _LLM_FAILURES.set(failures)
 
@@ -305,37 +335,25 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
                     _CANDIDATE_CYPHER,
                     aid=agent_id, src=edge.source_id, tgt=edge.target_id,
                     new_id=edge.id, max=settings.supersession_max_candidates,
+                    clearance=clearance_of(author),
                 )
                 candidates = [
-                    {
-                        "edge_id": r["edge_id"],
-                        "text": _edge_text(r["props"], r["subj"], r["obj"], r["rel"]),
-                    }
-                    async for r in result
+                    {**dict(r), "text": _edge_text(r["props"], r["subj"], r["obj"], r["rel"])} async for r in result
                 ]
             if not candidates:
                 return 0
             superseded_ids = await _limited(_judge(new_text, candidates))
-            if not superseded_ids:
-                return 0
-            items = [
-                {"edge_id": c["edge_id"], "text": c["text"]}
-                for c in candidates if c["edge_id"] in superseded_ids
-            ]
-            if not items:
-                return 0
-            async with driver.session() as session:
-                await session.run(
-                    _MARK_CYPHER, items=items, new_id=edge.id, aid=agent_id,
-                    now=datetime.now(timezone.utc).isoformat(),
-                )
-                await session.run(_NEUTRALIZE_CYPHER, items=items, aid=agent_id)
-            logger.info(
-                "supersession: new edge %s superseded %d prior fact(s)", edge.id, len(items),
-            )
-            return len(items)
+            outdated = [c for c in candidates if c["edge_id"] in superseded_ids]
+            retired = [c for c in outdated if may_change(author, c["written_by"])]
+            disputed = [c for c in outdated if not may_change(author, c["written_by"])]
+            if disputed:
+                await _dispute(driver, agent_id, edge.id, [c["edge_id"] for c in disputed], author)
+            if retired:
+                await _retire(driver, agent_id, edge.id, retired, author)
+            return len(retired)
         except Exception as exc:  # noqa: BLE001
             logger.warning("supersession pass failed for edge %s: %s", getattr(edge, "id", "?"), exc)
+            failures.append(type(exc).__name__)
             return 0
 
     counts = await asyncio.gather(*[_process_edge(e, t) for e, t in state_edges])

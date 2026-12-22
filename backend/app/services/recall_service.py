@@ -15,7 +15,8 @@ from typing import Optional
 
 from app.core.fulltext import scoped
 from app.core.hashing import hash_embed
-from app.core.temporal import node_visible, to_utc_iso
+from app.core.temporal import node_visible, text_at, to_utc_iso
+from app.core.vector_index import window_was_full
 from app.services.episode_store import Location
 from app.services.federation import FederationService, policy_predicate, sources_param
 
@@ -23,8 +24,8 @@ _RRF_K = 60
 _OVERFETCH = 20
 _LUCENE_SPECIAL = re.compile(r'[+\-&|!(){}\[\]^"~*?:\\/]')
 
-_EPISODE_FIELDS = """
-    e.id AS id, e.content AS text, e.kind AS kind, e.session_id AS session_id, e.source AS source,
+_EPISODE_FIELDS = f"""
+    e.id AS id, {text_at("e", "content")} AS text, e.kind AS kind, e.session_id AS session_id, e.source AS source,
     e.occurred_at AS occurred_at, e.agent_id AS agent_id, e.metadata AS metadata
 """
 
@@ -34,7 +35,16 @@ _EPISODE_FILTER = """
     AND ($session IS NULL OR e.session_id = $session)
     AND ($since IS NULL OR e.occurred_at >= $since)
     AND ($until IS NULL OR e.occurred_at <= $until)
-    AND ($as_of IS NULL OR e.recorded_at <= $as_of)
+    AND CASE WHEN $as_of IS NULL THEN NOT coalesce(e.superseded, false)
+             ELSE e.recorded_at <= $as_of AND (e.superseded_at IS NULL OR e.superseded_at > $as_of) END
+"""
+
+_EXACT_EPISODES = f"""
+    MATCH (e:Episode {{agent_id: $kb}})
+    WHERE {_EPISODE_FILTER}
+    WITH e, vector.similarity.cosine(e.hash_embedding, $embedding) AS score
+    ORDER BY score DESC LIMIT $limit
+    RETURN {_EPISODE_FIELDS}, score
 """
 
 
@@ -96,7 +106,9 @@ class RecallService:
             """
             params.update(center=query.near.as_point(), radius=query.radius)
         elif query.text:
-            # The vector index cannot pre-filter by KB, so overfetch.
+            # The vector index cannot pre-filter by KB, so overfetch. When that is
+            # not enough, because other KBs are much larger or the filters are
+            # narrow, search this KB exactly below.
             cypher = f"""
                 CALL db.index.vector.queryNodes('episode_hash_embedding', $k, $embedding)
                 YIELD node AS e, score
@@ -115,6 +127,11 @@ class RecallService:
         async with self._driver.session() as session:
             result = await session.run(cypher, **params)
             rows = [dict(record) async for record in result]
+            if "embedding" in params and len(rows) < query.limit and await window_was_full(
+                session, "episode_hash_embedding", params["k"], params["embedding"]
+            ):
+                result = await session.run(_EXACT_EPISODES, **params)
+                rows = [dict(record) async for record in result]
         for row in rows:
             row["type"] = "episode"
             row["metadata"] = json.loads(row.get("metadata") or "{}")
@@ -141,8 +158,8 @@ class RecallService:
               AND coalesce(n.type, '') <> 'SKILL'
               AND NOT n:SystemAgent
               {as_of_filter}
-            RETURN n.id AS id, coalesce(n.description, n.label) AS text, n.type AS kind, n.label AS label,
-                   n.agent_id AS agent_id, score
+            RETURN n.id AS id, coalesce({text_at('n', 'description')}, n.label) AS text,
+                   n.type AS kind, n.label AS label, n.agent_id AS agent_id, score
             ORDER BY score DESC LIMIT $limit
         """
         async with self._driver.session() as session:

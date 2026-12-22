@@ -158,6 +158,8 @@ async def _vector_search_multi_agent(
                     WHERE node.agent_id IN $agent_ids
                       AND node.type <> 'agent_core'
                       AND coalesce(node.clearance_level, $clearance_default) <= $agent_clearance
+                      AND NOT coalesce(node.superseded, false)
+                      AND coalesce(node.status, 'active') = 'active'
                     RETURN node.id AS node_id, node.label AS label, node.type AS type,
                            node.agent_id AS agent_id, node.properties AS properties,
                            node.description AS description, score
@@ -178,6 +180,8 @@ async def _vector_search_multi_agent(
                     YIELD node, score
                     WHERE node.type <> 'agent_core'
                       AND coalesce(node.clearance_level, $clearance_default) <= $agent_clearance
+                      AND NOT coalesce(node.superseded, false)
+                      AND coalesce(node.status, 'active') = 'active'
                     RETURN node.id AS node_id, node.label AS label, node.type AS type,
                            node.agent_id AS agent_id, node.properties AS properties,
                            node.description AS description, score
@@ -229,6 +233,8 @@ async def _text_search_multi_agent(
                 WHERE n.agent_id IN $agent_ids
                   AND n.type <> 'agent_core'
                   AND coalesce(n.clearance_level, $clearance_default) <= $agent_clearance
+                  AND NOT coalesce(n.superseded, false)
+                  AND coalesce(n.status, 'active') = 'active'
                   AND any(kw IN $keywords WHERE toLower(n.label) CONTAINS kw
                          OR toLower(n.type) CONTAINS kw
                          OR toLower(toString(n.properties)) CONTAINS kw)
@@ -249,6 +255,8 @@ async def _text_search_multi_agent(
                 MATCH (n:SpaiderNode)
                 WHERE n.type <> 'agent_core'
                   AND coalesce(n.clearance_level, $clearance_default) <= $agent_clearance
+                  AND NOT coalesce(n.superseded, false)
+                  AND coalesce(n.status, 'active') = 'active'
                   AND any(kw IN $keywords WHERE toLower(n.label) CONTAINS kw
                                                     OR toLower(n.type) CONTAINS kw
                                                     OR toLower(toString(n.properties)) CONTAINS kw)

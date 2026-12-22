@@ -45,3 +45,15 @@ def node_visible(var: str) -> str:
              AND ({var}.superseded_at IS NULL OR {var}.superseded_at > $as_of)
         END
     )"""
+
+
+def text_at(var: str, field: str) -> str:
+    """Cypher expression: the text of ``var`` now, or as it read at ``$as_of``.
+
+    A statement retired from a longer text is cut out of ``field``; the full
+    text stays in ``original_<field>``.
+    """
+    return (
+        f"CASE WHEN $as_of IS NOT NULL AND {var}.redacted_at > $as_of "
+        f"THEN {var}.original_{field} ELSE {var}.{field} END"
+    )

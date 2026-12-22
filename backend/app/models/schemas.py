@@ -4,9 +4,9 @@ Pydantic schemas for SpAIder knowledge graph entities, responses, and configurat
 import uuid
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 
 class NodeType(str, Enum):
@@ -85,6 +85,7 @@ class Node(BaseModel):
     agent_id: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    superseded: bool = Field(default=False, description="Retired: a later fact replaced it. Ignored on write.")
 
 
 class Edge(BaseModel):
@@ -123,6 +124,9 @@ class Edge(BaseModel):
 class GraphPayload(BaseModel):
     nodes: list[Node] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
+
+    # An ``app.core.authorship.Origin``. Private, so a request body cannot set it.
+    _origin: Any = PrivateAttr(default=None)
 
 
 class GraphCluster(BaseModel):

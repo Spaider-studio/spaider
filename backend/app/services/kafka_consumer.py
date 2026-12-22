@@ -16,6 +16,7 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from aiokafka.errors import KafkaError
 
 from app.config import settings
+from app.core.authorship import Author
 from app.core.jobs import mark_job_finished
 from app.core.throttled_log import warn_throttled
 from app.logging_context import bind_request_context, reset_request_context
@@ -325,6 +326,7 @@ class KafkaConsumerService:
                 source=payload.get("source"),
                 context=payload.get("metadata"),
                 caller_context="kafka",
+                author=Author.from_dict(payload.get("author")),
             )
             return prepared, agent_id
         finally:

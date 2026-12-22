@@ -21,6 +21,7 @@ from app.connectors.mcp_connector import MCPConnector
 from app.connectors.sql_connector import SQLConnector
 from app.connectors.trafilatura_url_connector import URLConnector
 from app.connectors.upload_connector import UploadConnector
+from app.core.authorship import Author, author_for
 from app.core.authz import Action, Principal, authorize, can, get_principal
 from app.core.jobs import QueueFull, job_status, mark_job_queued
 from app.core.kv import get_kv
@@ -277,10 +278,11 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
     The compressor worker will consume and write to Neo4j asynchronously.
     """
     await authorize(auth, request.agent_id, Action.WRITE)
+    author = await author_for(auth, request.agent_id)
     producer = await _get_kafka_producer()
     if producer is None:
         try:
-            job_id = await enqueue_text(request.agent_id, request.text, request.source)
+            job_id = await enqueue_text(request.agent_id, request.text, request.source, author)
         except QueueFull:
             raise HTTPException(status_code=503, detail="Ingest queue is full. Retry shortly.")
         _fire_replay_event(
@@ -297,6 +299,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
             agent_id=request.agent_id,
             source=request.source,
             metadata=request.metadata,
+            author=author,
         )
         await mark_job_queued(message_id, request.agent_id)
         logger.info("Queued ingest message %s for agent %s", message_id, request.agent_id)
@@ -347,7 +350,11 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
 
     try:
         outcome = await _pipeline().ingest_text(
-            request.agent_id, request.text, source=request.source, workflow_id=workflow_id
+            request.agent_id,
+            request.text,
+            source=request.source,
+            workflow_id=workflow_id,
+            author=await author_for(auth, request.agent_id),
         )
         resolved_payload, result = outcome.payload, outcome.result
         nodes_written = result.nodes_created + result.nodes_merged
@@ -524,7 +531,8 @@ async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depen
         _attach_image_node(payload, image_ref, caption, request.source)
 
         # Everything after extraction is the same as for text.
-        outcome = await _pipeline().ingest_payload(request.agent_id, payload)
+        author = await author_for(auth, request.agent_id)
+        outcome = await _pipeline().ingest_payload(request.agent_id, payload, author=author)
         resolved_payload, result = outcome.payload, outcome.result
         nodes_written = result.nodes_created + result.nodes_merged
         edges_written = result.edges_created + result.edges_merged
@@ -567,7 +575,7 @@ async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depen
 # Streaming ingest — 202 Accepted + WebSocket events
 # ---------------------------------------------------------------------------
 
-async def _run_stream_ingest(request: IngestRequest, job_id: str) -> None:
+async def _run_stream_ingest(request: IngestRequest, job_id: str, author: Optional[Author] = None) -> None:
     """
     Full ingest pipeline running as a background task.
     Broadcasts progress events to the frontend via WebSocket.
@@ -598,6 +606,7 @@ async def _run_stream_ingest(request: IngestRequest, job_id: str) -> None:
             source=request.source,
             workflow_id=job_id,
             on_progress=progress,
+            author=author,
         )
         resolved, result = outcome.payload, outcome.result
 
@@ -714,7 +723,7 @@ async def ingest_text_stream(
     """
     await authorize(auth, request.agent_id, Action.WRITE)
     job_id = str(uuid.uuid4())
-    background_tasks.add_task(_run_stream_ingest, request, job_id)
+    background_tasks.add_task(_run_stream_ingest, request, job_id, await author_for(auth, request.agent_id))
     logger.info("Queued stream ingest job %s for agent %s", job_id, request.agent_id)
     return {"job_id": job_id, "agent_id": request.agent_id, "status": "processing"}
 
@@ -735,7 +744,7 @@ async def ingest_file_stream(
     text = content.decode("utf-8")
     req = IngestRequest(text=text, agent_id=agent_id, source=source or file.filename)
     job_id = str(uuid.uuid4())
-    background_tasks.add_task(_run_stream_ingest, req, job_id)
+    background_tasks.add_task(_run_stream_ingest, req, job_id, await author_for(auth, agent_id))
     return {"job_id": job_id, "agent_id": agent_id, "status": "processing"}
 
 
@@ -1299,7 +1308,8 @@ async def ingest_graph(
         payload = GraphPayload(nodes=request.nodes, edges=request.edges)
 
         # Resolve / deduplicate; raises HTTP 422 on embedding dimension mismatch.
-        outcome = await _pipeline().ingest_payload(request.agent_id, payload)
+        author = await author_for(auth, request.agent_id)
+        outcome = await _pipeline().ingest_payload(request.agent_id, payload, author=author)
         resolved, result = outcome.payload, outcome.result
 
         latency_ms = (time.perf_counter() - t0) * 1000
@@ -1411,7 +1421,10 @@ async def ingest_graph_batch(
 
         # Resolve concurrently, then write everything in one Neo4j transaction.
         pipeline = _pipeline()
-        prepared = await asyncio.gather(*[pipeline.prepare_payload(body.agent_id, p) for p in body.payloads])
+        author = await author_for(auth, body.agent_id)
+        prepared = await asyncio.gather(
+            *[pipeline.prepare_payload(body.agent_id, p, author=author) for p in body.payloads]
+        )
         resolved_payloads: list[GraphPayload] = [item.payload for item in prepared]
         result = await pipeline.commit_many(list(prepared))
 

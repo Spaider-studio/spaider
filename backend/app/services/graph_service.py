@@ -18,9 +18,11 @@ from neo4j import AsyncDriver, AsyncGraphDatabase
 from neo4j.exceptions import Neo4jError, TransientError
 
 from app.config import settings
+from app.core.authorship import Origin
 from app.core.fulltext import scoped
 from app.core.schema import FOUNDATION_SCHEMA
-from app.core.temporal import edge_visible, node_visible, to_utc_iso
+from app.core.temporal import edge_visible, node_visible, text_at, to_utc_iso
+from app.core.vector_index import window_was_full
 from app.models.schemas import (
     ClusterGraphPayload,
     Edge,
@@ -128,7 +130,9 @@ _NODE_WRITE_TAIL: str = """
         n.type        = row.type,
         n.created_at  = $now,
         n.updated_at  = $now,
-        n.properties  = row.properties
+        n.properties  = row.properties,
+        n.author_id   = row.author_id,
+        n.episode_id  = row.episode_id
     ON MATCH SET
         n.updated_at  = $now,
         n.properties  = row.properties
@@ -141,6 +145,71 @@ _NODE_WRITE_TAIL: str = """
     SET n.status = CASE WHEN n.status = 'archived' THEN 'active' ELSE n.status END
     RETURN sum(was_created) AS created, sum(1 - was_created) AS merged
 """
+
+
+# An edge remembers every episode that stated it, so deleting one of them does
+# not remove what another still says.
+_EDGE_WRITE = """
+    UNWIND $rows AS row
+    MATCH (a:SpaiderNode {id: row.source_id, agent_id: row.agent_id})
+    MATCH (b:SpaiderNode {id: row.target_id, agent_id: row.agent_id})
+    MERGE (a)-[r:RELATION {id: row.edge_id}]->(b)
+    ON CREATE SET
+        r.relation   = row.relation,
+        r.agent_id   = row.agent_id,
+        r.created_at = $now,
+        r.recorded_at = $now,
+        r.valid_from = coalesce(row.valid_from, $now),
+        r.valid_to = row.valid_to,
+        r.updated_at = $now,
+        r.properties = row.properties,
+        r.author_id = row.author_id,
+        r.author_clearance = row.author_clearance,
+        r.author_can_edit = row.author_can_edit
+    ON MATCH SET
+        r.updated_at = $now,
+        r.properties = row.properties
+    WITH r, row,
+        CASE WHEN r.created_at = $now THEN 1 ELSE 0 END AS was_created
+    SET r.episode_ids = CASE
+        WHEN row.episode_id IS NULL OR row.episode_id IN coalesce(r.episode_ids, []) THEN r.episode_ids
+        ELSE coalesce(r.episode_ids, []) + row.episode_id END
+    RETURN sum(was_created) AS created, sum(1 - was_created) AS merged
+"""
+
+
+def _write_rows(payload: "GraphPayload", agent_id: str) -> tuple[list[dict], list[dict]]:
+    origin = (payload._origin or Origin()).as_params()
+    nodes = []
+    for node in payload.nodes:
+        description, source_text = _node_text_fields(node)
+        nodes.append({
+            "id": node.id,
+            "agent_id": agent_id,
+            "label": node.label,
+            "aliases_text": _aliases_text(node),
+            "type": node.type,
+            "description": description,
+            "source_text": source_text,
+            "properties": json.dumps(_flatten_properties(node.properties or {})),
+            "embedding": node.embedding,
+            **origin,
+        })
+    edges = [
+        {
+            "source_id": edge.source_id,
+            "target_id": edge.target_id,
+            "edge_id": edge.id,
+            "relation": edge.relation,
+            "valid_from": to_utc_iso(edge.valid_from),
+            "valid_to": to_utc_iso(edge.valid_to),
+            "agent_id": agent_id,
+            "properties": json.dumps(_flatten_properties(edge.properties or {})),
+            **origin,
+        }
+        for edge in payload.edges
+    ]
+    return nodes, edges
 
 
 def _node_write_cypher() -> str:
@@ -538,30 +607,9 @@ class GraphService:
         edge_rows: list[dict] = []
 
         for payload, agent_id in items:
-            for node in payload.nodes:
-                description, source_text = _node_text_fields(node)
-                node_rows.append({
-                    "id": node.id,
-                    "agent_id": agent_id,
-                    "label": node.label,
-                    "aliases_text": _aliases_text(node),
-                    "type": node.type,
-                    "description": description,
-                    "source_text": source_text,
-                    "properties": json.dumps(_flatten_properties(node.properties or {})),
-                    "embedding": node.embedding,
-                })
-            for edge in payload.edges:
-                edge_rows.append({
-                    "source_id": edge.source_id,
-                    "target_id": edge.target_id,
-                    "edge_id": edge.id,
-                    "relation": edge.relation,
-                    "valid_from": to_utc_iso(edge.valid_from),
-                    "valid_to": to_utc_iso(edge.valid_to),
-                    "agent_id": agent_id,
-                    "properties": json.dumps(_flatten_properties(edge.properties or {})),
-                })
+            nodes, edges = _write_rows(payload, agent_id)
+            node_rows.extend(nodes)
+            edge_rows.extend(edges)
 
         nodes_created = nodes_merged = edges_created = edges_merged = 0
 
@@ -584,31 +632,7 @@ class GraphService:
                     nodes_merged  = rec["merged"]  or 0
 
             if edge_rows:
-                result = await session.run(
-                    """
-                    UNWIND $rows AS row
-                    MATCH (a:SpaiderNode {id: row.source_id, agent_id: row.agent_id})
-                    MATCH (b:SpaiderNode {id: row.target_id, agent_id: row.agent_id})
-                    MERGE (a)-[r:RELATION {id: row.edge_id}]->(b)
-                    ON CREATE SET
-                        r.relation   = row.relation,
-                        r.agent_id   = row.agent_id,
-                        r.created_at = $now,
-                        r.recorded_at = $now,
-                        r.valid_from = coalesce(row.valid_from, $now),
-                        r.valid_to = row.valid_to,
-                        r.updated_at = $now,
-                        r.properties = row.properties
-                    ON MATCH SET
-                        r.updated_at = $now,
-                        r.properties = row.properties
-                    WITH r,
-                        CASE WHEN r.created_at = $now THEN 1 ELSE 0 END AS was_created
-                    RETURN sum(was_created) AS created, sum(1 - was_created) AS merged
-                    """,
-                    rows=edge_rows,
-                    now=now,
-                )
+                result = await session.run(_EDGE_WRITE, rows=edge_rows, now=now)
                 rec = await result.single()
                 if rec:
                     edges_created = rec["created"] or 0
@@ -645,34 +669,7 @@ class GraphService:
         """
         now = datetime.now(timezone.utc).isoformat()
 
-        node_rows = []
-        for node in payload.nodes:
-            description, source_text = _node_text_fields(node)
-            node_rows.append({
-                "id": node.id,
-                "agent_id": agent_id,
-                "label": node.label,
-                "aliases_text": _aliases_text(node),
-                "type": node.type,
-                "description": description,
-                "source_text": source_text,
-                "properties": json.dumps(_flatten_properties(node.properties or {})),
-                "embedding": node.embedding,
-            })
-
-        edge_rows = [
-            {
-                "source_id": edge.source_id,
-                "target_id": edge.target_id,
-                "edge_id": edge.id,
-                "relation": edge.relation,
-                "valid_from": to_utc_iso(edge.valid_from),
-                "valid_to": to_utc_iso(edge.valid_to),
-                "agent_id": agent_id,
-                "properties": json.dumps(_flatten_properties(edge.properties or {})),
-            }
-            for edge in payload.edges
-        ]
+        node_rows, edge_rows = _write_rows(payload, agent_id)
 
         nodes_created = 0
         nodes_merged = 0
@@ -695,31 +692,7 @@ class GraphService:
                     nodes_merged = rec["merged"] or 0
 
             if edge_rows:
-                result = await session.run(
-                    """
-                    UNWIND $rows AS row
-                    MATCH (a:SpaiderNode {id: row.source_id, agent_id: row.agent_id})
-                    MATCH (b:SpaiderNode {id: row.target_id, agent_id: row.agent_id})
-                    MERGE (a)-[r:RELATION {id: row.edge_id}]->(b)
-                    ON CREATE SET
-                        r.relation   = row.relation,
-                        r.agent_id   = row.agent_id,
-                        r.created_at = $now,
-                        r.recorded_at = $now,
-                        r.valid_from = coalesce(row.valid_from, $now),
-                        r.valid_to = row.valid_to,
-                        r.updated_at = $now,
-                        r.properties = row.properties
-                    ON MATCH SET
-                        r.updated_at = $now,
-                        r.properties = row.properties
-                    WITH r,
-                        CASE WHEN r.created_at = $now THEN 1 ELSE 0 END AS was_created
-                    RETURN sum(was_created) AS created, sum(1 - was_created) AS merged
-                    """,
-                    rows=edge_rows,
-                    now=now,
-                )
+                result = await session.run(_EDGE_WRITE, rows=edge_rows, now=now)
                 rec = await result.single()
                 if rec:
                     edges_created = rec["created"] or 0
@@ -755,9 +728,13 @@ class GraphService:
         offset: int = 0,
         as_of: Optional[str] = None,
         max_clearance: int = 5,
+        include_superseded: bool = False,
     ) -> GraphPayload:
         """
         Return a coherent page of the agent's graph.
+
+        Retired facts are left out unless ``include_superseded`` is set, and
+        then each one says so in ``Node.superseded``.
 
         Graph-safe pagination strategy
         --------------------------------
@@ -788,7 +765,8 @@ class GraphService:
             result = await session.run(
                 f"""
                 MATCH (n:SpaiderNode {{agent_id: $agent_id}})
-                WHERE ($as_of IS NULL OR {node_visible("n")}) AND {_VISIBLE.format(v="n")}
+                WHERE (($include_superseded AND $as_of IS NULL) OR {node_visible("n")})
+                  AND {_VISIBLE.format(v="n")}
                 WITH n ORDER BY n.id SKIP $offset LIMIT $limit
                 WITH collect(n) AS paged_nodes
                 UNWIND paged_nodes AS n
@@ -798,10 +776,11 @@ class GraphService:
                     n.id           AS id,
                     n.label        AS label,
                     n.type         AS type,
-                    n.description  AS description,
+                    {text_at("n", "description")} AS description,
                     n.properties   AS properties,
                     n.embedding    AS embedding,
                     n.agent_id     AS agent_id,
+                    coalesce(n.superseded, false) AS superseded,
                     r.id           AS r_id,
                     r.relation     AS r_relation,
                     r.properties   AS r_properties,
@@ -814,6 +793,7 @@ class GraphService:
                 limit=limit,
                 as_of=as_of,
                 max_clearance=max_clearance,
+                include_superseded=include_superseded,
             )
             records = await result.data()
 
@@ -871,6 +851,7 @@ class GraphService:
                 """
                 MATCH (n:SpaiderNode {agent_id: $agent_id})
                 WHERE NOT n:SystemAgent AND coalesce(n.clearance_level, 1) <= $max_clearance
+                  AND NOT coalesce(n.superseded, false)
                 WITH coalesce(n.type, 'OTHER') AS cluster_type,
                      count(n)                  AS node_count,
                      collect(n.id)[..10]       AS sample_ids
@@ -888,6 +869,8 @@ class GraphService:
                 WHERE NOT a:SystemAgent AND NOT b:SystemAgent
                   AND coalesce(a.clearance_level, 1) <= $max_clearance
                   AND coalesce(b.clearance_level, 1) <= $max_clearance
+                  AND NOT coalesce(a.superseded, false) AND NOT coalesce(b.superseded, false)
+                  AND NOT coalesce(r.superseded, false)
                 WITH coalesce(a.type, 'OTHER') AS src_type,
                      coalesce(b.type, 'OTHER') AS tgt_type,
                      count(r)                  AS rel_count
@@ -1058,6 +1041,7 @@ class GraphService:
                     """
                     MATCH (n:SpaiderNode {agent_id: $agent_id})
                     WHERE coalesce(n.clearance_level, 1) <= $max_clearance
+                      AND NOT coalesce(n.superseded, false)
                     RETURN n.id AS id, n.label AS label, n.type AS type,
                            properties(n) AS node_props
                     LIMIT $limit
@@ -1165,6 +1149,10 @@ class GraphService:
         ``LIMIT $top_k``.  The traversal is still fully index-backed — the
         extra candidates are evaluated in the ANN graph, not as a table scan.
 
+        No fixed window is enough for a small KB next to a very large one, so
+        when fewer than ``top_k`` rows survive the filter and the index had more
+        to offer, the KB is searched exactly instead.
+
         Clearance filtering is intentionally absent here: this method is called
         concurrently with ``_get_agent_clearance()`` inside ``asyncio.gather``,
         so the clearance value is not yet known.  Callers (``retrieve_swarm_context``
@@ -1207,6 +1195,27 @@ class GraphService:
                 top_k=top_k,
             )
             records = await result.data()
+            if len(records) < top_k and await window_was_full(session, "spaider_embedding", candidate_k, embedding):
+                # Other KBs filled the candidate window.
+                result = await session.run(
+                    """
+                    MATCH (node:SpaiderNode {agent_id: $agent_id})
+                    WHERE size(node.embedding) = size($embedding)
+                      AND NOT coalesce(node.superseded, false)
+                      AND coalesce(node.status, 'active') = 'active'
+                    WITH node, vector.similarity.cosine(node.embedding, $embedding) AS score
+                    ORDER BY score DESC LIMIT $top_k
+                    RETURN node.id AS id, node.label AS label, node.type AS type,
+                           node.description AS description,
+                           node.properties AS properties, node.embedding AS embedding,
+                           node.agent_id AS agent_id,
+                           node.clearance_level AS clearance_level, score
+                    """,
+                    agent_id=agent_id,
+                    embedding=embedding,
+                    top_k=top_k,
+                )
+                records = await result.data()
         return [self._record_to_node(rec) for rec in records]
 
     async def get_all_agents_graph(
@@ -1226,6 +1235,7 @@ class GraphService:
                 MATCH (n:SpaiderNode)
                 WHERE ($agent_ids IS NULL OR n.agent_id IN $agent_ids)
                   AND coalesce(n.clearance_level, 1) <= $max_clearance
+                  AND NOT coalesce(n.superseded, false)
                 RETURN n.id AS id, n.label AS label, n.type AS type,
                        n.description AS description,
                        n.properties AS properties, n.agent_id AS agent_id
@@ -1257,6 +1267,8 @@ class GraphService:
                 WHERE ($agent_ids IS NULL OR r.agent_id IN $agent_ids)
                   AND coalesce(a.clearance_level, 1) <= $max_clearance
                   AND coalesce(b.clearance_level, 1) <= $max_clearance
+                  AND NOT coalesce(r.superseded, false)
+                  AND NOT coalesce(a.superseded, false) AND NOT coalesce(b.superseded, false)
                 RETURN r.id AS id, r.relation AS relation,
                        r.properties AS properties, r.agent_id AS agent_id,
                        a.id AS src, b.id AS tgt,
@@ -1909,6 +1921,7 @@ class GraphService:
             properties=props,
             embedding=n.get("embedding", node_props.get("embedding")),
             agent_id=n.get("agent_id", node_props.get("agent_id")),
+            superseded=bool(n.get("superseded", node_props.get("superseded"))),
         )
 
     @staticmethod
