@@ -67,7 +67,7 @@ app.command("doctor", help="Self-check current install + offer repairs.")(
 for name, command in {
     "up": ops.up, "down": ops.down, "status": ops.status, "logs": ops.logs, "login": ops.login,
     "ingest": memory.ingest, "recall": memory.recall, "query": memory.query, "sleep": memory.sleep,
-    "export": memory.export,
+    "export": memory.export, "import": memory.import_,
 }.items():
     app.command(name)(command)
 

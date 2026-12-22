@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
 from datetime import datetime, timezone
-from typing import AsyncGenerator, Optional
+from typing import AsyncIterator, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
@@ -24,6 +23,7 @@ from app.core.authz import (
     get_principal,
     require_org,
 )
+from app.core.kv import bump_cache_generation
 from app.models.requests import AgentCreateRequest
 from app.models.responses import (
     AgentImportResponse,
@@ -33,7 +33,10 @@ from app.models.responses import (
     DeleteInteractionsResponse,
     RotateKeyResponse,
 )
-from app.models.schemas import Agent, Edge, GraphPayload, Node
+from app.models.schemas import Agent
+from app.services.archive import Importer, export_lines, restore_settings
+from app.services.audit_store import AuditStore
+from app.services.embedding_service import EmbeddingService
 from app.services.identity_service import get_identity_service
 from app.services.purge_service import purge_kb
 from app.services.sleep_service import SleepBusy, SleepOrchestrator, latest_report
@@ -121,197 +124,8 @@ async def _issue_kb_key(auth: Principal, agent: Agent, role: str) -> str:
     return created["api_key"]
 
 
-# ---------------------------------------------------------------------------
-# NDJSON streaming export generator
-# ---------------------------------------------------------------------------
-
-# Bolt fetch size: the neo4j Python driver requests records from the server
-# in batches of this size.  Python only holds one record in scope per iteration;
-# the driver's internal buffer holds at most FETCH_SIZE records at a time.
-# This is entirely separate from the NDJSON lines streamed to the HTTP client.
-_BOLT_FETCH_SIZE = 1000
-
-# Import micro-batch tuning.
-# _IMPORT_CHUNK_SIZE: bytes read per async file.read() call.
-#     64 KB balances I/O syscall overhead vs. per-chunk memory footprint.
-# _IMPORT_BATCH_SIZE: items accumulated before a write_graph_batch() flush.
-#     500 nodes/edges per Neo4j transaction keeps transactions short enough to
-#     avoid lock-timeout issues while amortising round-trip overhead well.
-_IMPORT_CHUNK_SIZE = 65_536   # 64 KB
-_IMPORT_BATCH_SIZE = 500
-
-
-async def _ndjson_export_generator(
-    agent_id: str,
-    agent: Agent,
-    include_embeddings: bool,
-    max_clearance: int = 5,
-) -> AsyncGenerator[str, None]:
-    """
-    Async generator — yields NDJSON lines for a complete agent graph export.
-
-    Memory guarantee
-    ----------------
-    The Neo4j Bolt driver fetches records in batches of ``_BOLT_FETCH_SIZE``
-    from the server cursor.  The Python generator holds exactly ONE record in
-    scope per ``async for`` iteration — the entire graph is never materialised
-    in Python memory regardless of graph size.
-
-    Line envelope
-    -------------
-    Every line is a self-describing JSON object::
-
-        {"type": "<kind>", "data": {...}}\\n
-
-    Kinds emitted (in order):
-        metadata     — one line; agent provenance + export parameters
-        node         — one line per SpaiderNode
-        edge         — one line per RELATION edge
-        interaction  — one line per InteractionNode (episodic memory)
-        informed_by  — one line per INFORMED_BY edge pair
-
-    Embedding projection
-    --------------------
-    When ``include_embeddings=False`` the ``embedding`` column is omitted from
-    the Cypher RETURN clause entirely.  Neo4j therefore never reads the vector
-    property from storage, avoiding 1536 × 4 bytes = 6 KB of wire traffic per
-    node — critical for graphs with 100 k+ nodes.
-    """
-
-    # ── 1. Metadata line — no DB I/O ─────────────────────────────────────
-    yield json.dumps(
-        {
-            "type": "metadata",
-            "data": {
-                "format_version":     "1.0",
-                "agent_id":           agent.id,
-                "agent_name":         agent.name,
-                "agent_description":  agent.description,
-                "tenant_id":          agent.tenant_id,
-                "clearance_level":    agent.clearance_level,
-                "interaction_memory": agent.interaction_memory,
-                "created_at":         agent.created_at.isoformat() if agent.created_at else None,
-                "exported_at":        datetime.now(timezone.utc).isoformat(),
-                "include_embeddings": include_embeddings,
-            },
-        },
-        ensure_ascii=False,
-    ) + "\n"
-
-    graph = _get_graph_service()
-
-    # ── 2. SpaiderNodes — Bolt cursor, one record at a time ──────────────
-    # Two separate query strings: the include_embeddings=False path does NOT
-    # mention n.embedding in the RETURN clause so Neo4j skips the property
-    # from storage entirely (not just filtering on the wire).
-    if include_embeddings:
-        _node_cypher = """
-            MATCH (n:SpaiderNode {agent_id: $agent_id})
-            WHERE coalesce(n.clearance_level, 1) <= $max_clearance
-            RETURN n.id                           AS id,
-                   n.label                        AS label,
-                   n.type                         AS type,
-                   n.properties                   AS properties,
-                   n.embedding                    AS embedding,
-                   n.agent_id                     AS agent_id,
-                   n.created_at                   AS created_at,
-                   coalesce(n.clearance_level, 1) AS clearance_level
-            ORDER BY n.created_at
-        """
-    else:
-        _node_cypher = """
-            MATCH (n:SpaiderNode {agent_id: $agent_id})
-            WHERE coalesce(n.clearance_level, 1) <= $max_clearance
-            RETURN n.id                           AS id,
-                   n.label                        AS label,
-                   n.type                         AS type,
-                   n.properties                   AS properties,
-                   n.agent_id                     AS agent_id,
-                   n.created_at                   AS created_at,
-                   coalesce(n.clearance_level, 1) AS clearance_level
-            ORDER BY n.created_at
-        """
-
-    async with graph._driver.session(fetch_size=_BOLT_FETCH_SIZE) as session:
-        result = await session.run(_node_cypher, agent_id=agent_id, max_clearance=max_clearance)
-        async for record in result:
-            yield json.dumps(
-                {"type": "node", "data": dict(record)},
-                ensure_ascii=False,
-                default=str,   # handles neo4j temporal types
-            ) + "\n"
-
-    # ── 3. RELATION edges — Bolt cursor ──────────────────────────────────
-    async with graph._driver.session(fetch_size=_BOLT_FETCH_SIZE) as session:
-        result = await session.run(
-            """
-            MATCH (a:SpaiderNode {agent_id: $agent_id})
-                  -[r:RELATION]->
-                  (b:SpaiderNode {agent_id: $agent_id})
-            WHERE coalesce(a.clearance_level, 1) <= $max_clearance
-              AND coalesce(b.clearance_level, 1) <= $max_clearance
-            RETURN r.id                            AS id,
-                   a.id                            AS source_id,
-                   b.id                            AS target_id,
-                   r.relation                      AS relation,
-                   r.properties                    AS properties,
-                   r.agent_id                      AS agent_id,
-                   coalesce(r.utility_weight, 1.0) AS utility_weight
-            """,
-            agent_id=agent_id,
-            max_clearance=max_clearance,
-        )
-        async for record in result:
-            yield json.dumps(
-                {"type": "edge", "data": dict(record)},
-                ensure_ascii=False,
-                default=str,
-            ) + "\n"
-
-    # ── 4. InteractionNodes — episodic memory ────────────────────────────
-    # Streamed WITHOUT the OPTIONAL MATCH / collect() aggregation to keep
-    # the query a simple cursor scan.  The INFORMED_BY topology is exported
-    # as separate "informed_by" lines (section 5) so the import phase can
-    # reconstruct the full relational structure.
-    async with graph._driver.session(fetch_size=_BOLT_FETCH_SIZE) as session:
-        result = await session.run(
-            """
-            MATCH (i:InteractionNode {agent_id: $agent_id})
-            RETURN i.id             AS id,
-                   i.session_id     AS session_id,
-                   i.question       AS question,
-                   i.answer_summary AS answer_summary,
-                   i.timestamp      AS timestamp,
-                   i.agent_id       AS agent_id
-            ORDER BY i.timestamp
-            """,
-            agent_id=agent_id,
-        )
-        async for record in result:
-            yield json.dumps(
-                {"type": "interaction", "data": dict(record)},
-                ensure_ascii=False,
-                default=str,
-            ) + "\n"
-
-    # ── 5. INFORMED_BY edges — episodic topology ─────────────────────────
-    async with graph._driver.session(fetch_size=_BOLT_FETCH_SIZE) as session:
-        result = await session.run(
-            """
-            MATCH (i:InteractionNode {agent_id: $agent_id})
-                  -[:INFORMED_BY]->
-                  (n:SpaiderNode)
-            RETURN i.id AS interaction_node_id,
-                   n.id AS spaider_node_id
-            """,
-            agent_id=agent_id,
-        )
-        async for record in result:
-            yield json.dumps(
-                {"type": "informed_by", "data": dict(record)},
-                ensure_ascii=False,
-                default=str,
-            ) + "\n"
+# Bytes read from an uploaded file at a time.
+_IMPORT_CHUNK_SIZE = 65_536
 
 
 # ---------------------------------------------------------------------------
@@ -674,350 +488,144 @@ async def set_supersession(
     )
 
 
+async def _lines(file: UploadFile) -> AsyncIterator[str]:
+    """The lines of an upload, holding one chunk and one unfinished line in memory."""
+    buffer = b""
+    while chunk := await file.read(_IMPORT_CHUNK_SIZE):
+        *complete, buffer = (buffer + chunk).split(b"\n")
+        for line in complete:
+            yield line.decode("utf-8", errors="replace").strip()
+    yield buffer.decode("utf-8", errors="replace").strip()
+
+
+async def _import_target(
+    auth: Principal, metadata: dict, merge: bool, target_agent_id: Optional[str]
+) -> tuple[str, str]:
+    """The KB a file goes into, created if need be, and the key issued for a new one."""
+    if target_agent_id:
+        if await _load_agent(target_agent_id) is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"target_agent_id '{target_agent_id}' not found. Create the agent first via POST /agents, "
+                    "or omit target_agent_id to create a new agent from the file."
+                ),
+            )
+        await authorize(auth, target_agent_id, Action.MANAGE)
+        return target_agent_id, ""
+
+    agent_id = metadata.get("agent_id")
+    if not isinstance(agent_id, str) or not agent_id:
+        raise HTTPException(status_code=400, detail="Malformed NDJSON: metadata line missing agent_id.")
+    if await _load_agent(agent_id) is not None:
+        if not merge:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Agent '{agent_id}' already exists. Pass ?merge=true to merge into the existing namespace, "
+                    "or ?target_agent_id=<id> to import into a different agent."
+                ),
+            )
+        # The id comes from the uploaded file, so it could name anyone's KB.
+        await authorize(auth, agent_id, Action.MANAGE)
+        return agent_id, ""
+
+    agent = Agent(
+        id=agent_id,
+        name=metadata.get("agent_name") or "Imported Agent",
+        description=metadata.get("agent_description"),
+        tenant_id=metadata.get("tenant_id") or "default",
+        clearance_level=min(int(metadata.get("clearance_level") or 1), auth.clearance_level),
+        interaction_memory=bool(metadata.get("interaction_memory", False)),
+        created_at=datetime.now(timezone.utc),
+    )
+    graph = _get_graph_service()
+    await graph.create_agent_node(agent_id=agent_id, name=agent.name)
+    await _save_agent(agent)
+    await restore_settings(graph._driver, agent_id, metadata)
+    await _attach_to_org(auth, agent_id)
+    return agent_id, await _issue_kb_key(auth, agent, KBRole.EDITOR.value)
+
+
 @router.post(
     "/import",
     response_model=AgentImportResponse,
     status_code=200,
-    summary="Restore agent graph from NDJSON file (hibernation import)",
+    summary="Restore or copy a KB from an exported file",
     description=(
-        "Stream-parse a `.ndjson` file produced by `GET /{agent_id}/export` and "
-        "restore the agent's full knowledge graph.\n\n"
-        "**Memory safety:** The file is read in 64 KB chunks and parsed line-by-line. "
-        "The full file is NEVER loaded into memory; nodes and edges are flushed to "
-        "Neo4j in micro-batches of 500 items.\n\n"
-        "**State machine (per line):**\n"
-        "- `metadata` (line 1): parse provenance; 409 if agent exists and `merge=false`; "
-        "restore agent record in Redis with a fresh API key.\n"
-        "- `node`: accumulate → flush every 500 via `write_graph_batch` (MERGE semantics).\n"
-        "- `edge`: flush remaining nodes first; accumulate → flush every 500.\n"
-        "- `interaction` / `informed_by` / unknown: counted in `skipped`.\n\n"
-        "Returns a summary with the new API key (shown once), node/edge counts, "
-        "and a skip count for unprocessed lines."
+        "Reads a file written by `GET /{agent_id}/export`, line by line.\n\n"
+        "Without parameters the KB is created again under its old id, with its settings and a new key "
+        "(409 if it exists). `merge=true` adds what an existing KB is missing. `target_agent_id` copies "
+        "the content into another existing KB, under new ids.\n\n"
+        "Importing only adds: an entry that is already there keeps its present state, so an older file does "
+        "not bring back what was retired since. It does bring back what was deleted since. Retired facts, dates "
+        "and clearance levels are kept as they were. Nodes without a usable embedding get a new one.\n\n"
+        "Past questions and answers are not imported and count as `skipped`. Imported content does not wait "
+        "for review."
     ),
 )
 async def import_agent_graph(
     file: UploadFile = File(..., description=".ndjson file from GET /{agent_id}/export"),
-    merge: bool = Query(
-        False,
-        description=(
-            "False (default): raise 409 if the agent already exists. "
-            "True: merge imported graph into an existing namespace using "
-            "idempotent MERGE — safe to re-run on partial imports."
-        ),
-    ),
+    merge: bool = Query(False, description="Add to the KB the file came from if it still exists, instead of a 409."),
     target_agent_id: Optional[str] = Query(
-        None,
-        description=(
-            "If set, ignore the agent_id in the file's metadata and import the "
-            "graph into this existing agent's namespace instead. Every node "
-            "and edge has its `agent_id` re-keyed to this value before write. "
-            "Always uses MERGE semantics (append + idempotent) — never "
-            "destroys the target's existing data. The target agent must "
-            "already exist (404 if not). The target's API key is left "
-            "untouched; the response's `new_api_key` field is empty."
-        ),
+        None, description="Copy into this existing KB instead. Doing it twice adds nothing the second time."
     ),
     auth: Principal = Depends(get_principal),
 ):
-    """
-    NDJSON import with micro-batched, memory-safe Neo4j writes.
-
-    File iteration
-    --------------
-    The uploaded file is read in ``_IMPORT_CHUNK_SIZE`` async chunks.  A
-    ``buffer`` accumulates bytes until a ``\\n`` is found; the completed line
-    is then decoded, JSON-parsed, and dispatched by ``type``.  This guarantees
-    that at most one chunk + one partial line occupies Python memory at a time,
-    regardless of file size.
-
-    Batch semantics
-    ---------------
-    ``node_batch`` and ``edge_batch`` accumulate items until they reach
-    ``_IMPORT_BATCH_SIZE`` (500), at which point ``_flush_nodes()`` /
-    ``_flush_edges()`` calls ``write_graph_batch()`` in a single Neo4j
-    transaction using ``UNWIND … MERGE`` — fully idempotent.
-
-    Node-before-edge ordering
-    -------------------------
-    The NDJSON format guarantees all ``node`` lines precede ``edge`` lines.
-    As a safety net, ``_flush_nodes()`` is called automatically whenever
-    the first ``edge`` line is encountered, ensuring referenced nodes exist
-    in Neo4j before the edge ``MATCH`` runs.
-    """
-    # Restore can create agents and write into any namespace (the target is
-    # taken from the file's metadata when target_agent_id is omitted), so it is
-    # a privileged, fleet-wide operation: admin-only when auth is enforced.
+    # The file can create a KB and names it itself, so this is for org admins.
     await require_org(auth, OrgAction.ADMIN)
 
-    # ── State ─────────────────────────────────────────────────────────────
-    agent_id:       str | None  = None
-    new_api_key:    str         = ""
-    node_batch:     list[Node]  = []
-    edge_batch:     list[Edge]  = []
-    nodes_restored: int         = 0
-    edges_restored: int         = 0
-    skipped:        int         = 0
-    first_line_seen: bool       = False
-
-    # When target_agent_id is set we deep-copy the graph: each imported node
-    # gets a fresh UUID so it doesn't collide with the original agent's nodes
-    # (SpaiderNode is keyed by `id` alone in Neo4j, so reusing the source ids
-    # would either be a no-op match or steal the original's data). Edges then
-    # rewrite source_id/target_id through this map.
-    id_map: dict[str, str] = {}
-
-    graph = _get_graph_service()
-
-    # ── Micro-batch flush helpers ──────────────────────────────────────────
-
-    async def _flush_nodes() -> None:
-        nonlocal nodes_restored
-        if not node_batch:
-            return
-        result = await graph.write_graph_batch(
-            [(GraphPayload(nodes=list(node_batch), edges=[]), agent_id)]
-        )
-        nodes_restored += (result.nodes_created or 0) + (result.nodes_merged or 0)
-        node_batch.clear()
-
-    async def _flush_edges() -> None:
-        nonlocal edges_restored
-        if not edge_batch:
-            return
-        result = await graph.write_graph_batch(
-            [(GraphPayload(nodes=[], edges=list(edge_batch)), agent_id)]
-        )
-        edges_restored += (result.edges_created or 0) + (result.edges_merged or 0)
-        edge_batch.clear()
-
-    # ── Shared line dispatcher (used for both mid-stream and final buffer) ─
-
-    async def _dispatch(line: str) -> None:
-        nonlocal agent_id, new_api_key, nodes_restored, edges_restored
-        nonlocal skipped, first_line_seen
-
+    importer: Optional[Importer] = None
+    unreadable = 0
+    agent_id = new_api_key = ""
+    async for line in _lines(file):
         if not line:
-            return
+            continue
         try:
             envelope = json.loads(line)
-        except json.JSONDecodeError:
-            logger.warning("import: malformed JSON line (skipping): %.120s", line)
-            skipped += 1
-            return
-
-        line_type: str       = envelope.get("type", "")
-        data:      dict      = envelope.get("data") or {}
-
-        # ── metadata ──────────────────────────────────────────────────────
-        if line_type == "metadata":
-            if first_line_seen:
+        except ValueError:
+            envelope = None
+        if not isinstance(envelope, dict):
+            unreadable += 1
+            continue
+        kind, data = envelope.get("type"), envelope.get("data")
+        if importer is None:
+            if kind != "metadata" or not isinstance(data, dict):
                 raise HTTPException(
-                    status_code=400,
-                    detail="Malformed NDJSON: duplicate metadata line.",
+                    status_code=400, detail="Malformed NDJSON: first non-blank line must be a metadata record."
                 )
-            first_line_seen = True
-            file_agent_id = data.get("agent_id")
-            if not file_agent_id:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Malformed NDJSON: metadata line missing agent_id.",
-                )
-
-            # ── target_agent_id mode: re-key the import into an existing agent ─
-            # The file's agent_id is ignored; every node/edge is re-keyed to
-            # `target_agent_id` and written via MERGE (idempotent append).
-            if target_agent_id:
-                target = await _load_agent(target_agent_id)
-                if target is None:
-                    raise HTTPException(
-                        status_code=404,
-                        detail=(
-                            f"target_agent_id '{target_agent_id}' not found. "
-                            "Create the agent first via POST /agents, or omit "
-                            "target_agent_id to create a new agent from the file."
-                        ),
-                    )
-                agent_id = target_agent_id
-                new_api_key = ""  # caller already owns the target's key
-                logger.info(
-                    "import: re-keying file agent_id=%s -> target=%s (append mode)",
-                    file_agent_id, target_agent_id,
-                )
-                return
-
-            # ── default mode: file's agent_id is the target ──────────────────
-            agent_id = file_agent_id
-
-            # Conflict check. Restoring over a KB requires authority on that KB:
-            # the id comes from the uploaded file, so it could name anyone's.
-            existing = await _load_agent(agent_id)
-            if existing is not None:
-                if not merge:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"Agent '{agent_id}' already exists. "
-                            "Pass ?merge=true to merge into the existing namespace, "
-                            "or ?target_agent_id=<id> to import into a different agent."
-                        ),
-                    )
-                await authorize(auth, agent_id, Action.MANAGE)
-
-            restored_agent = Agent(
-                id=agent_id,
-                name=data.get("agent_name", "Imported Agent"),
-                description=data.get("agent_description"),
-                tenant_id=data.get("tenant_id", "default"),
-                clearance_level=min(int(data.get("clearance_level") or 1), auth.clearance_level),
-                interaction_memory=bool(data.get("interaction_memory", False)),
-                created_at=datetime.now(timezone.utc),
+            agent_id, new_api_key = await _import_target(auth, data, merge, target_agent_id)
+            importer = Importer(
+                _get_graph_service()._driver,
+                agent_id,
+                format_version=str(data.get("format_version") or "1.0"),
+                copy=bool(target_agent_id),
+                embed=EmbeddingService().embed_batch,
             )
-            await _save_agent(restored_agent)
-
-            # Ensure the SystemAgent gravity-centre node exists in Neo4j
-            try:
-                await graph.create_agent_node(
-                    agent_id=agent_id, name=restored_agent.name
-                )
-            except Exception as exc:
-                logger.warning(
-                    "import: could not ensure SystemAgent node for %s: %s",
-                    agent_id, exc,
-                )
-            if existing is None:
-                await _attach_to_org(auth, agent_id)
-                new_api_key = await _issue_kb_key(auth, restored_agent, KBRole.EDITOR.value)
-            logger.info(
-                "import: metadata restored  agent=%s  merge=%s", agent_id, merge
-            )
-            return
-
-        # Non-metadata lines require metadata to have been seen first
-        if not first_line_seen or not agent_id:
-            raise HTTPException(
-                status_code=400,
-                detail="Malformed NDJSON: first non-blank line must be a metadata record.",
-            )
-
-        # ── node ──────────────────────────────────────────────────────────
-        if line_type == "node":
-            props_raw = data.get("properties", "{}")
-            try:
-                props: dict = (
-                    json.loads(props_raw)
-                    if isinstance(props_raw, str)
-                    else (props_raw or {})
-                )
-            except (json.JSONDecodeError, ValueError):
-                props = {}
-
-            src_node_id = data["id"]
-            # Deep-copy mode: mint a new id, remember the mapping for edges.
-            new_node_id = str(uuid.uuid4()) if target_agent_id else src_node_id
-            if target_agent_id:
-                id_map[src_node_id] = new_node_id
-
-            node_batch.append(Node(
-                id=new_node_id,
-                label=data.get("label", ""),
-                type=data.get("type", "OTHER"),
-                properties=props,
-                embedding=data.get("embedding"),   # None when exported without embeddings
-                agent_id=agent_id,
-            ))
-            if len(node_batch) >= _IMPORT_BATCH_SIZE:
-                await _flush_nodes()
-            return
-
-        # ── edge ──────────────────────────────────────────────────────────
-        if line_type == "edge":
-            # Safety net: flush any remaining nodes before writing edges.
-            # The NDJSON format guarantees nodes precede edges, so this only
-            # fires once — for the tail of the last node batch.
-            if node_batch:
-                await _flush_nodes()
-
-            props_raw = data.get("properties", "{}")
-            try:
-                props = (
-                    json.loads(props_raw)
-                    if isinstance(props_raw, str)
-                    else (props_raw or {})
-                )
-            except (json.JSONDecodeError, ValueError):
-                props = {}
-
-            src_id = data["source_id"]
-            tgt_id = data["target_id"]
-            if target_agent_id:
-                # Both endpoints must have been seen during the node phase. If
-                # not, the edge references a non-existent node and is skipped.
-                if src_id not in id_map or tgt_id not in id_map:
-                    skipped += 1
-                    return
-                src_id = id_map[src_id]
-                tgt_id = id_map[tgt_id]
-
-            edge_batch.append(Edge(
-                id=str(uuid.uuid4()) if target_agent_id else data["id"],
-                source_id=src_id,
-                target_id=tgt_id,
-                relation=data.get("relation", "RELATED_TO"),
-                properties=props,
-                agent_id=agent_id,
-                utility_weight=float(data.get("utility_weight") or 1.0),
-            ))
-            if len(edge_batch) >= _IMPORT_BATCH_SIZE:
-                await _flush_edges()
-            return
-
-        # ── interaction / informed_by / unknown ───────────────────────────
-        # Episodic memory is preserved in the export for archival fidelity
-        # but is not restored on import — interactions are re-generated
-        # organically as the agent processes new queries.
-        skipped += 1
-
-    # ── Async line-by-line iteration via chunked reads + newline splitter ─
-    buffer = b""
-    reading_done = False
-
-    while not reading_done:
-        chunk = await file.read(_IMPORT_CHUNK_SIZE)
-        if not chunk:
-            # Sentinel newline forces the while-loop below to process any
-            # unterminated final line that lacks a trailing newline.
-            reading_done = True
-            buffer += b"\n"
+        elif kind == "metadata":
+            raise HTTPException(status_code=400, detail="Malformed NDJSON: duplicate metadata line.")
         else:
-            buffer += chunk
+            await importer.add(str(kind), data)
 
-        while b"\n" in buffer:
-            raw_line, buffer = buffer.split(b"\n", 1)
-            await _dispatch(raw_line.decode("utf-8", errors="replace").strip())
-
-    # ── Final micro-batch flushes ──────────────────────────────────────────
-    # Flush any remaining nodes first (edges reference nodes).
-    await _flush_nodes()
-    await _flush_edges()
-
-    if not agent_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Empty or invalid NDJSON file — no metadata line found.",
-        )
-
-    logger.info(
-        "import complete  agent=%s  nodes_restored=%d  edges_restored=%d  skipped=%d",
-        agent_id, nodes_restored, edges_restored, skipped,
-    )
-    return AgentImportResponse(
-        success=True,
+    if importer is None:
+        raise HTTPException(status_code=400, detail="Empty or invalid NDJSON file — no metadata line found.")
+    warnings = await importer.finish()
+    await bump_cache_generation(agent_id)
+    counts = {
+        "nodes_restored": importer.added["node"],
+        "edges_restored": importer.added["edge"],
+        "episodes_restored": importer.added["episode"],
+        "unchanged": importer.unchanged,
+        "skipped": importer.skipped + unreadable,
+    }
+    await AuditStore(_get_graph_service()._driver).record_event(
+        workflow_id=f"import:{agent_id}",
         agent_id=agent_id,
-        new_api_key=new_api_key,
-        nodes_restored=nodes_restored,
-        edges_restored=edges_restored,
-        skipped=skipped,
+        event_type="kb_imported",
+        payload={"actor_id": auth.id, "counts": counts},
     )
+    logger.info("Imported into %s: %s", agent_id, counts)
+    return AgentImportResponse(success=True, agent_id=agent_id, new_api_key=new_api_key, warnings=warnings, **counts)
 
 
 @router.post("/{agent_id}/rotate-key", response_model=RotateKeyResponse)
@@ -1109,50 +717,32 @@ async def delete_agent_interactions(agent_id: str, auth: Principal = Depends(get
 
 @router.get(
     "/{agent_id}/export",
-    summary="Stream full agent graph as NDJSON (hibernation export)",
+    summary="Save a KB to a file",
     description=(
-        "Stream the complete knowledge graph for this agent as a "
-        "Newline-Delimited JSON (NDJSON) file download.\n\n"
-        "**Memory safety:** Uses the Neo4j Bolt driver's server-side cursor — "
-        "the full graph is NEVER loaded into Python memory. Safe for graphs "
-        "with 100 k+ nodes.\n\n"
-        "**Line types** (in order):\n"
-        "- `metadata` — one line; agent provenance + export parameters\n"
-        "- `node` — one line per SpaiderNode\n"
-        "- `edge` — one line per RELATION edge\n"
-        "- `interaction` — one line per InteractionNode (episodic memory)\n"
-        "- `informed_by` — one line per INFORMED_BY edge pair\n\n"
-        "Pass `include_embeddings=false` to omit 1536-dimensional vectors "
-        "(reduces file size ~6 KB per node)."
+        "Streams everything the caller's clearance allows as NDJSON: one `metadata` line with the KB's settings, "
+        "then `node`, `edge`, `episode`, `interaction` and `informed_by` lines with every stored field, retired "
+        "facts included.\n\n"
+        "Proposals waiting for review are not part of it, nor is the record that lets an earlier decision be "
+        "undone. With `include_embeddings=false` the file is about 6 KB per node smaller, and an import "
+        "computes them again."
     ),
     response_class=StreamingResponse,
 )
 async def export_agent_graph_ndjson(
     agent_id: str,
-    include_embeddings: bool = Query(
-        True,
-        description=(
-            "Include embedding vectors in the export. "
-            "Set to false to reduce file size when vectors are not needed "
-            "for import (they will be recomputed on ingest)."
-        ),
-    ),
+    include_embeddings: bool = Query(True, description="Include embedding vectors."),
     auth: Principal = Depends(get_principal),
 ):
     await authorize(auth, agent_id, Action.MANAGE)
     agent = await _load_agent(agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail=f"Agent '{agent_id}' not found")
-
-    filename = f"spaider_agent_{agent_id}.ndjson"
-    logger.info(
-        "Starting NDJSON stream export for agent=%s include_embeddings=%s",
-        agent_id, include_embeddings,
-    )
     return StreamingResponse(
-        _ndjson_export_generator(agent_id, agent, include_embeddings, auth.clearance_level),
+        export_lines(
+            _get_graph_service()._driver, agent, embeddings=include_embeddings, clearance=auth.clearance_level
+        ),
         media_type="application/x-ndjson",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="spaider_agent_{agent_id}.ndjson"'},
     )
 
 

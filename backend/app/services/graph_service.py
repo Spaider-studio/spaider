@@ -182,7 +182,7 @@ def _write_rows(payload: "GraphPayload", agent_id: str) -> tuple[list[dict], lis
     origin = (payload._origin or Origin()).as_params()
     nodes = []
     for node in payload.nodes:
-        description, source_text = _node_text_fields(node)
+        description, source_text = node_text_fields(node)
         nodes.append({
             "id": node.id,
             "agent_id": agent_id,
@@ -265,7 +265,7 @@ class VectorIndexUnavailableError(RuntimeError):
     """
 
 
-def _node_text_fields(node: "Node") -> tuple[Optional[str], Optional[str]]:
+def node_text_fields(node: "Node") -> tuple[Optional[str], Optional[str]]:
     """Return ``(description, source_text)`` for a node about to be written.
 
     Ingest paths historically buried both inside the ``properties`` dict,

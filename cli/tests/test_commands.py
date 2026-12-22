@@ -31,8 +31,11 @@ class Api:
         self.responses = {}
         monkeypatch.setattr(httpx, "request", self.handle)
 
-    def handle(self, method, url, json=None, params=None, headers=None, timeout=None):
-        self.calls.append({"method": method, "url": url, "json": json, "params": params, "headers": headers})
+    def handle(self, method, url, json=None, params=None, headers=None, timeout=None, files=None):
+        content = files["file"][1].read() if files else None
+        self.calls.append(
+            {"method": method, "url": url, "json": json, "params": params, "headers": headers, "content": content}
+        )
         path = url.split("/api/v1", 1)[1]
         status, body = self.responses.get((method, path), (200, {}))
         return httpx.Response(status, json=body)
@@ -46,7 +49,7 @@ def api(monkeypatch):
 
 def test_every_documented_command_exists():
     output = runner.invoke(app, ["--help"], env={"COLUMNS": "200"}).output
-    for command in "init up down status logs doctor login ingest recall query sleep grant kpr finetune export".split():
+    for command in "init up down status logs doctor login ingest recall query sleep review grant kpr finetune export import".split():
         assert command in output, command
 
 
@@ -74,6 +77,18 @@ def test_requests_carry_the_key(api):
     assert result.exit_code == 0 and "found it" in result.output
     call = api.calls[0]
     assert call["headers"]["X-Api-Key"] == "sk-test" and call["json"]["agent_id"] == "kb1"
+
+
+def test_import_uploads_the_file_and_passes_on_warnings(api, tmp_path):
+    api.responses[("POST", "/agents/import")] = (200, {
+        "agent_id": "kb2", "new_api_key": "", "nodes_restored": 3, "edges_restored": 2, "episodes_restored": 1,
+        "unchanged": 4, "skipped": 0, "warnings": ["An old file [1.0]"],
+    })
+    (tmp_path / "kb.ndjson").write_text("{}")
+    result = runner.invoke(app, ["import", "kb.ndjson", "--into", "kb2"])
+    assert result.exit_code == 0, result.output
+    assert "3 nodes" in result.output and "An old file [1.0]" in result.output
+    assert api.calls[0]["params"] == {"merge": False, "target_agent_id": "kb2"} and api.calls[0]["content"] == b"{}"
 
 
 def test_no_knowledge_base_is_a_clear_error(monkeypatch):

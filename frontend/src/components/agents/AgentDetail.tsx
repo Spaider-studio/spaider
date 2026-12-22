@@ -73,33 +73,50 @@ function ImportResultBanner({ result, onDismiss }: ImportResultBannerProps) {
           </span>{" "}
           edges
         </span>
+        <span>
+          <span className="text-[#E4E4E7] font-semibold">
+            {result.episodes_restored.toLocaleString()}
+          </span>{" "}
+          episodes
+        </span>
+        {result.unchanged > 0 && (
+          <span className="text-[#8B93A3]">{result.unchanged} already there</span>
+        )}
         {result.skipped > 0 && (
           <span className="text-[#8B93A3]">{result.skipped} skipped</span>
         )}
       </div>
 
-      {/* New API key — show once */}
-      <div className="rounded-md border border-amber-500/20 bg-amber-500/8 px-3 py-2">
-        <p className="text-amber-400 text-[10px] font-medium mb-1.5 flex items-center gap-1">
-          New API key — copy now, not shown again
+      {result.warnings.map((warning) => (
+        <p key={warning} className="mb-2 text-amber-400">
+          {warning}
         </p>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 text-[11px] font-mono text-[#E4E4E7] truncate">
-            {result.new_api_key}
-          </code>
-          <button
-            onClick={copyKey}
-            className="flex-shrink-0 p-1 text-[#8B93A3] hover:text-[#A1A1AA] transition-colors"
-            title="Copy new API key"
-          >
-            {keyCopied ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <Copy className="w-3.5 h-3.5" />
-            )}
-          </button>
+      ))}
+
+      {/* New API key — show once */}
+      {result.new_api_key && (
+        <div className="rounded-md border border-amber-500/20 bg-amber-500/8 px-3 py-2">
+          <p className="text-amber-400 text-[10px] font-medium mb-1.5 flex items-center gap-1">
+            New API key — copy now, not shown again
+          </p>
+          <div className="flex items-center gap-2">
+            <code className="flex-1 text-[11px] font-mono text-[#E4E4E7] truncate">
+              {result.new_api_key}
+            </code>
+            <button
+              onClick={copyKey}
+              className="flex-shrink-0 p-1 text-[#8B93A3] hover:text-[#A1A1AA] transition-colors"
+              title="Copy new API key"
+            >
+              {keyCopied ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

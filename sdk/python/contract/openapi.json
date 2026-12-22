@@ -212,6 +212,11 @@
             "title": "Edges Restored",
             "type": "integer"
           },
+          "episodes_restored": {
+            "default": 0,
+            "title": "Episodes Restored",
+            "type": "integer"
+          },
           "new_api_key": {
             "title": "New Api Key",
             "type": "string"
@@ -227,6 +232,20 @@
           "success": {
             "title": "Success",
             "type": "boolean"
+          },
+          "unchanged": {
+            "default": 0,
+            "description": "Entries the KB already had. They keep their present state.",
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "warnings": {
+            "description": "What the file could not say or could not be done.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -3266,23 +3285,23 @@
     },
     "/api/v1/agents/import": {
       "post": {
-        "description": "Stream-parse a `.ndjson` file produced by `GET /{agent_id}/export` and restore the agent's full knowledge graph.\n\n**Memory safety:** The file is read in 64 KB chunks and parsed line-by-line. The full file is NEVER loaded into memory; nodes and edges are flushed to Neo4j in micro-batches of 500 items.\n\n**State machine (per line):**\n- `metadata` (line 1): parse provenance; 409 if agent exists and `merge=false`; restore agent record in Redis with a fresh API key.\n- `node`: accumulate \u2192 flush every 500 via `write_graph_batch` (MERGE semantics).\n- `edge`: flush remaining nodes first; accumulate \u2192 flush every 500.\n- `interaction` / `informed_by` / unknown: counted in `skipped`.\n\nReturns a summary with the new API key (shown once), node/edge counts, and a skip count for unprocessed lines.",
+        "description": "Reads a file written by `GET /{agent_id}/export`, line by line.\n\nWithout parameters the KB is created again under its old id, with its settings and a new key (409 if it exists). `merge=true` adds what an existing KB is missing. `target_agent_id` copies the content into another existing KB, under new ids.\n\nImporting only adds: an entry that is already there keeps its present state, so an older file does not bring back what was retired since. It does bring back what was deleted since. Retired facts, dates and clearance levels are kept as they were. Nodes without a usable embedding get a new one.\n\nPast questions and answers are not imported and count as `skipped`. Imported content does not wait for review.",
         "operationId": "import_agent_graph_api_v1_agents_import_post",
         "parameters": [
           {
-            "description": "False (default): raise 409 if the agent already exists. True: merge imported graph into an existing namespace using idempotent MERGE \u2014 safe to re-run on partial imports.",
+            "description": "Add to the KB the file came from if it still exists, instead of a 409.",
             "in": "query",
             "name": "merge",
             "required": false,
             "schema": {
               "default": false,
-              "description": "False (default): raise 409 if the agent already exists. True: merge imported graph into an existing namespace using idempotent MERGE \u2014 safe to re-run on partial imports.",
+              "description": "Add to the KB the file came from if it still exists, instead of a 409.",
               "title": "Merge",
               "type": "boolean"
             }
           },
           {
-            "description": "If set, ignore the agent_id in the file's metadata and import the graph into this existing agent's namespace instead. Every node and edge has its `agent_id` re-keyed to this value before write. Always uses MERGE semantics (append + idempotent) \u2014 never destroys the target's existing data. The target agent must already exist (404 if not). The target's API key is left untouched; the response's `new_api_key` field is empty.",
+            "description": "Copy into this existing KB instead. Doing it twice adds nothing the second time.",
             "in": "query",
             "name": "target_agent_id",
             "required": false,
@@ -3295,7 +3314,7 @@
                   "type": "null"
                 }
               ],
-              "description": "If set, ignore the agent_id in the file's metadata and import the graph into this existing agent's namespace instead. Every node and edge has its `agent_id` re-keyed to this value before write. Always uses MERGE semantics (append + idempotent) \u2014 never destroys the target's existing data. The target agent must already exist (404 if not). The target's API key is left untouched; the response's `new_api_key` field is empty.",
+              "description": "Copy into this existing KB instead. Doing it twice adds nothing the second time.",
               "title": "Target Agent Id"
             }
           },
@@ -3364,7 +3383,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Restore agent graph from NDJSON file (hibernation import)",
+        "summary": "Restore or copy a KB from an exported file",
         "tags": [
           "agents"
         ]
@@ -3836,7 +3855,7 @@
     },
     "/api/v1/agents/{agent_id}/export": {
       "get": {
-        "description": "Stream the complete knowledge graph for this agent as a Newline-Delimited JSON (NDJSON) file download.\n\n**Memory safety:** Uses the Neo4j Bolt driver's server-side cursor \u2014 the full graph is NEVER loaded into Python memory. Safe for graphs with 100 k+ nodes.\n\n**Line types** (in order):\n- `metadata` \u2014 one line; agent provenance + export parameters\n- `node` \u2014 one line per SpaiderNode\n- `edge` \u2014 one line per RELATION edge\n- `interaction` \u2014 one line per InteractionNode (episodic memory)\n- `informed_by` \u2014 one line per INFORMED_BY edge pair\n\nPass `include_embeddings=false` to omit 1536-dimensional vectors (reduces file size ~6 KB per node).",
+        "description": "Streams everything the caller's clearance allows as NDJSON: one `metadata` line with the KB's settings, then `node`, `edge`, `episode`, `interaction` and `informed_by` lines with every stored field, retired facts included.\n\nProposals waiting for review are not part of it, nor is the record that lets an earlier decision be undone. With `include_embeddings=false` the file is about 6 KB per node smaller, and an import computes them again.",
         "operationId": "export_agent_graph_ndjson_api_v1_agents__agent_id__export_get",
         "parameters": [
           {
@@ -3849,13 +3868,13 @@
             }
           },
           {
-            "description": "Include embedding vectors in the export. Set to false to reduce file size when vectors are not needed for import (they will be recomputed on ingest).",
+            "description": "Include embedding vectors.",
             "in": "query",
             "name": "include_embeddings",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Include embedding vectors in the export. Set to false to reduce file size when vectors are not needed for import (they will be recomputed on ingest).",
+              "description": "Include embedding vectors.",
               "title": "Include Embeddings",
               "type": "boolean"
             }
@@ -3908,7 +3927,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Stream full agent graph as NDJSON (hibernation export)",
+        "summary": "Save a KB to a file",
         "tags": [
           "agents"
         ]

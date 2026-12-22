@@ -166,7 +166,10 @@ class AgentImportResponse(BaseModel):
     new_api_key: str            # show once — generated fresh on every import
     nodes_restored: int
     edges_restored: int
+    episodes_restored: int = 0
+    unchanged: int = Field(default=0, description="Entries the KB already had. They keep their present state.")
     skipped: int                # malformed lines + unhandled types (interaction, informed_by)
+    warnings: list[str] = Field(default_factory=list, description="What the file could not say or could not be done.")
 
 
 class AgentExportResponse(BaseModel):
