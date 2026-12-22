@@ -30,7 +30,7 @@ import httpx
 from spaider_cli.lib import env as env_lib
 
 # The release of the API this command installs. Kept equal to backend/pyproject.toml by a test.
-SERVER_VERSION = "0.5.2"
+SERVER_VERSION = "0.6.0"
 _SERVER_SOURCE = "https://github.com/Spaider-studio/spaider/archive/refs/tags/v{version}.tar.gz"
 NEO4J_VERSION = "5.23.0"
 NEO4J_URL = f"https://dist.neo4j.org/neo4j-community-{NEO4J_VERSION}-unix.tar.gz"

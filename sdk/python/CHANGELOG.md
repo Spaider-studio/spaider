@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - unreleased
+
+### Added
+- `IngestResult.proposal_id`. When a knowledge base reviews new statements, `status` is `pending_review` and
+  nothing is stored until a person approves the proposal. Needs a server from 0.6.0.
+
+### Fixed
+- `spaider.__version__` said 0.1.0.
+
 ## [0.2.0] - 2026-11-08
 
 ### Added
