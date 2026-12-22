@@ -221,3 +221,17 @@ async def test_swarm_log_subscription_does_not_starve_the_loop_without_redis(lit
             pass
 
     assert await _ticks_while(consume) > 20
+
+
+async def test_connectors_can_be_listed_after_a_lite_start(lite, neo4j_test_driver, monkeypatch, tmp_path):
+    from sqlalchemy import select
+
+    from app import main
+    from app.db import postgres
+    from app.models.connector import ConnectorConfig
+
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    monkeypatch.setattr(postgres, "_engine", None)
+    async with main.lifespan(main.app):
+        async with postgres.get_engine().connect() as connection:
+            assert (await connection.execute(select(ConnectorConfig.id))).all() == []
