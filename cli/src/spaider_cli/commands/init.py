@@ -6,17 +6,18 @@ flags so the wizard is automation-friendly.
 
 Order of operations:
 
-1. Check Docker (CLI present + daemon running).
+1. Check Docker (CLI present + daemon running). With ``--native`` everything
+   runs without it, from ``~/.spaider/native``, and no checkout is needed.
 2. Prompt for LLM provider + API key; validate the key with a real probe.
 3. Generate the secrets the user shouldn't have to type (JWT, connector key,
    Neo4j password).
 4. Merge the values into the ``.env`` file (creating from ``.env.example`` if
    needed, preserving any user-set keys, backing up any prior version).
 5. Build and start the stack with ``docker compose up``; wait for ``/health``.
-6. Provision a dev agent named ``dev-${USER}`` (or rotate it if it already
-   exists).
+6. Provision a dev agent named ``dev-${USER}``, unless it exists.
 7. Install the MCP server entry + skill file into ``~/.claude/`` (skip with
-   ``--skip-mcp``).
+   ``--skip-mcp``). Claude Code gets a contributor key of its own, so that
+   ``spaider review mode contributors`` applies to it.
 """
 from __future__ import annotations
 
@@ -28,12 +29,17 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt
 
+from spaider_cli.commands import ops
+from spaider_cli.commands.review import Mode as ReviewMode
 from spaider_cli.lib import api as api_client
+from spaider_cli.lib import client as http_client
+from spaider_cli.lib import clientkeys
 from spaider_cli.lib import config as config_lib
 from spaider_cli.lib import docker as docker_lib
 from spaider_cli.lib import env as env_lib
 from spaider_cli.lib import llm as llm_lib
 from spaider_cli.lib import mcp as mcp_lib
+from spaider_cli.lib import native as native_lib
 
 console = Console()
 err_console = Console(stderr=True)
@@ -75,6 +81,12 @@ def run(
         "--agent",
         help="Override the auto-generated agent name (default: dev-${USER}).",
     ),
+    without_docker: bool = typer.Option(
+        False, "--native", help="Run Neo4j and the API directly, without Docker. Linux and macOS."
+    ),
+    review: ReviewMode | None = typer.Option(
+        None, "--review", help="Whose new statements wait for your approval. Change it later: spaider review mode."
+    ),
 ) -> None:
     """Run the first-time install wizard."""
     repo = repo.expanduser().resolve()
@@ -87,27 +99,101 @@ def run(
     )
 
     # 1. Docker
-    console.print("\n[bold][1/6] Checking Docker[/]")
+    if without_docker:
+        console.print("\n[bold][1/6] Checking this machine[/]")
+        try:
+            native_lib.supported()
+        except native_lib.NativeError as exc:
+            err_console.print(f"[red]✗[/] {exc}")
+            raise typer.Exit(code=1)
+        console.print(f"  [green]✓[/] Everything goes to {native_lib.home()}")
+    else:
+        console.print("\n[bold][1/6] Checking Docker[/]")
+        _require_docker()
+
+    # 2. LLM provider + credentials
+    console.print("\n[bold][2/6] LLM provider[/]")
+    ollama = "http://localhost:11434" if without_docker else _OLLAMA_DEFAULT_URL
+    provider_overrides = _configure_providers(
+        provider_opt=provider, llm_key=llm_key, base_url_opt=llm_base_url, ollama_url=ollama,
+    )
+
+    if without_docker:
+        console.print("\n[bold][3/6] Writing settings and secrets[/]")
+        native_lib.write_settings(provider_overrides)
+        console.print(f"  [green]✓[/] {native_lib.env_file()}")
+        console.print("\n[bold][4/6] Installing[/] and [bold][5/6] starting[/]")
+        ops.start_native(None)
+        bootstrap_token = native_lib.settings()["SPAIDER_BOOTSTRAP_TOKEN"]
+        started = True
+    else:
+        bootstrap_token = _start_with_docker(repo, provider_overrides, skip_docker)
+        started = not skip_docker
+
+    if started and not config_lib.api_key():
+        try:
+            owner = api_client.bootstrap(bootstrap_token, "SpAIder", _default_agent_name())
+            config_lib.save(api_key=owner["api_key"])
+            console.print("  [green]✓[/] Owner key saved to your SpAIder config")
+        except api_client.SpaiderApiError as exc:
+            err_console.print(f"  [yellow]![/] Could not create the owner: {exc}. Run [bold]spaider login[/].")
+
+    # 6. Agent + MCP
+    resolved_agent = agent_name or _default_agent_name()
+    console.print(f"\n[bold][6/6] Provisioning agent '{resolved_agent}'[/]")
+    try:
+        existing = api_client.find_agent_by_name(resolved_agent)
+        agent = existing or api_client.create_agent(resolved_agent)
+    except api_client.SpaiderApiError as exc:
+        err_console.print(f"  [red]✗[/] agent provisioning failed: {exc}")
+        raise typer.Exit(code=1)
+    # An existing agent keeps its key: other places may hold it.
+    agent_key = "" if existing else agent.api_key or ""
+    console.print(f"  [green]✓[/] agent ready (id={agent.id})")
+    config_lib.save(agent_id=agent.id)
+    if review is not None:
+        http_client.request("PUT", "/reviews/mode", params={"agent_id": agent.id}, json={"mode": review.value})
+        console.print(f"  [green]✓[/] review mode: {review.value}")
+
+    studio = started and not without_docker
+    if skip_mcp:
+        console.print("\n[dim]Skipping MCP install (--skip-mcp).[/]")
+        _print_success_summary(agent_name=resolved_agent, agent_key=agent_key, mcp_done=False, studio=studio)
+        return
+
+    console.print("\n[bold]Installing MCP into Claude Code[/]")
+    client_key, _ = clientkeys.key_for(agent.id, "claude-code")
+    report = mcp_lib.install_for_claude_code(
+        url="http://localhost:8000/api/v1/mcp",
+        api_key=client_key,
+    )
+    console.print(f"  [green]✓[/] {report.config_path}")
+    console.print(f"  [green]✓[/] {report.skill_path}")
+
+    _print_success_summary(agent_name=resolved_agent, agent_key=agent_key, mcp_done=True, studio=studio)
+
+
+def _require_docker() -> None:
     status = docker_lib.check_docker_available()
     if not status.cli_present:
         err_console.print(
             "[red]✗[/] docker CLI not found in PATH. Install Docker Desktop first: "
-            "https://www.docker.com/products/docker-desktop/"
+            "https://www.docker.com/products/docker-desktop/\n"
+            "  Or go without it: [bold]spaider init --native[/]"
         )
         raise typer.Exit(code=1)
     if not status.daemon_running:
         err_console.print(
             f"[red]✗[/] Docker daemon not running. Start Docker Desktop and try again.\n"
-            f"  Underlying error: {status.error}"
+            f"  Underlying error: {status.error}\n"
+            "  Or go without it: [bold]spaider init --native[/]"
         )
         raise typer.Exit(code=1)
     console.print("  [green]✓[/] Docker CLI present + daemon running")
 
-    # 2. LLM provider + credentials
-    console.print("\n[bold][2/6] LLM provider[/]")
-    provider_overrides = _configure_providers(
-        provider_opt=provider, llm_key=llm_key, base_url_opt=llm_base_url,
-    )
+
+def _start_with_docker(repo: Path, provider_overrides: dict[str, str], skip_docker: bool) -> str:
+    """Steps 3 to 5. Returns the token that creates the owner."""
 
     # 3. Secrets
     # Re-run safety: NEVER regenerate a secret that already exists in .env.
@@ -179,49 +265,7 @@ def run(
             )
             raise typer.Exit(code=1)
         console.print("  [green]✓[/] backend-api healthy on :8000")
-
-    if not skip_docker and not config_lib.api_key():
-        try:
-            owner = api_client.bootstrap(bootstrap_token, "SpAIder", _default_agent_name())
-            config_lib.save(api_key=owner["api_key"])
-            console.print("  [green]✓[/] Owner key saved to your SpAIder config")
-        except api_client.SpaiderApiError as exc:
-            err_console.print(f"  [yellow]![/] Could not create the owner: {exc}. Run [bold]spaider login[/].")
-
-    # 6. Agent + MCP
-    resolved_agent = agent_name or _default_agent_name()
-    console.print(f"\n[bold][6/6] Provisioning agent '{resolved_agent}'[/]")
-    try:
-        existing = api_client.find_agent_by_name(resolved_agent)
-        if existing is None:
-            agent = api_client.create_agent(resolved_agent)
-            agent_id = agent.id
-            agent_key = agent.api_key or ""
-        else:
-            agent_id = existing.id
-            agent_key = api_client.rotate_key(existing.id)
-    except api_client.SpaiderApiError as exc:
-        err_console.print(f"  [red]✗[/] agent provisioning failed: {exc}")
-        raise typer.Exit(code=1)
-    console.print(f"  [green]✓[/] agent ready (id={agent_id})")
-    config_lib.save(agent_id=agent_id)
-
-    if skip_mcp:
-        console.print("\n[dim]Skipping MCP install (--skip-mcp).[/]")
-        _print_success_summary(agent_name=resolved_agent, agent_key=agent_key, mcp_done=False)
-        return
-
-    console.print("\n[bold]Installing MCP into Claude Code[/]")
-    report = mcp_lib.install_for_claude_code(
-        url="http://localhost:8000/api/v1/mcp",
-        api_key=agent_key,
-    )
-    console.print(f"  [green]✓[/] {report.config_path}")
-    console.print(f"  [green]✓[/] {report.skill_path}")
-
-    _print_success_summary(
-        agent_name=resolved_agent, agent_key=agent_key, mcp_done=True,
-    )
+    return bootstrap_token
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +292,7 @@ _ANTHROPIC_KEY_URL = "https://console.anthropic.com/"
 
 def _configure_providers(
     *, provider_opt: str | None, llm_key: str | None,
-    base_url_opt: str | None = None,
+    base_url_opt: str | None = None, ollama_url: str,
 ) -> dict[str, str]:
     """Resolve the LLM + embedding provider config and return .env overrides.
 
@@ -274,9 +318,9 @@ def _configure_providers(
         key = llm_key or _prompt_api_key("Anthropic", _ANTHROPIC_KEY_URL)
         llm_api_key = _validate_anthropic_loop(key)
         # Anthropic has no embedding API — pick a separate embedding backend.
-        embed = _configure_embeddings_for_anthropic()
+        embed = _configure_embeddings_for_anthropic(ollama_url)
     else:  # ollama — local, no key
-        base_url = base_url_opt or _prompt_base_url(default=_OLLAMA_DEFAULT_URL)
+        base_url = base_url_opt or _prompt_base_url(default=ollama_url)
         llm_base_url = _validate_ollama_loop(base_url)
         embed = _embed_ollama(llm_base_url)
 
@@ -318,7 +362,7 @@ def _embed_ollama(base_url: str) -> dict[str, str]:
     }
 
 
-def _configure_embeddings_for_anthropic() -> dict[str, str]:
+def _configure_embeddings_for_anthropic(ollama_url: str) -> dict[str, str]:
     console.print(
         "  [dim]Anthropic has no embedding API — choose a separate embedding "
         "provider.[/]"
@@ -331,7 +375,7 @@ def _configure_embeddings_for_anthropic() -> dict[str, str]:
             _prompt_api_key("OpenAI (for embeddings)", _OPENAI_KEY_URL)
         )
         return _embed_openai(key)
-    return _embed_ollama(_validate_ollama_loop(_prompt_base_url(default=_OLLAMA_DEFAULT_URL)))
+    return _embed_ollama(_validate_ollama_loop(_prompt_base_url(default=ollama_url)))
 
 
 # --- validation loops -------------------------------------------------------
@@ -396,13 +440,14 @@ def _default_agent_name() -> str:
     return f"dev-{user}"
 
 
-def _print_success_summary(*, agent_name: str, agent_key: str, mcp_done: bool) -> None:
-    body = (
-        f"\n[bold green]🎉 SpAIder is ready.[/]\n\n"
-        f"  Studio    : [link=http://localhost:3000]http://localhost:3000[/link]\n"
-        f"  Agent     : [bold]{agent_name}[/]\n"
-        f"  API key   : [bold yellow]{agent_key}[/]\n"
-    )
+def _print_success_summary(*, agent_name: str, agent_key: str, mcp_done: bool, studio: bool) -> None:
+    body = "\n[bold green]SpAIder is ready.[/]\n\n"
+    if studio:
+        body += "  Studio    : [link=http://localhost:3000]http://localhost:3000[/link]\n"
+    body += f"  Agent     : [bold]{agent_name}[/]\n"
+    if agent_key:
+        body += f"  API key   : [bold yellow]{agent_key}[/]\n"
+    body += "  Review    : [bold]spaider review mode contributors[/] makes agents ask before they remember\n"
     if mcp_done:
         body += (
             "\n  [yellow]Restart Claude Code[/] so it picks up the new MCP server "

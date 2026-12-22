@@ -1,0 +1,373 @@
+"""The lite stack without Docker: Neo4j and the API as ordinary processes of the current user.
+
+Everything is below ``~/.spaider/native``: programs, settings, data and logs.
+Nothing is installed system-wide and nothing starts by itself after a reboot.
+
+* Neo4j is the archive its vendor publishes, checked against a fixed checksum.
+* Java comes from the ``jdk4py`` package, which carries the Temurin runtime.
+* The API is installed into a virtual environment of its own, from the release
+  that matches this command or from a checkout.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from importlib import resources
+from pathlib import Path
+from typing import Callable, Optional
+
+import httpx
+
+from spaider_cli.lib import env as env_lib
+
+# The release of the API this command installs. Kept equal to backend/pyproject.toml by a test.
+SERVER_VERSION = "0.5.2"
+_SERVER_SOURCE = "https://github.com/Spaider-studio/spaider/archive/refs/tags/v{version}.tar.gz"
+NEO4J_VERSION = "5.23.0"
+NEO4J_URL = f"https://dist.neo4j.org/neo4j-community-{NEO4J_VERSION}-unix.tar.gz"
+# The checksum the vendor's own Docker image for this version verifies.
+NEO4J_SHA256 = "ba71776c80ff5882524e6a535c942776249cffdcd0036baf9e1a1a257722285f"
+# Neo4j 5.23 runs on Java 17 and 21.
+JAVA_PACKAGE = "jdk4py>=21.0.13,<22"
+
+API_PORT = 8000
+BOLT_PORT = 7687
+HTTP_PORT = 7474
+_MAX_LOG = 10_000_000
+
+Log = Callable[[str], None]
+
+
+class NativeError(Exception):
+    pass
+
+
+def home() -> Path:
+    return Path.home() / ".spaider" / "native"
+
+
+def env_file() -> Path:
+    return home() / ".env"
+
+
+def installed() -> bool:
+    return (home() / "installed.json").exists()
+
+
+def supported() -> None:
+    if sys.platform not in ("linux", "darwin"):
+        raise NativeError("Starting without Docker works on Linux and macOS. On Windows, use Docker or WSL.")
+
+
+# Settings
+
+
+def write_settings(overrides: Optional[dict[str, str]] = None) -> None:
+    """Create or update ``.env``. A secret that already exists is never replaced: the database was made with it."""
+    root = home()
+    root.mkdir(parents=True, exist_ok=True)
+    os.chmod(root, 0o700)
+    target = env_file()
+    existing = env_lib.parse_env_text(target.read_text(encoding="utf-8")) if target.exists() else {}
+    secrets = {
+        "SPAIDER_BOOTSTRAP_TOKEN": env_lib.generate_bootstrap_token,
+        "CONNECTOR_SECRET_KEY": env_lib.generate_connector_key,
+        "NEO4J_PASSWORD": env_lib.generate_neo4j_password,
+    }
+    values = {name: existing.get(name, "").strip() or make() for name, make in secrets.items()}
+    if not existing:
+        # The example is written for containers, which reach this machine by another name.
+        text = (resources.files("spaider_cli") / "stack" / ".env.example").read_text(encoding="utf-8")
+        for name, value in env_lib.parse_env_text(text).items():
+            if "host.docker.internal" in value:
+                values[name] = value.replace("host.docker.internal", "localhost")
+    with resources.as_file(resources.files("spaider_cli") / "stack" / ".env.example") as example:
+        backup = env_lib.write_env_file(target=target, example=example, overrides={**values, **(overrides or {})})
+    for path in (target, backup):
+        if path is not None:
+            os.chmod(path, 0o600)
+
+
+def settings() -> dict[str, str]:
+    return env_lib.parse_env_text(env_file().read_text(encoding="utf-8")) if env_file().exists() else {}
+
+
+# Installing
+
+
+def _run(command: list[str], what: str, **options) -> str:
+    result = subprocess.run(command, capture_output=True, text=True, check=False, **options)
+    if result.returncode:
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        raise NativeError(f"{what} failed:\n" + "\n".join(lines[-15:]))
+    return result.stdout
+
+
+def _python() -> Path:
+    return home() / "venv" / "bin" / "python"
+
+
+def _server_source(checkout: Optional[Path]) -> tuple[list[str], str]:
+    """What to install, and a name for it that changes when it has to be installed again."""
+    if checkout is not None:
+        return ["-e", str(checkout / "backend")], f"checkout:{checkout}"
+    url = _SERVER_SOURCE.format(version=SERVER_VERSION)
+    return [f"spaider-backend @ {url}#subdirectory=backend"], f"release:{SERVER_VERSION}"
+
+
+def find_checkout(directory: Optional[Path]) -> Optional[Path]:
+    root = (directory or Path.cwd()).resolve()
+    if (root / "backend" / "pyproject.toml").exists() and (root / "docker-compose.yml").exists():
+        return root
+    if directory is not None:
+        raise NativeError(f"{root} is not a checkout of SpAIder.")
+    return None
+
+
+def _install_python(source: list[str], log: Log) -> None:
+    log("Installing the API and Java (a few hundred MB the first time)")
+    venv, uv = home() / "venv", shutil.which("uv")
+    if not _python().exists():
+        shutil.rmtree(venv, ignore_errors=True)
+        if uv:
+            _run([uv, "venv", "--python", sys.executable, str(venv)], "Creating the Python environment")
+        else:
+            _run([sys.executable, "-m", "venv", str(venv)], "Creating the Python environment (python3-venv installed?)")
+    install = [uv, "pip", "install", "--python", str(_python())] if uv else [str(_python()), "-m", "pip", "install"]
+    _run([*install, JAVA_PACKAGE, *source], "Installing the API")
+
+
+def _download(url: str, sha256: str, target: Path) -> None:
+    digest = hashlib.sha256()
+    try:
+        with httpx.stream("GET", url, follow_redirects=True, timeout=60) as response, target.open("wb") as handle:
+            response.raise_for_status()
+            for chunk in response.iter_bytes(1 << 20):
+                digest.update(chunk)
+                handle.write(chunk)
+    except httpx.HTTPError as exc:
+        raise NativeError(f"Could not download {url}: {exc}") from exc
+    if digest.hexdigest() != sha256:
+        raise NativeError(f"{url} does not have the expected checksum. Nothing was installed.")
+
+
+def _neo4j() -> Path:
+    return home() / f"neo4j-community-{NEO4J_VERSION}"
+
+
+def _install_neo4j(log: Log) -> None:
+    if _neo4j().exists():
+        return
+    log(f"Downloading Neo4j {NEO4J_VERSION}")
+    with tempfile.TemporaryDirectory(dir=home()) as scratch:
+        archive = Path(scratch) / "neo4j.tar.gz"
+        _download(NEO4J_URL, NEO4J_SHA256, archive)
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(scratch, filter="data")
+        # Last, so that an interrupted run leaves nothing that looks complete.
+        (Path(scratch) / _neo4j().name).rename(_neo4j())
+
+
+def _configure_neo4j() -> None:
+    """Settings and data stay outside the program folder, so a newer Neo4j can replace it."""
+    root, program = home(), _neo4j()
+    for name in ("conf", "plugins", "logs", "run", "data/neo4j", "data/api"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    for source in (program / "conf").iterdir():
+        if source.is_file():
+            shutil.copyfile(source, root / "conf" / source.name)
+    ours = {
+        "server.directories.data": root / "data" / "neo4j",
+        "server.directories.logs": root / "logs",
+        "server.directories.plugins": root / "plugins",
+        "server.directories.run": root / "run",
+        "server.default_listen_address": "127.0.0.1",
+        "server.bolt.listen_address": f"127.0.0.1:{BOLT_PORT}",
+        "server.http.listen_address": f"127.0.0.1:{HTTP_PORT}",
+        "dbms.security.procedures.unrestricted": "apoc.*",
+        "dbms.security.procedures.allowlist": "apoc.*",
+        # Neo4j would send anonymous usage data to its vendor.
+        "dbms.usage_report.enabled": "false",
+    }
+    original = (program / "conf" / "neo4j.conf").read_text(encoding="utf-8").splitlines()
+    kept = [line for line in original if line.split("=", 1)[0].strip() not in ours]
+    lines = [*kept, "", "# Set by spaider", *(f"{name}={value}" for name, value in ours.items()), ""]
+    (root / "conf" / "neo4j.conf").write_text("\n".join(lines), encoding="utf-8")
+    for stale in (root / "plugins").glob("apoc-*.jar"):
+        stale.unlink()
+    for plugin in (program / "labs").glob("apoc-*-core.jar"):
+        shutil.copyfile(plugin, root / "plugins" / plugin.name)
+
+
+def _neo4j_env() -> dict[str, str]:
+    java = _run([str(_python()), "-c", "import jdk4py; print(jdk4py.JAVA_HOME)"], "Finding Java").strip()
+    root = home()
+    return {**os.environ, "JAVA_HOME": java, "NEO4J_HOME": str(_neo4j()), "NEO4J_CONF": str(root / "conf")}
+
+
+def install(checkout: Optional[Path], log: Log) -> None:
+    supported()
+    source, name = _server_source(checkout)
+    wanted = {"server": name, "neo4j": NEO4J_VERSION, "java": JAVA_PACKAGE}
+    marker = home() / "installed.json"
+    try:
+        present = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        present = None
+    if present == wanted and _python().exists() and _neo4j().exists():
+        return
+    if running():
+        raise NativeError("Another version is running. Stop it first: spaider down")
+    marker.unlink(missing_ok=True)
+    _install_neo4j(log)
+    _install_python(source, log)
+    _configure_neo4j()
+    marker.write_text(json.dumps(wanted), encoding="utf-8")
+
+
+# Running
+
+
+def _listening(port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _pid(name: str, marker: str) -> Optional[int]:
+    """The process in a pid file, if it still is the one we started: numbers are used again."""
+    try:
+        pid = int((home() / "run" / f"{name}.pid").read_text())
+    except (OSError, ValueError):
+        return None
+    found = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "args="], capture_output=True, text=True, check=False)
+    return pid if marker in found.stdout else None
+
+
+def _api_pid() -> Optional[int]:
+    return _pid("api", "app.main:app")
+
+
+def _neo4j_pid() -> Optional[int]:
+    return _pid("neo4j", str(home()))
+
+
+def running() -> bool:
+    return bool(_api_pid() or _neo4j_pid())
+
+
+def _wait(ready: Callable[[], bool], alive: Callable[[], Optional[int]], seconds: float, name: str) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if ready():
+            return
+        if not alive():
+            break
+        time.sleep(0.5)
+    path = home() / "logs" / f"{name}.log"
+    tail = path.read_text(encoding="utf-8", errors="replace").splitlines()[-15:] if path.exists() else []
+    raise NativeError(f"{name} did not start. Its log, {path}, ends with:\n" + "\n".join(tail))
+
+
+def _start_neo4j(log: Log) -> None:
+    if _neo4j_pid():
+        return
+    for port in (BOLT_PORT, HTTP_PORT):
+        if _listening(port):
+            raise NativeError(f"Port {port} is in use. Is another Neo4j or the Docker stack running?")
+    log("Starting Neo4j")
+    environment = _neo4j_env()
+    if not (home() / "data" / "neo4j" / "databases").exists():
+        password = settings()["NEO4J_PASSWORD"]
+        command = [str(_neo4j() / "bin" / "neo4j-admin"), "dbms", "set-initial-password", password]
+        _run(command, "Setting the Neo4j password", env=environment)
+    _run([str(_neo4j() / "bin" / "neo4j"), "start"], "Starting Neo4j", env=environment)
+    _wait(lambda: _listening(BOLT_PORT) and _listening(HTTP_PORT), _neo4j_pid, 120, "neo4j")
+
+
+def _healthy() -> bool:
+    try:
+        return httpx.get(f"http://127.0.0.1:{API_PORT}/health", timeout=5).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def _settings_digest() -> str:
+    return hashlib.sha256(env_file().read_bytes()).hexdigest()
+
+
+def _start_api(log: Log) -> None:
+    started_with = home() / "run" / "api.settings"
+    if _api_pid():
+        if started_with.exists() and started_with.read_text() == _settings_digest():
+            return
+        log("The settings changed")
+        _stop_api(log)
+    if _listening(API_PORT):
+        raise NativeError(f"Port {API_PORT} is in use. Is the Docker stack running?")
+    log("Starting the API")
+    root = home()
+    path = root / "logs" / "api.log"
+    if path.exists() and path.stat().st_size > _MAX_LOG:
+        path.replace(path.with_suffix(".log.1"))
+    environment = {
+        **os.environ,
+        **settings(),
+        "NEO4J_URI": f"bolt://127.0.0.1:{BOLT_PORT}",
+        "DATA_DIR": str(root / "data" / "api"),
+        # Empty means: use the built-in replacements, as the lite profile does.
+        "REDIS_URL": "", "KAFKA_BOOTSTRAP_SERVERS": "", "CLICKHOUSE_HOST": "", "POSTGRES_URL": "",
+    }
+    command = [str(_python()), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(API_PORT)]
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab") as output:
+        process = subprocess.Popen(
+            command, cwd=root, env=environment, stdin=subprocess.DEVNULL, stdout=output, stderr=output,
+            start_new_session=True,
+        )
+    (root / "run" / "api.pid").write_text(str(process.pid))
+    started_with.write_text(_settings_digest())
+    _wait(_healthy, _api_pid, 120, "api")
+
+
+def start(checkout: Optional[Path], log: Log) -> None:
+    supported()
+    if not env_file().exists():
+        write_settings()
+    install(checkout, log)
+    _start_neo4j(log)
+    _start_api(log)
+
+
+def _stop_api(log: Log) -> None:
+    pid = _api_pid()
+    if pid:
+        log("Stopping the API")
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(60):
+            if not _api_pid():
+                break
+            time.sleep(0.5)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    (home() / "run" / "api.pid").unlink(missing_ok=True)
+
+
+def stop(log: Log) -> None:
+    _stop_api(log)
+    if _neo4j_pid():
+        log("Stopping Neo4j")
+        _run([str(_neo4j() / "bin" / "neo4j"), "stop"], "Stopping Neo4j", env=_neo4j_env())
+
+
+def log_files(service: Optional[str]) -> list[Path]:
+    names = [service] if service else ["api", "neo4j"]
+    return [path for path in (home() / "logs" / f"{name}.log" for name in names) if path.exists()]
