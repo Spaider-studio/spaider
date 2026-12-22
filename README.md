@@ -6,61 +6,69 @@
   <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue">
 </p>
 
+**Shared memory for coding agents that a person can review.** Your agents write down what they learn about a codebase. You approve it, replace what is outdated, and undo what was wrong. Open source, self-hosted, and works with any MCP client.
+
 <p align="center">
   <img src="docs/images/multiverse.png" alt="SpAIder Studio showing each agent's knowledge graph" width="100%">
 </p>
 
-**Long-term memory for AI agents.** Your agents remember across sessions, and every answer cites where it came from. Open source, self-hosted, and works with any MCP client.
-
 ## Why SpAIder
 
-- **It remembers what matters.** Text becomes a knowledge graph. Duplicates merge and outdated facts retire, with their history kept.
+A team works with Claude Code, Cursor and others. Each agent learns things: how to deploy, which library was dropped, why a workaround exists. That knowledge ends up in separate files nobody reviews, and agents keep following it after it stopped being true.
+
+- **Nothing is believed unseen.** New statements can wait for approval, from the command line or as comments on a GitHub issue. [How reviews work](docs/review.md)
+- **Outdated means gone.** A replaced fact is withheld from answers, recall, the graph, saved answers and training exports, and its history stays readable by date.
+- **Decisions can be undone.** Undoing an approval takes back everything it changed.
 - **Answers show their sources.** Every claim links back to the fact it came from.
-- **Fast when it has to be.** Writing and recalling take about 20 ms at 100,000 nodes with no LLM call, quick enough for robots.
-- **It learns from use.** Feedback and a nightly sleep cycle consolidate memory and improve what gets recalled.
-- **It stays yours.** Roles, clearance levels and approved sharing between knowledge bases. Run it fully local with Ollama.
+- **It stays yours.** One server for all your agents, a key per client, roles and clearance levels. Runs fully local with Ollama.
 
 ## Quickstart
 
-You need Docker and Python 3.11 or later.
+You need Python 3.11 or later. Docker is optional on Linux and macOS.
 
 ```bash
 git clone https://github.com/Spaider-studio/spaider.git && cd spaider
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ./cli
-spaider init
+spaider init --review contributors             # with Docker
+spaider init --review contributors --native    # without Docker, on Linux and macOS
 ```
 
-`spaider init` asks for your LLM provider (OpenAI, Anthropic or local Ollama), starts the stack, creates your first knowledge base and connects Claude Code. Then try it:
+`spaider init` asks for your LLM provider (OpenAI, Anthropic or local Ollama), starts SpAIder, creates your first knowledge base and connects Claude Code. From now on, what Claude Code wants to remember waits for you:
 
 ```bash
-spaider ingest "Priya Nair is the CEO of Zephyr Robotics."
-spaider query "Who runs Zephyr Robotics?"
+spaider review list
+spaider review accept 3f2a
+spaider review accept 3f2a --replaces "We deploy with Heroku."
+spaider review undo 3f2a
 ```
 
 Something off? Run `spaider doctor`. For other setups, see [installation](docs/installation.md).
 
-## Connect your agent
+## Connect your agents
 
 ```bash
-spaider mcp add cursor
+spaider mcp install --for cursor --for codex
 ```
 
-Works with `claude-code`, `claude-desktop`, `cursor`, `windsurf`, `vscode`, `zed`, `opencode` and `codex`. Each client gets its own key, so you can revoke one without touching the others.
+Works with `claude-code`, `claude-desktop`, `cursor`, `windsurf`, `vscode`, `zed`, `opencode`, `codex` and `gemini`. Each client gets its own key, so you can see who wrote what and revoke one without touching the others.
 
 ## What you get
 
 | | |
 |---|---|
-| **Memory** | Knowledge graph, fast episodes, sleep cycle. [How it works](docs/architecture.md) |
-| **Studio** | Browse the graph, manage members and sharing at `localhost:3000` |
+| **Memory** | Knowledge graph, raw notes and consolidation. [How it works](docs/architecture.md) |
+| **Review** | Proposals, disputes, undo, GitHub. [Guide](docs/review.md) |
+| **Studio** | Browse the graph, manage members and sharing at `localhost:3000` (with Docker) |
 | **Clients** | [Python](sdk/python/README.md), [TypeScript](sdk/typescript/README.md), [REST](docs/api.md), MCP and the [CLI](cli/README.md) |
-| **Robotics** | On-device memory with [spaider-edge](sdk/edge/README.md) and a [ROS 2 bridge](sdk/ros2/README.md) (tested with simulated ROS 2 only) |
-| **Fine-tuning** | Train on your own knowledge through OpenAI, Together or Tinker. [Details](docs/finetuning-export.md) |
 
-## Benchmarks
+Experimental, and not where the work goes right now: [on-device memory for robots](sdk/edge/README.md) with a [ROS 2 bridge](sdk/ros2/README.md) (tested with a simulated ROS 2 only), and [training-data export](docs/finetuning-export.md).
 
-On private data a model can't already know (16 questions), `gpt-4o-mini` alone scores **0.00**. With SpAIder it scores **0.96** (95% CI 0.89 to 1.00, judged by `gpt-4o`, measured on 0.5.0). That is the value of memory in general: in earlier head-to-head tests, Mem0 and Cognee came out statistically tied with SpAIder.
+## What is proven, and what is not
+
+- That retired and deleted facts stay gone, and who may retire them, is covered by [tests](backend/tests/core) against a real Neo4j. There is no independent benchmark of it yet.
+- SpAIder does not answer questions better than its competitors. On private data a model can't already know (16 questions), `gpt-4o-mini` alone scores **0.00** and with SpAIder **0.96** (95% CI 0.89 to 1.00, judged by `gpt-4o`, measured on 0.5.0). In earlier head-to-head tests, Mem0 and Cognee came out statistically tied.
+- Whether reviewed memory makes coding agents better has not been measured.
 
 Methods and full results: [benchmarks](docs/benchmarks.md).
 

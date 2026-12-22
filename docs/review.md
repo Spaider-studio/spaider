@@ -1,0 +1,84 @@
+# Reviewing what the memory believes
+
+Agents write quickly and are sometimes wrong. With reviews switched on, a new statement waits until a person approves it. Until then no answer, search, graph view or export contains it.
+
+## Switch it on
+
+```bash
+spaider review mode contributors
+```
+
+| Mode | Who has to wait |
+|---|---|
+| `off` | Nobody. This is the default. |
+| `contributors` | Writers without edit rights. Every client connected with `spaider mcp install` is one. |
+| `everyone` | Every writer, including editors and admins. |
+
+`spaider init --review contributors` sets it during setup. The mode belongs to one knowledge base, and changing it needs the steward role. It covers new statements from every source: MCP, REST, SDKs, file upload, batch, connectors and the queue.
+
+## Decide
+
+```bash
+spaider review list                       # what is waiting
+spaider review show 3f2a                  # one proposal, and what the memory says about it now
+spaider review accept 3f2a
+spaider review reject 3f2a --reason "We never did this."
+spaider review undo 3f2a                  # take an approval back, with everything it changed
+```
+
+The first characters of an id are enough.
+
+**When the new statement replaces an old one,** name the old one. It is then withheld everywhere, and stays readable for questions about the past.
+
+```bash
+spaider review accept 3f2a --replaces "We deploy with Heroku."
+```
+
+`show` lists related statements with a short code that works in place of the sentence.
+
+**Undo** restores what the approval retired and removes what it added. Something another statement has confirmed since then stays.
+
+**Forget** deletes the text of a decided proposal and keeps the decision: `spaider review forget 3f2a`.
+
+## Disputes
+
+If **Supersede updates** is on for the knowledge base (off by default; a switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`), a language model compares new facts with old ones. When a new fact contradicts one its author may not change, both stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
+
+## Who may decide
+
+- Stewards and organization admins, and editors who are people. A service account with the editor role can't decide, so an agent's key is not enough.
+- Nobody decides their own proposal, except organization admins. Someone working alone would otherwise be stuck.
+- Nobody sees a proposal above their clearance.
+
+## Review on GitHub
+
+The bridge posts open proposals as comments on one issue or pull request, and acts on the answers.
+
+```bash
+spaider review github --repo acme/shop --issue 42            # once
+spaider review github --repo acme/shop --issue 42 --watch    # keep going
+```
+
+Answer with a comment:
+
+```
+/spaider approve 3f2a
+/spaider reject 3f2a
+/spaider keep-both 3f2a
+/spaider undo 3f2a
+```
+
+It only connects outwards, so it also works for a SpAIder on your own machine. It uses `GITHUB_TOKEN` or a logged-in `gh`.
+
+- Whoever may write to the repository may decide. `--approver LOGIN` narrows that to the people you name.
+- Decisions are made with the SpAIder key of whoever runs the bridge. The GitHub login and the comment are stored with the decision.
+- Edited comments don't count, and a proposal that changed or was too long to show in full can't be approved there.
+- Only proposals with clearance 1 are posted unless you raise `--max-clearance`. A public repository needs `--allow-public`.
+
+## What reviews do not cover
+
+- **Edits and deletes** by editors and stewards take effect at once. Give agents the contributor role, which can do neither to what others wrote.
+- **Imports** of a knowledge base file, which only organization admins can do.
+- **Feedback** from agents changes the order of results, not what is stored.
+- **An agent with a shell on your machine** can read `~/.spaider/config.json` or use your logged-in `gh`, and then decide as you. If that matters, run SpAIder and the bridge under another user or on another machine.
+- **The Studio** has no page for reviews yet. It says when something you added is waiting.

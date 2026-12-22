@@ -4,9 +4,8 @@ Two responsibilities:
 
 1. **Merge** values into an existing ``.env`` (or create from ``.env.example``)
    without disturbing keys we don't touch. Preserves comments and ordering.
-2. **Generate** the secrets the user shouldn't have to type — JWT signing
-   key, connector encryption key, Neo4j password — with the same recipes
-   the README documents (so values round-trip with manual setup).
+2. **Generate** the secrets the user shouldn't have to type: the connector
+   encryption key, the Neo4j password and the token for the first login.
 
 Atomic writes via ``spaider_cli.lib.mcp.atomic_write_text`` so partial state
 never lands on disk.

@@ -32,9 +32,11 @@
 
 ClickHouse (:8123) stores analytics and audit logs. See [docs/operations.md](operations.md) for the full service table and scaling.
 
-## Memory tiers: how each agent remembers
+The full profile is shown above. The Lite profile, and SpAIder without Docker, run only Neo4j and the API.
 
-Human memory isn't one thing. A working memory keeps the current state and lets go of what it no longer needs; a long-term memory preserves the record. SpAIder gives every agent that same choice, as three independent switches on the agent card.
+## Memory settings
+
+Each knowledge base decides for itself how much it keeps, with three independent switches on its card in the Studio.
 
 <p align="center">
   <img src="images/memory-tiers.svg" alt="Two-tier memory per agent: an archive agent keeps the full history while a working agent supersedes stale facts" width="92%">
@@ -45,10 +47,10 @@ Human memory isn't one thing. A working memory keeps the current state and lets 
 | **Archive** (long-term) | off | Archive | off |
 | **Working** (short-term) | on | Working | daily / hourly |
 
-- **Synaptic Memory** reinforces the facts an agent actually uses and lets unused ones decay (Hebbian weights on the graph edges).
-- **Supersede updates** decides what happens on a contradiction. An *archive* agent keeps both "Idris was CEO" and "Priya is CEO", the full history. A *working* agent supersedes the stale fact, so retrieval returns only the current answer. The outdated sentence is retired everywhere it was stored: the fact, the raw episode, copies on entities, summaries and saved answers. In a longer text only that sentence is cut. History stays readable through `as_of`. Retiring needs the same right as editing: a `contributor` can retire only facts they wrote, and otherwise the old fact stays and is marked as disputed in the audit log.
+- **Synaptic Memory** raises the ranking of facts an agent uses and gave good feedback on, and lowers unused ones. In our [benchmark](benchmarks.md) it scored within noise of plain retrieval, so don't expect better answers from it yet.
+- **Supersede updates** decides what happens on a contradiction. An *archive* agent keeps both "Idris was CEO" and "Priya is CEO", the full history. A *working* agent supersedes the stale fact, so retrieval returns only the current answer. The outdated sentence is retired everywhere it was stored: the fact, the raw episode, copies on entities, summaries and saved answers. In a longer text only that sentence is cut. History stays readable through `as_of`. Retiring needs the same right as editing: a `contributor` can retire only facts they wrote, and otherwise the old fact stays and the contradiction waits as a dispute in the [review list](review.md). Off by default.
 - **Hibernation** consolidates the graph on a schedule (prune orphans, fuse duplicates), the way sleep consolidates memory.
 
 Same facts in, different memory out: ask *"who is the CEO?"* and the archive agent answers *"Idris Kane and Priya Nair"* while the working agent answers *"Priya Nair."*
 
-Supersession is validated on real data, not just toy cases: on 83 real business facts (mostly events like merges and reviews) it fires **zero** false updates, and on genuine functional updates it takes current-state answers from **0 to 100%** (95% CI excludes 0).
+How often the language model retires the wrong fact has not been measured on public data. Use [reviews](review.md) when that matters: a person then names what a statement replaces, and can undo it.

@@ -9,8 +9,8 @@ Order of operations:
 1. Check Docker (CLI present + daemon running). With ``--native`` everything
    runs without it, from ``~/.spaider/native``, and no checkout is needed.
 2. Prompt for LLM provider + API key; validate the key with a real probe.
-3. Generate the secrets the user shouldn't have to type (JWT, connector key,
-   Neo4j password).
+3. Generate the secrets the user shouldn't have to type (connector key,
+   Neo4j password, token for the first login).
 4. Merge the values into the ``.env`` file (creating from ``.env.example`` if
    needed, preserving any user-set keys, backing up any prior version).
 5. Build and start the stack with ``docker compose up``; wait for ``/health``.

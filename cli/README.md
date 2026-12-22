@@ -1,48 +1,48 @@
 # spaider-cli
 
-The official command-line interface for [SpAIder](https://github.com/Spaider-studio/spaider), the memory infrastructure for AI agents.
-
-`spaider-cli` is the recommended way to install, manage, and integrate SpAIder with your AI coding tools (Claude Code, Cursor, and others). It takes you from "never heard of SpAIder" to "working Studio + MCP-integrated Claude Code with a memory skill loaded" in one command.
+The command-line interface for [SpAIder](https://github.com/Spaider-studio/spaider), the shared memory for coding agents that a person can review.
 
 ```bash
 pipx install spaider-cli
-spaider init
+spaider init --native        # without Docker, on Linux and macOS
 ```
 
-## Status
+With Docker, run `spaider init` inside a checkout of the repository.
 
-**v0.1.0**. All commands implemented and working.
-
-| Command | Status |
+| Command | |
 |---|---|
-| `spaider --version` / `--help` | ✅ |
-| `spaider init` | ✅ One-shot setup wizard |
-| `spaider doctor` | ✅ Read-only health audit |
-| `spaider agent create / list / rotate-key / delete` | ✅ |
-| `spaider mcp install` | ✅ Claude Code, Cursor, opencode, Codex, VS Code, Gemini CLI, Claude Desktop (Windsurf and Zed: printed snippet) |
+| `spaider init` | Set everything up and connect Claude Code |
+| `spaider mcp install` | Connect Cursor, opencode, Codex, VS Code, Gemini CLI, Claude Desktop (Windsurf and Zed: printed snippet) |
+| `spaider review` | Approve, reject and undo what agents want to remember, here or on a GitHub issue. [Guide](https://github.com/Spaider-studio/spaider/blob/main/docs/review.md) |
+| `spaider ingest`, `query`, `recall` | Write and ask |
+| `spaider export`, `import` | Copy or restore a knowledge base |
+| `spaider up`, `down`, `status`, `logs` | Run the stack, with Docker or with `--native` |
+| `spaider doctor` | Check the installation without changing it |
+
+`spaider --help` lists the rest.
 
 ## What it does
 
-1. **`spaider init`**: one command from clone to a working, MCP-integrated stack:
-   - Detect Docker (CLI + daemon).
+1. **`spaider init`**: sets up a working stack and connects Claude Code:
+   - Check Docker, or with `--native` install Neo4j, Java and the API into `~/.spaider/native`.
    - Prompt for the LLM provider (OpenAI / Anthropic / Ollama) and **validate the credentials** with a live probe (Ollama needs no key; it checks the daemon is reachable). Choosing Ollama configures local embeddings too, for a no-API-key stack.
-   - Generate the secrets you shouldn't have to type (JWT, connector key, Neo4j password) and write `.env`. **Re-run safe**: existing secrets are preserved, never regenerated, so re-running never locks the stack out of its own database.
-   - Start the Docker stack and wait for `/health`.
-   - Provision a `dev-${USER}` agent (or `--agent <name>`) and capture its key.
-   - Install the MCP server + skill into `~/.claude/` (idempotent merge).
+   - Generate the secrets you shouldn't have to type (database password, connector key, first-login token) and write `.env`. **Re-run safe**: existing secrets are preserved, never regenerated, so re-running never locks the stack out of its own database.
+   - Start the stack and wait for `/health`.
+   - Provision a `dev-${USER}` knowledge base (or `--agent <name>`), unless it exists.
+   - Add the MCP server and the skill to Claude Code, with a contributor key of its own.
 
-   Flags: `--provider`, `--llm-key`, `--llm-base-url`, `--skip-docker`, `--skip-mcp`, `--agent`.
-2. **`spaider doctor`**: read-only audit covering Docker, `.env`, LLM key, backend `/health`, embedding-dimension consistency, the MCP + skill wiring of every client that has a SpAIder entry, and a warning for a literal key in a repo file. Exit 0 when all green/warn, 1 on a blocking failure.
+   Flags: `--provider`, `--llm-key`, `--llm-base-url`, `--skip-docker`, `--skip-mcp`, `--agent`, `--native`, `--review`.
+2. **`spaider doctor`**: read-only audit covering Docker or the native stack, `.env`, LLM key, backend `/health`, embedding-dimension consistency, the MCP + skill wiring of every client that has a SpAIder entry, and a warning for a literal key in a repo file. Exit 0 when all green/warn, 1 on a blocking failure.
 3. **`spaider agent ...`**: create / list / rotate-key / delete agents against the REST API (resolves agents by name).
-4. **`spaider mcp install`**: non-destructively merge SpAIder into the MCP config of one or more clients (`--for` can be repeated: `claude-code`, `cursor`, `opencode`, `codex`, `vscode`, `gemini`, `claude-desktop`, `windsurf`, `zed`; `--scope user` | `project`); each client gets its own key (a service account `mcp-<client>`, reused on later runs), a literal key only ever goes into a private file in your home folder, and the standard `spaider` skill is installed so LLMs reflexively know when to call SpAIder. `spaider mcp add <client>` writes only the MCP entry. Targets the modern Streamable HTTP endpoint (`/api/v1/mcp`).
+4. **`spaider mcp install`**: non-destructively merge SpAIder into the MCP config of one or more clients (`--for` can be repeated: `claude-code`, `cursor`, `opencode`, `codex`, `vscode`, `gemini`, `claude-desktop`, `windsurf`, `zed`; `--scope user` | `project`); each client gets its own key (a service account `mcp-<client>`, reused on later runs), a literal key only ever goes into a private file in your home folder, and the standard `spaider` skill is installed so that agents know when to use SpAIder. `spaider mcp add <client>` writes only the MCP entry. Targets the modern Streamable HTTP endpoint (`/api/v1/mcp`).
 
 ## The skill file
 
-A key part of the value: `spaider mcp install` ships not just the MCP server config but a **skill** (`~/.claude/skills/spaider/SKILL.md`, the only layout Claude Code loads) that tells the LLM *when* and *why* to use SpAIder's tools. Without it, MCP tools sit unused. With it, the LLM proactively reaches for SpAIder when the conversation warrants, exactly like `Read`/`Edit`/`Bash` are reflexive in Claude Code today.
+`spaider mcp install` also installs a **skill** (`~/.claude/skills/spaider/SKILL.md`, the only layout Claude Code loads) that tells the agent when to use SpAIder's tools and when not to.
 
 If an older version installed SpAIder for Claude Code, its files sit where Claude Code never looked (`~/.claude/.mcp.json` and `~/.claude/skills/spaider.md`). `spaider mcp migrate` moves them to `~/.claude.json` and `skills/spaider/SKILL.md`, backing up every file it changes and keeping your keys as they are (`--dry-run` shows what would move). `spaider mcp install` does the same first. Claude Code servers are added with `claude mcp add-json`, the entry passed on stdin so the key never appears on a command line, when the `claude` binary exists and the command is not run inside a Claude Code session; otherwise, or with `--no-claude-cli`, `~/.claude.json` is edited directly. `--scope project` stores the server in Claude Code's private local scope for that repo, so the key is never in a repo file; SpAIder entries an older version put into the repo's `.mcp.json` move there, and if that file was ever in git you are told to rotate the key. `--name spaider-uni` adds a second knowledge base next to the first.
 
-Source content is at `src/spaider_cli/skills/claude_code.md` (Apache 2.0); copy and adapt for your own tools if useful.
+Source content is at `src/spaider_cli/skills/spaider/SKILL.md` (Apache 2.0); copy and adapt for your own tools if useful.
 
 ## Development
 
