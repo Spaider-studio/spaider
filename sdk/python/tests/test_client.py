@@ -90,6 +90,12 @@ class TestIngest:
         result = sp.ingest("Some text.", source="wikipedia")
         assert isinstance(result, IngestResult)
 
+    def test_ingest_waiting_for_review(self):
+        body = {"status": "pending_review", "agent_id": AGENT_ID, "proposal_id": "3f2a91c0de", "proposals": []}
+        sp = make_client(httpx.MockTransport(lambda request: httpx.Response(202, json=body)))
+        result = sp.ingest("Some text.")
+        assert (result.status, result.proposal_id, result.nodes_created) == ("pending_review", "3f2a91c0de", 0)
+
     def test_ingest_server_error_raises(self):
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(500, text="Internal Server Error")

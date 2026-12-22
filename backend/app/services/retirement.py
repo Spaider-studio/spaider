@@ -21,10 +21,12 @@ from typing import Optional
 
 from app.core.authorship import Author, clearance_of
 from app.core.hashing import hash_embed
+from app.services.changes import ChangeLog, forget
 
 logger = logging.getLogger(__name__)
 
 REMOVED = "[outdated statement removed]"
+ERASE_PROPOSAL = "SET p.content = '{}', p.reason = null, p.result = null, p.erased = true"
 # Extraction sometimes returns just a name as an edge's source text. Matching
 # that against a whole KB would cut the name out of every document.
 _MIN_WORDS = 3
@@ -161,6 +163,7 @@ async def retire_statement(
     before: str,
     keep_episodes: list[str],
     author: Optional[Author] = None,
+    log: ChangeLog,
 ) -> Retired:
     """Stop serving ``statement`` everywhere ``author`` may change it.
 
@@ -191,6 +194,7 @@ async def retire_statement(
             if rest is None:
                 continue
             touched.append(row["id"])
+            await log.touch(session, "node", [row["id"]], statement.text)
             if rest:
                 done.trimmed += 1
                 await _write_once(
@@ -220,6 +224,7 @@ async def retire_statement(
             if rest is None:
                 continue
             changed.append(row["id"])
+            await log.touch(session, "episode", [row["id"]], statement.text)
             done.episodes += 1
             if rest:
                 await _write_once(
@@ -240,14 +245,14 @@ async def retire_statement(
                     """,
                     id=row["id"], now=now, by=replaced_by,
                 )
-        await _reopen_summaries(session, changed)
-        cleaned = await _clean_entities(session, kb, statement, touched, clearance_of(author))
+        await reopen_summaries(session, changed)
+        cleaned = await _clean_entities(session, kb, statement, touched, clearance_of(author), log)
         done.entities = len(cleaned)
-        done.answers = await _drop_answers(session, kb, touched + cleaned, now)
+        done.answers = await drop_answers(session, kb, touched + cleaned, now, log)
     return done
 
 
-async def _reopen_summaries(session, episode_ids: list[str]) -> None:
+async def reopen_summaries(session, episode_ids: list[str]) -> None:
     """Undo compaction for summaries built from these episodes.
 
     A summary paraphrases, so the statement cannot be cut out of it. The other
@@ -273,7 +278,9 @@ _SUPPORTED = """EXISTS {
 }"""
 
 
-async def _clean_entities(session, kb: str, statement: Statement, facts: list[str], clearance: int) -> list[str]:
+async def _clean_entities(
+    session, kb: str, statement: Statement, facts: list[str], clearance: int, log: ChangeLog
+) -> list[str]:
     """Remove what entities copied from the statement. The entities themselves remain."""
     rows = await _rows(
         session,
@@ -314,6 +321,7 @@ async def _clean_entities(session, kb: str, statement: Statement, facts: list[st
             properties.pop("source_text", None)
         if stale_description:
             properties.pop("description", None)
+        await log.touch(session, "node", [row["id"]])
         await session.run(
             """
             MATCH (n:SpaiderNode {id: $id, agent_id: $kb})
@@ -346,14 +354,16 @@ async def _citing_answers(session, kb: str, node_ids: list[str]) -> list[str]:
     return citing
 
 
-async def _drop_answers(session, kb: str, node_ids: list[str], now: str) -> int:
+async def drop_answers(session, kb: str, node_ids: list[str], now: str, log: Optional[ChangeLog] = None) -> int:
     """A saved answer that cited a retired fact repeats it in other words."""
     answers = await _citing_answers(session, kb, node_ids) if node_ids else []
     if answers:
+        if log is not None:
+            await log.touch(session, "episode", answers)
         await session.run(
             "MATCH (e:Episode) WHERE e.id IN $ids SET e.superseded = true, e.superseded_at = $now", ids=answers, now=now
         )
-        await _reopen_summaries(session, answers)
+        await reopen_summaries(session, answers)
     return len(answers)
 
 
@@ -428,11 +438,13 @@ async def erase_fact(driver, kb: str, fact_id: str) -> Erased:
             )
         ]
         answers = await _citing_answers(session, kb, [fact_id])
-        await _reopen_summaries(session, episodes + answers)
+        await reopen_summaries(session, episodes + answers)
         await session.run("MATCH (e:Episode) WHERE e.id IN $ids DETACH DELETE e", ids=episodes + answers)
         done.episodes = len(episodes) + len(answers)
         done.edges = await _erase_edges(session, kb, fact_id, texts, episodes)
-        done.entities = await _erase_entity_copies(session, kb, fact_id, fact["mentioned"], texts, episodes)
+        done.entities = await _erase_entities(session, kb, fact_id, fact["mentioned"], texts, episodes)
+        await forget(session, kb, [fact_id, *episodes, *answers], texts)
+        await _erase_closed_proposals(session, kb, texts)
         await session.run(
             """
             MATCH (v:NodeVersion {agent_id: $kb})
@@ -443,6 +455,27 @@ async def erase_fact(driver, kb: str, fact_id: str) -> Erased:
             kb=kb, ids=[fact_id, *fact["mentioned"]], texts=texts,
         )
     return done
+
+
+async def _erase_closed_proposals(session, kb: str, texts: list[str]) -> None:
+    """The record that something was proposed and decided stays, without its text."""
+    await session.run(
+        f"""
+        MATCH (p:Proposal {{agent_id: $kb}})
+        WHERE p.status <> 'open' AND any(text IN $quoted WHERE p.content CONTAINS text)
+        {ERASE_PROPOSAL}
+        """,
+        kb=kb, quoted=[json.dumps(text)[1:-1] for text in texts],
+    )
+    # What another proposal replaced is listed in its result.
+    await session.run(
+        """
+        MATCH (p:Proposal {agent_id: $kb})
+        WHERE any(text IN $quoted WHERE p.result CONTAINS text OR p.reason CONTAINS text)
+        SET p.result = null, p.reason = null
+        """,
+        kb=kb, quoted=[json.dumps(text)[1:-1] for text in texts],
+    )
 
 
 async def _erase_edges(session, kb: str, fact_id: str, texts: list[str], episodes: list[str]) -> int:
@@ -488,24 +521,39 @@ async def _erase_edges(session, kb: str, fact_id: str, texts: list[str], episode
     return len(gone)
 
 
-async def _erase_entity_copies(
+async def _erase_entities(
     session, kb: str, fact_id: str, entity_ids: list[str], texts: list[str], episodes: list[str]
 ) -> int:
-    """Clear copies on the entities, and drop those that exist only because of this text."""
+    """Drop entities that exist only because of this text, and clear copies on the others."""
     rows = await _rows(
         session,
         """
         MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids AND coalesce(n.type, '') <> 'FACT'
-        RETURN n.id AS id, n.description AS description, n.source_text AS source_text, n.properties AS properties,
-               n.episode_id AS episode_id,
-               EXISTS { MATCH (n)-[:RELATION]-(other) WHERE other.id <> $fact } AS connected
+        RETURN n.id AS id, n.episode_id IN $episodes AND NOT EXISTS {
+            MATCH (n)-[:RELATION]-(other) WHERE other.id <> $fact
+        } AS orphan
         """,
-        kb=kb, ids=entity_ids, fact=fact_id,
+        kb=kb, ids=entity_ids, fact=fact_id, episodes=episodes,
     )
-    orphans = [row["id"] for row in rows if row["episode_id"] in episodes and not row["connected"]]
+    orphans = [row["id"] for row in rows if row["orphan"]]
+    await erase_entity_copies(session, kb, [row["id"] for row in rows if not row["orphan"]], texts)
+    await session.run(
+        "MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids DETACH DELETE n", kb=kb, ids=orphans
+    )
+    return len(orphans)
+
+
+async def erase_entity_copies(session, kb: str, entity_ids: list[str], texts: list[str]) -> None:
+    """Remove what these entities copied from ``texts``. The entities themselves remain."""
+    rows = await _rows(
+        session,
+        """
+        MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids AND coalesce(n.type, '') <> 'FACT'
+        RETURN n.id AS id, n.description AS description, n.source_text AS source_text, n.properties AS properties
+        """,
+        kb=kb, ids=entity_ids,
+    )
     for row in rows:
-        if row["id"] in orphans:
-            continue
         try:
             properties = json.loads(row["properties"] or "{}")
         except (TypeError, ValueError):
@@ -529,10 +577,6 @@ async def _erase_entity_copies(
             """,
             id=row["id"], kb=kb, properties=json.dumps(properties), description=stale_description,
         )
-    await session.run(
-        "MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids DETACH DELETE n", kb=kb, ids=orphans
-    )
-    return len(orphans)
 
 
 async def remaining_mentions(driver, kb: str, text: str, clearance: int) -> int:
@@ -553,9 +597,13 @@ async def remaining_mentions(driver, kb: str, text: str, clearance: int) -> int:
                 WHERE coalesce(e.clearance_level, 1) <= $clearance
                   AND toLower(coalesce(e.original_content, e.content)) CONTAINS $text
                 RETURN count(e) AS n
+                UNION ALL
+                MATCH (p:Proposal {agent_id: $kb})
+                WHERE p.clearance <= $clearance AND toLower(p.content) CONTAINS $quoted
+                RETURN count(p) AS n
             }
             RETURN sum(n) AS n
             """,
-            kb=kb, clearance=clearance, text=text.strip().lower(),
+            kb=kb, clearance=clearance, text=text.strip().lower(), quoted=json.dumps(text.strip().lower())[1:-1],
         )
     return int(rows[0]["n"] or 0)

@@ -26,6 +26,7 @@ from app.core.authorship import Author, Origin
 from app.core.hashing import hash_embed
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
+from app.core.review_mode import ReviewMode, get_review_mode
 from app.lib.consolidation import _fuse_agent_duplicates
 from app.lib.litellm_retry import acompletion_with_retry, track_tokens
 from app.services import recall_ranker
@@ -38,6 +39,8 @@ PASSES = (
     "prune", "lessons", "skills", "compaction", "ranker",
 )
 PROTECTED_TYPES = ["FACT", "IMAGE", "LESSON", "SKILL"]
+# Both are written by a model from questions anyone may ask, so nobody approved them.
+_REVIEWED = {"created": 0, "skipped": "this knowledge base reviews new statements"}
 _MAX_EXTRACT_ATTEMPTS = 3
 _BACKOFF_BASE_SECONDS = 300
 _OUTAGE_MARKERS = (
@@ -437,6 +440,8 @@ class SleepOrchestrator:
 
     async def _pass_lessons(self, agent_id: str) -> dict:
         """One lesson per answer judged wrong. A verdict that flips retires the lesson."""
+        if await get_review_mode(self._driver, agent_id) is not ReviewMode.OFF:
+            return _REVIEWED
         retired = await self._rows(
             """
             MATCH (f:Feedback {agent_id: $kb, verdict: 1})
@@ -552,6 +557,8 @@ class SleepOrchestrator:
         Skills carry no embedding and stay out of retrieval. A client asks for one
         when it wants it, so they cost nothing until used.
         """
+        if await get_review_mode(self._driver, agent_id) is not ReviewMode.OFF:
+            return _REVIEWED
         rows = await self._rows(
             """
             MATCH (f:Feedback {agent_id: $kb, verdict: 1})
@@ -612,7 +619,7 @@ class SleepOrchestrator:
             MATCH (e:Episode {agent_id: $kb})
             WHERE (e.status = 'extracted' OR e.kind IN ['query', 'answer'])
               AND e.status <> 'compacted' AND e.kind <> 'compaction'
-              AND NOT coalesce(e.superseded, false)
+              AND NOT coalesce(e.superseded, false) AND NOT coalesce(e.unreviewed, false)
               AND e.occurred_at < $cutoff
             RETURN e.id AS id, e.content AS content, e.session_id AS session_id,
                    substring(e.occurred_at, 0, 10) AS day, e.clearance_level AS clearance

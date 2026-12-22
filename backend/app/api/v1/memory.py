@@ -7,11 +7,13 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
+from app.api.v1.reviews import HELD, hold
 from app.core.authorship import author_for
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.graph_service import get_graph_service
 from app.services.recall_service import RecallQuery, RecallService
+from app.services.review_service import episodes_draft
 
 router = APIRouter()
 
@@ -76,7 +78,7 @@ def _driver():
     return get_graph_service()._driver
 
 
-@router.post("/episodes", status_code=201)
+@router.post("/episodes", status_code=201, responses=HELD)
 async def write_episodes(body: EpisodeBatch, auth: Principal = Depends(get_principal)):
     """Store observations. No LLM call. Retrying with the same idempotency key is safe."""
     agent_id = resolve_kb(auth, body.agent_id)
@@ -99,6 +101,8 @@ async def write_episodes(body: EpisodeBatch, auth: Principal = Depends(get_princ
         )
         for item in body.episodes
     ]
+    if author.needs_review:
+        return await hold(agent_id, author, [episodes_draft(episodes)])
     return {"agent_id": agent_id, "episodes": await EpisodeStore(_driver()).write_batch(agent_id, episodes)}
 
 

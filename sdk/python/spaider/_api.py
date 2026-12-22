@@ -16,7 +16,11 @@ class MemoryApi:
     agent_id: str
 
     def remember(self, content: str, **fields: Any) -> Any:
-        """Store an observation with no LLM call. Accepts the /episodes fields."""
+        """Store an observation with no LLM call. Accepts the /episodes fields.
+
+        In a reviewed knowledge base the answer has ``status: pending_review``
+        and nothing is stored until a person approves it.
+        """
         return self.remember_many([{"content": content, **fields}])
 
     def remember_many(self, episodes: List[Mapping[str, Any]]) -> Any:

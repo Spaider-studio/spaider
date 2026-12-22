@@ -20,7 +20,7 @@ module resolves that at ingest:
 
 Retiring a fact removes it from view, so it needs the same right as editing it.
 A new fact whose author lacks that right leaves the old one in place, marks it
-disputed, and records an audit event for someone who can decide. Facts above the
+disputed, and opens a review for someone who can decide (see ``review_service``). Facts above the
 author's clearance are not considered, and never reach the judge.
 
 Per-agent (SystemAgent.supersede; default settings.default_supersession). A
@@ -42,6 +42,7 @@ from app.core.authorship import Author, clearance_of, may_change
 from app.core.kb_lock import kb_write_lock
 from app.lib.litellm_retry import acompletion_with_retry
 from app.services.audit_store import AuditStore
+from app.services.changes import RETIRE, ChangeLog
 from app.services.retirement import Statement, retire_statement
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,9 @@ WHERE NOT coalesce(r.superseded, false)
 RETURN r.id AS edge_id, a.label AS subj, coalesce(r.relation, 'RELATED') AS rel,
        b.label AS obj, coalesce(r.properties, '{}') AS props,
        r.author_id AS written_by, coalesce(r.episode_ids, []) AS episode_ids,
-       new_at, coalesce(new.episode_ids, []) AS new_episode_ids
+       new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
+       CASE WHEN coalesce(a.clearance_level, 1) > coalesce(b.clearance_level, 1)
+            THEN coalesce(a.clearance_level, 1) ELSE coalesce(b.clearance_level, 1) END AS clearance
 LIMIT $max
 """
 
@@ -87,7 +90,7 @@ SET r.disputed_by = $new_id, r.disputed_by_author = $author, r.disputed_at = $no
 """
 
 
-def _edge_text(props, subj: str, obj: str, rel: str) -> str:
+def edge_text(props, subj: str, obj: str, rel: str) -> str:
     """Best available human sentence for an edge: source_text > description > triple."""
     if isinstance(props, str):
         try:
@@ -203,36 +206,63 @@ async def _judge(new_text: str, candidates: list[dict]) -> set[str]:
     return _parse_superseded_ids(content, {c["edge_id"] for c in candidates})
 
 
-async def _retire(driver, agent_id: str, new_id: str, outdated: list[dict], author: Optional[Author]) -> None:
-    edge_ids = [item["edge_id"] for item in outdated]
+async def retire(
+    driver,
+    agent_id: str,
+    new_id: str,
+    outdated: list[dict],
+    author: Optional[Author],
+    *,
+    decision: Optional[str] = None,
+) -> None:
+    """Take ``outdated`` statements out of circulation in favour of ``new_id``.
+
+    ``decision`` is the proposal a person approved, if one did.
+    """
+    edge_ids = [item["edge_id"] for item in outdated if item["edge_id"]]
+    log = ChangeLog(agent_id, new_id, RETIRE, decision)
     # One at a time: two statements cut from the same text would otherwise
     # overwrite each other's result.
     async with kb_write_lock(agent_id):
-        for item in outdated:
-            await retire_statement(
-                driver,
-                agent_id,
-                Statement(item["edge_id"], item["text"], item["episode_ids"]),
-                retiring=edge_ids,
-                replaced_by=new_id,
-                before=item["new_at"],
-                keep_episodes=item["new_episode_ids"],
-                author=author,
-            )
-        # Last, so that a failure above leaves the edges to be judged again.
-        async with driver.session() as session:
-            await session.run(
-                _RETIRE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, now=datetime.now(timezone.utc).isoformat()
-            )
+        try:
+            for item in outdated:
+                await retire_statement(
+                    driver,
+                    agent_id,
+                    Statement(item["edge_id"] or "", item["text"], item["episode_ids"]),
+                    retiring=edge_ids,
+                    replaced_by=new_id,
+                    before=item["new_at"],
+                    keep_episodes=item["new_episode_ids"],
+                    author=author,
+                    log=log,
+                )
+            # Last, so that a failure above leaves the edges to be judged again.
+            async with driver.session() as session:
+                for item in outdated:
+                    if item["edge_id"]:
+                        await log.touch(session, "edge", [item["edge_id"]], item["text"])
+                result = await session.run(
+                    _RETIRE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, now=datetime.now(timezone.utc).isoformat()
+                )
+                await result.consume()
+        finally:
+            async with driver.session() as session:
+                await log.save(session)
     logger.info("supersession: new edge %s superseded %d prior fact(s)", new_id, len(outdated))
 
 
-async def _dispute(driver, agent_id: str, new_id: str, edge_ids: list[str], author: Author) -> None:
+async def _dispute(driver, agent_id: str, new_id: str, disputed: list[dict], author: Author) -> None:
+    from app.services.review_service import open_dispute
+
+    edge_ids = [item["edge_id"] for item in disputed]
     async with driver.session() as session:
         await session.run(
             _DISPUTE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, author=author.id,
             now=datetime.now(timezone.utc).isoformat(),
         )
+    clearance = max(int(item["clearance"]) for item in disputed)
+    await open_dispute(driver, agent_id, new_id, edge_ids, author, clearance)
     # Ids only: the audit log is read by people who may not read the knowledge.
     await AuditStore(driver).record_event(
         workflow_id=f"dispute:{new_id}",
@@ -275,7 +305,7 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
         tgt = getattr(edge, "target_id", None)
         if not (rel and src and tgt) or rel == "MENTIONS":
             continue
-        new_text = _edge_text(getattr(edge, "properties", None) or {}, "", "", rel)
+        new_text = edge_text(getattr(edge, "properties", None) or {}, "", "", rel)
         if new_text:
             candidates_edges.append((edge, new_text))
     if not candidates_edges:
@@ -338,7 +368,7 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
                     clearance=clearance_of(author),
                 )
                 candidates = [
-                    {**dict(r), "text": _edge_text(r["props"], r["subj"], r["obj"], r["rel"])} async for r in result
+                    {**dict(r), "text": edge_text(r["props"], r["subj"], r["obj"], r["rel"])} async for r in result
                 ]
             if not candidates:
                 return 0
@@ -347,9 +377,9 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
             retired = [c for c in outdated if may_change(author, c["written_by"])]
             disputed = [c for c in outdated if not may_change(author, c["written_by"])]
             if disputed:
-                await _dispute(driver, agent_id, edge.id, [c["edge_id"] for c in disputed], author)
+                await _dispute(driver, agent_id, edge.id, disputed, author)
             if retired:
-                await _retire(driver, agent_id, edge.id, retired, author)
+                await retire(driver, agent_id, edge.id, retired, author)
             return len(retired)
         except Exception as exc:  # noqa: BLE001
             logger.warning("supersession pass failed for edge %s: %s", getattr(edge, "id", "?"), exc)

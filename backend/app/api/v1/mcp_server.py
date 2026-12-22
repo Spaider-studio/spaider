@@ -71,12 +71,13 @@ import mcp.types as mcp_types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
-from app.core.authorship import author_for
+from app.core.authorship import Author, author_for
 from app.core.authz import Action, Principal, authorize, resolve_token
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
 from app.services.query_service import QueryService
 from app.services.recall_service import RecallQuery, RecallService
+from app.services.review_service import Draft, ReviewService, episodes_draft, propose, text_draft
 from app.services.sleep_service import SleepBusy, SleepOrchestrator, latest_report
 
 logger = logging.getLogger(__name__)
@@ -311,6 +312,33 @@ async def list_tools() -> list[mcp_types.Tool]:
     ]
 
 
+async def _hold(agent_id: str, author: Author, draft: Draft) -> list[mcp_types.TextContent]:
+    held = (await propose(_get_graph_service()._driver, agent_id, author, [draft]))[0]
+    state = "is already waiting" if held["duplicate"] else "now waits"
+    text = (
+        f"Not stored yet. This statement {state} for a person to review it (proposal {held['id']}).\n"
+        "Until someone approves it, no one can recall it, you included. Do not submit it again; "
+        "`spaider.status` shows what became of your proposals."
+    )
+    return [mcp_types.TextContent(type="text", text=text)]
+
+
+async def _review_status(agent_id: str, principal: Principal) -> str:
+    """Whether the caller's writes wait for review, and what became of earlier ones."""
+    author = await author_for(principal, agent_id)
+    summary = await ReviewService(_get_graph_service()._driver).own_summary(principal, agent_id)
+    counts = summary["counts"]
+    if not (author.needs_review or counts):
+        return ""
+    lines = ["", "Your writes: " + ("wait for a person to approve them" if author.needs_review else "stored directly")]
+    if counts:
+        listed = ", ".join(f"{count} {state.replace('_', ' ')}" for state, count in sorted(counts.items()))
+        lines.append(f"Your proposals: {listed}")
+    for item in summary["rejected"]:
+        lines.append(f"- rejected: {item['text']}" + (f" (reason: {item['reason']})" if item["reason"] else ""))
+    return "\n".join(lines)
+
+
 async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.TextContent]:
     """Dispatch tool calls. The caller was authenticated in `mcp_app`; each tool
     is authorized here because keys can be read-only on their KB."""
@@ -349,7 +377,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
                 f"Last consolidated: {rec['last_consolidated_at'] or 'never'}\n"
                 f"Clearance level: L{int(rec['clearance_level'])}\n"
                 "(These settings are managed in the Studio; this tool is read-only.)"
-            )
+            ) + await _review_status(agent_id, principal)
         return [mcp_types.TextContent(type="text", text=text)]
 
     if name == "spaider.query":
@@ -433,19 +461,18 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         content = arguments.get("content")
         if not isinstance(content, str) or not content.strip():
             raise ValueError("`content` is required and must be a non-empty string")
-        written = await EpisodeStore(_get_graph_service()._driver).write_batch(
-            agent_id,
-            [
-                EpisodeInput(
-                    content=content[:100_000],
-                    kind=str(arguments.get("kind") or "observation"),
-                    session_id=arguments.get("session_id"),
-                    idempotency_key=arguments.get("idempotency_key"),
-                    source="mcp",
-                    author=await author_for(principal, agent_id),
-                )
-            ],
+        author = await author_for(principal, agent_id)
+        episode = EpisodeInput(
+            content=content[:100_000],
+            kind=str(arguments.get("kind") or "observation"),
+            session_id=arguments.get("session_id"),
+            idempotency_key=arguments.get("idempotency_key"),
+            source="mcp",
+            author=author,
         )
+        if author.needs_review:
+            return await _hold(agent_id, author, episodes_draft([episode]))
+        written = await EpisodeStore(_get_graph_service()._driver).write_batch(agent_id, [episode])
         return [mcp_types.TextContent(type="text", text=json.dumps(written[0]))]
 
     if name == "spaider.recall":
@@ -489,6 +516,10 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         metadata = arguments.get("metadata")
         if metadata is not None and not isinstance(metadata, dict):
             raise ValueError("`metadata` must be an object when provided")
+
+        author = await author_for(principal, agent_id)
+        if author.needs_review:
+            return await _hold(agent_id, author, text_draft(text, source))
 
         # Late-import the ingest endpoint module to avoid a circular import
         # at module load time (ingest.py imports a lot of services).

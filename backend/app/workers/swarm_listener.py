@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 
 from app.config import settings
 from app.core.kv import get_kv, kv_is_external
+from app.core.review_mode import ReviewMode, get_review_mode
 from app.lib.litellm_retry import acompletion_with_retry
 from app.models.schemas import Edge, GraphPayload, Node, NodeType, RelationType
 from app.services.embedding_service import EmbeddingService
@@ -780,6 +781,9 @@ async def _specialist_enricher(
     agent_id = node.agent_id
     if not agent_id:
         logger.warning("SwarmListener | enricher: node=%s has no agent_id — skipping", node_id)
+        return
+    if await get_review_mode(graph_service._driver, agent_id) is not ReviewMode.OFF:
+        # Nobody would have approved what the model adds here.
         return
 
     valid_types = {t.value for t in NodeType}

@@ -15,10 +15,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from app.core.authorship import Author
+from app.core.authorship import Author, refuse_unreviewed
 from app.core.hashing import hash_embed
 from app.core.temporal import to_utc_iso
 from app.core.vector_index import window_was_full
+from app.services.changes import WRITE, ChangeLog
 
 
 @dataclass
@@ -54,6 +55,8 @@ class EpisodeInput:
     metadata: dict[str, Any] = field(default_factory=dict)
     clearance_level: int = 1
     author: Optional[Author] = None
+    # Kept for feedback, but never recalled: see ``record_exchange``.
+    unreviewed: bool = False
 
 
 _WRITE = """
@@ -66,7 +69,7 @@ ON CREATE SET
     e.hash_embedding = row.embedding, e.metadata = row.metadata,
     e.clearance_level = row.clearance_level,
     e.author_id = row.author_id, e.author_clearance = row.author_clearance,
-    e.author_can_edit = row.author_can_edit,
+    e.author_can_edit = row.author_can_edit, e.unreviewed = row.unreviewed,
     e.location = CASE WHEN row.location IS NULL THEN null ELSE point(row.location) END
 RETURN e.id AS id, e.id = row.id AS created
 """
@@ -78,7 +81,7 @@ _FIELDS = (
 )
 
 
-_CURRENT = "e.status <> 'compacted' AND NOT coalesce(e.superseded, false)"
+_CURRENT = "e.status <> 'compacted' AND NOT coalesce(e.superseded, false) AND NOT coalesce(e.unreviewed, false)"
 
 
 def _row(record: Any) -> dict:
@@ -93,6 +96,8 @@ class EpisodeStore:
 
     async def write_batch(self, agent_id: str, episodes: list[EpisodeInput]) -> list[dict]:
         """Store episodes; returns ``{id, created}`` in input order."""
+        for episode in episodes:
+            refuse_unreviewed(episode.author)
         now = datetime.now(timezone.utc).isoformat()
         rows = []
         for episode in episodes:
@@ -112,6 +117,7 @@ class EpisodeStore:
                 "author_clearance": episode.author.clearance if episode.author else None,
                 "author_can_edit": episode.author.can_edit if episode.author else None,
                 "location": episode.location.as_point() if episode.location else None,
+                "unreviewed": episode.unreviewed or None,
             })
 
         async def _write(tx):
@@ -123,6 +129,17 @@ class EpisodeStore:
             # unique constraint and the driver retries, so the loser sees the
             # winner's node instead of an error.
             return await session.execute_write(_write)
+
+    async def write_approved(self, agent_id: str, episodes: list[EpisodeInput], proposal_id: str) -> list[dict]:
+        """Store episodes from an approved proposal, and record them so it can be undone."""
+        rows = await self.write_batch(agent_id, episodes)
+        log = ChangeLog(agent_id, proposal_id, WRITE)
+        for row in rows:
+            if row["created"]:
+                log.created("episode", row["id"])
+        async with self._driver.session() as session:
+            await log.save(session)
+        return rows
 
     async def recent(
         self, agent_id: str, *, limit: int = 20, max_clearance: int = 5

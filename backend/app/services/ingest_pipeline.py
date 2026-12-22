@@ -19,12 +19,13 @@ import logging
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Optional
 
-from app.core.authorship import Author, Origin, may_change
+from app.core.authorship import Author, Origin, may_change, refuse_unreviewed
 from app.core.jobs import get_job_queue, spawn
 from app.core.kb_lock import kb_write_lock
 from app.core.kv import bump_cache_generation
 from app.core.throttled_log import warn_throttled
 from app.models.schemas import Edge, GraphPayload, Node
+from app.services.changes import WRITE, ChangeLog
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.retirement import fact_label, restate_episode
 from app.services.supersession import resolve_supersession
@@ -44,6 +45,8 @@ class Prepared:
     payload: GraphPayload
     episode_id: Optional[str] = None
     clearance: int = 1
+    # Set for an approved proposal, which can be undone.
+    proposal_id: Optional[str] = None
 
 
 @dataclass
@@ -151,18 +154,22 @@ class IngestPipeline:
     # ── Preparation ───────────────────────────────────────────────────────
 
     async def _record_episode(
-        self, agent_id: str, text: str, source: Optional[str], author: Optional[Author]
+        self, agent_id: str, text: str, source: Optional[str], author: Optional[Author], proposal_id: Optional[str]
     ) -> Optional[str]:
         episode = EpisodeInput(
             content=text,
             kind="ingest",
             source=source,
-            idempotency_key=_episode_key(agent_id, text, source),
+            # An approval has an episode of its own, so undoing it cannot take
+            # away what someone else ingested in the same words.
+            idempotency_key=f"proposal:{proposal_id}" if proposal_id else _episode_key(agent_id, text, source),
             author=author,
         )
+        store = EpisodeStore(self._graph._driver)
+        if proposal_id:
+            return (await store.write_approved(agent_id, [episode], proposal_id))[0]["id"]
         try:
-            rows = await EpisodeStore(self._graph._driver).write_batch(agent_id, [episode])
-            return rows[0]["id"]
+            return (await store.write_batch(agent_id, [episode]))[0]["id"]
         except Exception as exc:  # noqa: BLE001
             # The graph write still carries the fact, so this must not stop ingest.
             logger.warning("Episode not recorded for %s: %s", agent_id, type(exc).__name__)
@@ -198,10 +205,12 @@ class IngestPipeline:
         on_progress: Optional[Progress],
         episode_id: Optional[str] = None,
         author: Optional[Author] = None,
+        proposal_id: Optional[str] = None,
     ) -> tuple[GraphPayload, Optional[str]]:
         """Everything before the write lock: the LLM call must not block other writers."""
+        refuse_unreviewed(author)
         if episode_id is None:
-            episode_id = await self._record_episode(agent_id, text, source, author)
+            episode_id = await self._record_episode(agent_id, text, source, author, proposal_id)
         payload = await self._compressor.extract(
             text=text, context=context if context is not None else ({"source": source} if source else None)
         )
@@ -219,17 +228,18 @@ class IngestPipeline:
         episode_id: Optional[str] = None,
         author: Optional[Author] = None,
     ) -> Prepared:
+        refuse_unreviewed(author)
         for node in payload.nodes:
             node.agent_id = agent_id
         for edge in payload.edges:
             edge.agent_id = agent_id
         resolved = await self._resolver.resolve(payload, agent_id, self._graph, caller_context=caller_context)
         if author is not None:
-            await self._keep_protected(agent_id, resolved, author)
+            await self.keep_protected(agent_id, resolved, author)
         resolved._origin = Origin(author=author, episode_id=episode_id)
         return Prepared(agent_id=agent_id, payload=resolved, episode_id=episode_id)
 
-    async def _keep_protected(self, agent_id: str, payload: GraphPayload, author: Author) -> None:
+    async def keep_protected(self, agent_id: str, payload: GraphPayload, author: Author) -> None:
         """Drop updates to existing items that ``author`` may not make.
 
         A write is a MERGE by id, so without this a contributor could replace any
@@ -269,8 +279,22 @@ class IngestPipeline:
     # ── Commit ────────────────────────────────────────────────────────────
 
     async def commit(self, prepared: Prepared, *, workflow_id: Optional[str] = None):
-        result = await self._graph.write_graph(prepared.payload, prepared.agent_id)
+        if prepared.proposal_id:
+            result = await self._write_recorded(prepared)
+        else:
+            result = await self._graph.write_graph(prepared.payload, prepared.agent_id)
         await self._finish(prepared, result, workflow_id)
+        return result
+
+    async def _write_recorded(self, prepared: Prepared):
+        """Write, and record what changed so that the approval can be undone."""
+        log = ChangeLog(prepared.agent_id, prepared.proposal_id, WRITE)
+        async with self._graph._driver.session() as session:
+            await log.touch(session, "node", [node.id for node in prepared.payload.nodes])
+            await log.touch(session, "edge", [edge.id for edge in prepared.payload.edges])
+        result = await self._graph.write_graph(prepared.payload, prepared.agent_id)
+        async with self._graph._driver.session() as session:
+            await log.save(session)
         return result
 
     async def commit_many(self, items: list[Prepared]):
@@ -317,7 +341,9 @@ class IngestPipeline:
         await self._mark_episode(prepared.episode_id)
         await _bump(prepared.agent_id)
         # Supersession is consolidation, not perception: ingest latency excludes it.
-        spawn(self._supersede_then_bump(prepared), name=f"supersede:{prepared.agent_id}")
+        # Whoever approves a proposal is told what it replaced, so there it is awaited.
+        if not prepared.proposal_id:
+            spawn(self._supersede_then_bump(prepared), name=f"supersede:{prepared.agent_id}")
         if workflow_id and result is not None:
             digest = hashlib.sha256(json.dumps(sorted(n.id for n in prepared.payload.nodes)).encode()).hexdigest()[:16]
             fire_replay_event(
@@ -344,13 +370,19 @@ class IngestPipeline:
         workflow_id: Optional[str] = None,
         on_progress: Optional[Progress] = None,
         author: Optional[Author] = None,
+        proposal_id: Optional[str] = None,
     ) -> IngestOutcome:
-        payload, episode_id = await self._extract(agent_id, text, source, None, on_progress, author=author)
+        payload, episode_id = await self._extract(
+            agent_id, text, source, None, on_progress, author=author, proposal_id=proposal_id
+        )
         async with kb_write_lock(agent_id):
             prepared = await self.prepare_payload(agent_id, payload, episode_id=episode_id, author=author)
+            prepared.proposal_id = proposal_id
             if on_progress:
                 await on_progress(f"Writing {len(prepared.payload.nodes)} nodes to graph…")
             result = await self.commit(prepared, workflow_id=workflow_id)
+        if proposal_id:
+            await self._supersede_then_bump(prepared)
         return IngestOutcome(payload=prepared.payload, result=result)
 
     async def ingest_payload(
@@ -360,10 +392,14 @@ class IngestPipeline:
         *,
         workflow_id: Optional[str] = None,
         author: Optional[Author] = None,
+        proposal_id: Optional[str] = None,
     ) -> IngestOutcome:
         async with kb_write_lock(agent_id):
             prepared = await self.prepare_payload(agent_id, payload, author=author)
+            prepared.proposal_id = proposal_id
             result = await self.commit(prepared, workflow_id=workflow_id)
+        if proposal_id:
+            await self._supersede_then_bump(prepared)
         return IngestOutcome(payload=prepared.payload, result=result)
 
 

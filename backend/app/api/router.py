@@ -17,6 +17,7 @@ from app.api.v1 import (
     memory,
     query,
     replay,
+    reviews,
     swarm,
     synthesize,
     system_settings,
@@ -38,6 +39,7 @@ api_router.include_router(synthesize.router, prefix="/synthesize", tags=["synthe
 api_router.include_router(agents.router, prefix="/agents", tags=["agents"], dependencies=_authenticated)
 api_router.include_router(finetune.router, prefix="/finetune", tags=["finetune"], dependencies=_authenticated)
 api_router.include_router(memory.router, tags=["memory"], dependencies=_authenticated)
+api_router.include_router(reviews.router, prefix="/reviews", tags=["reviews"], dependencies=_authenticated)
 api_router.include_router(federation.router, prefix="/federation", tags=["federation"], dependencies=_authenticated)
 api_router.include_router(swarm.events_router, prefix="/swarm", tags=["swarm"])
 api_router.include_router(swarm.router, prefix="/swarm", tags=["swarm"], dependencies=_authenticated)

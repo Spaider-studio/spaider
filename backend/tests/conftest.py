@@ -13,7 +13,6 @@ import json  # noqa: E402
 import os  # noqa: E402
 import uuid  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
-from typing import AsyncIterator  # noqa: E402
 from unittest.mock import AsyncMock, MagicMock, patch  # noqa: E402
 
 import pytest  # noqa: E402
@@ -41,6 +40,18 @@ def _fresh_kv():
     yield
     reset_kv()
     reset_job_queue()
+
+
+@pytest.fixture(autouse=True)
+def _reviews_off_without_a_database(request, monkeypatch):
+    """Whether writes are reviewed is stored in Neo4j, which unit tests do not have."""
+    if "neo4j_test_driver" in request.fixturenames:
+        return
+    from app.core.review_mode import ReviewMode
+
+    off = AsyncMock(return_value=ReviewMode.OFF)
+    monkeypatch.setattr("app.core.authorship.get_review_mode", off)
+    monkeypatch.setattr("app.workers.swarm_listener.get_review_mode", off)
 
 
 @pytest.fixture

@@ -40,6 +40,14 @@ export interface EpisodeInput {
   clearance_level?: number;
 }
 
+/** Nothing was stored. In a reviewed knowledge base, a person has to approve it first. */
+export interface PendingReview {
+  status: "pending_review";
+  agent_id: string;
+  proposal_id: string;
+  proposals: { id: string; duplicate: boolean }[];
+}
+
 export interface RecallOptions {
   limit?: number;
   federated?: boolean;
@@ -114,10 +122,9 @@ export class SpaiderClient {
   }
 
   rememberMany(episodes: EpisodeInput[]) {
-    return this.request<{ agent_id: string; episodes: { id: string; created: boolean }[] }>("POST", "/episodes", {
-      agent_id: this.kb(),
-      episodes,
-    });
+    return this.request<
+      { status?: undefined; agent_id: string; episodes: { id: string; created: boolean }[] } | PendingReview
+    >("POST", "/episodes", { agent_id: this.kb(), episodes });
   }
 
   /** Search memory with no LLM call. */
