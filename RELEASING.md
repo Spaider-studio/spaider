@@ -52,6 +52,13 @@ never silently point at different code.
 Tagging from the terminal works identically (`git tag v0.2.0 <sha> && git
 push origin v0.2.0`); you just won't get the notes page until you draft one.
 
+## Order when the CLI needs a new server
+
+`spaider init --native` installs the server from the tag `v<SERVER_VERSION>` (`cli/src/spaider_cli/lib/native.py`),
+which must always be the version in `backend/pyproject.toml`. So when both change: merge the server version first,
+publish the product release, and only then merge the bump of `cli/pyproject.toml`. The CLI release refuses to
+publish while the tag does not exist.
+
 ## Rehearsing
 
 Every release workflow has a **Run workflow** button whose `dry_run` input

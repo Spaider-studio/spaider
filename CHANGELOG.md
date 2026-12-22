@@ -11,14 +11,28 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
-Outdated and deleted facts stay gone. With **Supersede updates** switched on, a retired fact could still be read
-through several other paths, and a writer without edit rights could retire facts they were not allowed to change.
+## [0.6.0] - unreleased
+
+A person can review what agents want to remember, and SpAIder starts without Docker. Outdated and deleted facts
+stay gone: with **Supersede updates** switched on, a retired fact could still be read through several other paths,
+and a writer without edit rights could retire facts they were not allowed to change. No data migration.
+
+### Added
+- Reviews inside one knowledge base. With `spaider review mode contributors` (or `everyone`), a new statement
+  waits for approval and appears in no answer, search, graph view or export until then. A reviewer can accept,
+  reject, name what the statement replaces, and undo an approval with everything it changed. Off by default, so
+  nothing changes for existing knowledge bases. See [docs/review.md](docs/review.md).
+- Disputes, where a new fact contradicts one its author may not change, are settled in the same place.
+- `spaider review` for the command line, and `spaider review github`, which posts proposals to a GitHub issue or
+  pull request and acts on `/spaider approve <id>` from people with write access.
+- `spaider init --native` and `spaider up --native` run Neo4j and the API without Docker on Linux and macOS.
+- `spaider import FILE`, with `--into` and `--merge`.
+- `spaider init --review contributors` switches reviews on during setup.
 
 ### Security
 - A `contributor` could retire anyone's fact, including one above their clearance, by ingesting a sentence that
   contradicted it. Retiring now needs the same right as editing. A contributor can still retire facts they wrote;
-  otherwise the old fact stays, is marked as disputed, and a `fact_disputed` audit event is recorded. An editor
-  settles it by confirming the new statement. The rule also holds for queued, streamed, batch and Kafka ingest
+  otherwise the old fact stays and the contradiction waits as a dispute, see above. The rule also holds for queued, streamed, batch and Kafka ingest
   and for the sleep cycle, and facts above the writer's clearance are no longer shown to the judge model.
 - A `contributor` could overwrite any fact, relation or skill by sending its id to `POST /ingest/graph`. Those
   updates are now dropped unless the writer may edit or wrote the item.
@@ -38,11 +52,24 @@ through several other paths, and a writer without edit rights could retire facts
   answers, and its text in the audit log. All are now removed. `DELETE /node/{id}` reports `deleted_episodes` and
   `remaining_mentions`, the number of other stored texts that still contain the text or name.
 - `/recall` and semantic search could return nothing for a small knowledge base next to a much larger one.
+- An exported knowledge base came back changed: retired facts were current again, and clearance levels, dates,
+  authors, raw notes and settings were lost. The file now holds all of them. Importing only adds, never changes
+  an entry that exists, and adds nothing the second time.
+- Connectors failed in the Lite profile with "no such table", because their tables were only created when
+  Postgres was configured.
+- The prompt files were missing from a normal installation of the backend package.
+- Swarm answers were written with a German prompt.
 
 ### Changed
 - `GET /graph` leaves retired facts out. Pass `include_superseded=true` to get them, marked `superseded: true`.
 - `spaider mcp install` gives each client a `contributor` key, so a client no longer retires facts that another
   client wrote. Give a client the `editor` role if it should.
+- `spaider init` gives Claude Code a `contributor` key of its own too, instead of the knowledge base's editor key,
+  and running it again no longer replaces the key of an existing knowledge base. Keys that are already in use
+  stay valid. Run `spaider init` or `spaider mcp install` once so that reviews apply to Claude Code.
+- A write to a reviewed knowledge base answers `202` with `status: pending_review` and a `proposal_id`.
+- Neo4j no longer sends anonymous usage data to its vendor.
+- The README and the documentation no longer claim more than the published measurements show.
 
 ## [0.5.2] - 2026-11-30
 

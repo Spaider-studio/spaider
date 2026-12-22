@@ -57,6 +57,13 @@ jobs:
       - name: Twine check
         run: twine check cli/dist/*
 
+      - name: The server that `spaider init --native` installs must be released
+        if: ${{ inputs.dry_run != 'true' }}
+        run: |
+          version=$(sed -n 's/^SERVER_VERSION = "\(.*\)"$/\1/p' cli/src/spaider_cli/lib/native.py)
+          git ls-remote --exit-code --tags origin "refs/tags/v${version}" \
+            || { echo "Publish the release v${version} first, then run this again."; exit 1; }
+
       - name: Publish to PyPI
         if: ${{ inputs.dry_run != 'true' }}
         uses: pypa/gh-action-pypi-publish@release/v1
