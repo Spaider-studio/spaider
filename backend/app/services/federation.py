@@ -181,7 +181,10 @@ class FederationService:
             record = await (
                 await session.run(
                     """
-                    MATCH (g:FederationGrant {id: $id}) WHERE g.status IN $expected
+                    MATCH (g:FederationGrant {id: $id})
+                    // Reads take no lock, so write first and check the status while holding it.
+                    SET g.deciding = true REMOVE g.deciding
+                    WITH g WHERE g.status IN $expected
                     SET g += $fields, g.status = $status
                     RETURN properties(g) AS g
                     """,

@@ -33,6 +33,13 @@ NODE_FIELDS = ("label", "type", "description", "source_text", "properties", "emb
 _DISPLAY_FIELDS = tuple(field for field in NODE_FIELDS if field != "embedding")
 _MAX_NODES = 500
 _EXISTS = "__exists__"
+# Reads take no lock, so write first: a decision checks the status while holding
+# it, and a rejection and an approval cannot both succeed.
+_LOCKED_STATUS = """
+MATCH (k:KnowledgePR {id: $id})
+SET k.deciding = true REMOVE k.deciding
+RETURN k.status AS s
+"""
 
 
 def _now() -> str:
@@ -108,6 +115,7 @@ class KnowledgePRService:
             """
             MATCH (n:SpaiderNode {agent_id: $source})
             WHERE n.id IN $ids AND coalesce(n.clearance_level, 1) <= $clearance AND NOT n:SystemAgent
+              AND NOT coalesce(n.superseded, false)
             OPTIONAL MATCH (byId:SpaiderNode {id: n.id, agent_id: $target})
             OPTIONAL MATCH (byName:SpaiderNode {agent_id: $target, label: n.label, type: n.type})
             WITH n, byId, head(collect(byName)) AS byName
@@ -228,7 +236,9 @@ class KnowledgePRService:
             record = await (
                 await session.run(
                     """
-                    MATCH (k:KnowledgePR {id: $id, status: 'open'})
+                    MATCH (k:KnowledgePR {id: $id})
+                    SET k.deciding = true REMOVE k.deciding
+                    WITH k WHERE k.status = 'open'
                     SET k.status = 'rejected', k.rejected_by = $by, k.rejected_at = $now
                     RETURN properties(k) AS k
                     """,
@@ -266,7 +276,7 @@ class KnowledgePRService:
 
         async def _apply(tx) -> dict:
             seq = await self._lock_target(tx, kpr["target_kb"])
-            current = await _single(tx, "MATCH (k:KnowledgePR {id: $id}) RETURN k.status AS s", id=kpr_id)
+            current = await _single(tx, _LOCKED_STATUS, id=kpr_id)
             if current["s"] != "open":
                 raise HTTPException(status.HTTP_409_CONFLICT, detail="This Knowledge PR is no longer open.")
             await self._write_diff(tx, kpr, json.loads(kpr["diff"]), seq)
@@ -352,7 +362,7 @@ class KnowledgePRService:
 
         async def _undo(tx) -> tuple[dict, list[str]]:
             await self._lock_target(tx, kpr["target_kb"])
-            current = await _single(tx, "MATCH (k:KnowledgePR {id: $id}) RETURN k.status AS s", id=kpr_id)
+            current = await _single(tx, _LOCKED_STATUS, id=kpr_id)
             if current["s"] != "applied":
                 raise HTTPException(status.HTTP_409_CONFLICT, detail="Only an applied Knowledge PR can be reverted.")
             result = await tx.run(
