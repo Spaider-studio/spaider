@@ -67,6 +67,28 @@ docker exec spaider-clickhouse sh -c 'for t in text_log trace_log metric_log asy
 To see where the space is: `SELECT table, formatReadableSize(sum(bytes_on_disk)) FROM system.parts WHERE active
 GROUP BY database, table ORDER BY sum(bytes_on_disk) DESC LIMIT 10`.
 
+## Copy or restore one knowledge base
+
+```bash
+spaider export team.json
+spaider import team.json                  # restore it, if it no longer exists here
+spaider import team.json --merge          # add what is missing to the one it came from
+spaider import team.json --into <id>      # copy it into another one, under new ids
+```
+
+The file holds everything the memory believes and used to believe: retired facts stay retired, and dates,
+clearance levels, authors, raw notes and settings are kept. An import only adds. It never changes or removes an
+entry that exists, and importing the same file twice adds nothing the second time.
+
+- Importing needs an organization admin's key and does not wait for review.
+- Something you deleted after the export comes back with an import of the older file.
+- Open proposals, disputes and the records needed for undo are not in the file. Neither are keys.
+- An export contains only what the key's clearance allows.
+- Files written by 0.5 or earlier did not record which facts were retired. An import of one says so.
+
+This is no backup of the whole server. For that, stop SpAIder and copy the Neo4j data: the Docker volume, or
+`~/.spaider/native/data` without Docker.
+
 ## Serving the Studio from another host or port
 
 Most calls from the Studio go through its own proxy. Uploads, exports and long

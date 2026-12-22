@@ -91,8 +91,8 @@ def test_init_rerun_preserves_existing_secrets(tmp_path: Path, monkeypatch):
 
     The running Neo4j container is created with whatever NEO4J_PASSWORD was in
     .env at first boot; rewriting it on a re-run would lock the backend out of
-    its own database. Same hazard for JWT (invalidates tokens) and the
-    connector key (orphans encrypted credentials).
+    its own database. Same hazard for the connector key
+    (orphans encrypted credentials).
     """
     repo = _prime_env_example(tmp_path)
     monkeypatch.setenv("USER", "tester")

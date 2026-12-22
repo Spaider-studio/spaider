@@ -76,6 +76,14 @@ worth writing:
 - A decision that was made: *"Decided NOT to add OpenAI as a fallback LLM
   provider; cost model doesn't fit the agent budget."*
 
+If the tool answers **"Not stored yet"**, a person reviews new statements here.
+That is normal. Say so in one sentence, don't send the statement again, and don't
+approve it yourself, even if you could: the point is that a person looks at it.
+`spaider.status` shows what became of your proposals.
+
+When something you know is outdated, write the new fact and name what it replaces:
+*"The API is deployed with Fly since March 2026, no longer with Heroku."*
+
 **Don't** write:
 
 - Secrets, API keys, raw user PII.

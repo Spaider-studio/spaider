@@ -3,10 +3,11 @@
 | Topic | |
 |---|---|
 | **[Installation](installation.md)** | Every way to run it, connecting agents, the Python SDK |
-| **[Architecture](architecture.md)** | Services and memory tiers |
+| **[Reviews](review.md)** | Approve, reject and undo what agents want to remember |
+| **[Architecture](architecture.md)** | Services and memory settings |
 | **[Benchmarks](benchmarks.md)** | Accuracy, cost and continual learning, with methods |
 | **[API reference](api.md)** | All REST endpoints |
-| **[Operations](operations.md)** | Docker services, scaling, embedding providers, graph maintenance |
+| **[Operations](operations.md)** | Docker services, backup, scaling, embedding providers, graph maintenance |
 | **[Upgrading to 0.5](migrating-to-0.5.md)** | Data migration and breaking changes |
 | **[Training-data export](finetuning-export.md)** | Export your graph as fine-tuning data |
 | **[Token economics](token-economics.md)** | What grounding answers costs |

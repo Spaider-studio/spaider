@@ -5,10 +5,11 @@ git clone https://github.com/Spaider-studio/spaider.git
 cd spaider
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ./cli         # or: pipx install ./cli
-spaider init                 # interactive setup wizard
+spaider init                 # interactive setup wizard, with Docker
+spaider init --native        # the same without Docker (Linux and macOS)
 ```
 
-That's the whole flow. `spaider init` checks Docker, prompts for your LLM provider (OpenAI / Anthropic / Ollama) and validates the credentials (Ollama needs none), generates the JWT/connector/Neo4j secrets, writes `.env`, brings up `backend-api`, provisions a personal `dev-<USER>` agent, and adds the SpAIder server to Claude Code (`~/.claude.json`) plus the skill `~/.claude/skills/spaider/SKILL.md`, so Claude Code reflexively reaches for SpAIder. Restart Claude Code and you're done. (Re-running is safe: existing secrets are preserved.)
+`spaider init` asks for your LLM provider (OpenAI, Anthropic or Ollama) and checks the key, generates the database password and the other secrets, starts SpAIder, creates a knowledge base `dev-<USER>`, and connects Claude Code: the server in `~/.claude.json` and the skill in `~/.claude/skills/spaider/SKILL.md`. Claude Code gets a contributor key of its own, so [reviews](review.md) apply to it: add `--review contributors` to switch them on. Restart Claude Code and you're done. Running it again is safe: secrets and keys are kept.
 
 Run `spaider doctor` any time for a read-only audit of the install.
 
@@ -23,9 +24,26 @@ docker compose up -d          # latest by default; pin with SPAIDER_VERSION=<x.y
 
 The default compose builds the app images from source (`docker compose up --build`); the lines above pull the prebuilt images from GHCR instead.
 
+## Without Docker
+
+`spaider init --native` runs Neo4j and the API as ordinary processes of your user. It works on Linux and macOS, on x64 and ARM. On Windows, use Docker or WSL.
+
+```bash
+spaider init --native        # first time
+spaider up --native          # start again, for example after a restart of the machine
+spaider down                 # stop, your data stays
+spaider logs
+```
+
+- Everything is in `~/.spaider/native`, about 1.5 GB with an empty database. Your data is in `data`, the settings are in `.env`. Changed settings take effect with the next `spaider up --native`.
+- Neo4j 5.23 comes from `dist.neo4j.org` and is checked against a fixed checksum. Java comes from a Python package, so nothing is installed system-wide.
+- Both listen on this machine only. They need the ports 7474, 7687 and 8000.
+- Inside a checkout the API runs from that code, otherwise from the release that belongs to the CLI.
+- There is no Studio and no automatic start with the machine. For a server that a whole team uses, take Docker.
+
 ## Wire it into your coding agent
 
-`spaider init` wires Claude Code automatically. Any other MCP client takes one command, and you can name several at once:
+`spaider init` connects Claude Code. Any other MCP client takes one command, and you can name several at once:
 
 ```bash
 spaider mcp install                                    # Claude Code (default)
@@ -34,7 +52,7 @@ spaider mcp add gemini                                 # the MCP entry only, no 
 spaider doctor                                         # what is connected, how the key is held, which skills are current
 ```
 
-Every client gets **its own key**: one service account per client (`mcp-cursor`, `mcp-codex`, ...), created once and reused on later runs, so connecting a second client never breaks the first. `--rotate-key` replaces a client's key, `--api-key` uses one key for everything, and `--rotate-agent-key` is the old behavior of rotating the agent's own key.
+Every client gets **its own contributor key**: one service account per client (`mcp-cursor`, `mcp-codex`, ...), created once and reused on later runs, so connecting a second client never breaks the first. `--rotate-key` replaces a client's key, `--api-key` uses one key for everything, and `--rotate-agent-key` is the old behavior of rotating the agent's own key.
 
 | Client | User scope (`--scope user`, default) | Project scope (`--scope project`) | Skills folder it reads |
 |---|---|---|---|
@@ -115,7 +133,7 @@ Once `spaider init` completes:
 2. In a fresh session, ask Claude *"what do you remember about this project?"*. It should reach for `spaider.list_recent` and `spaider.query` on its own.
 3. Capture non-obvious learnings via `spaider.ingest_fact`. The skill file documents when each tool is appropriate, the feedback protocol (`spaider.feedback`), and how to fail gracefully when the backend is down.
 
-The skill file is the high-leverage half. Without it Claude Code sees `spaider.*` as just-another-tool; with it the LLM has explicit triggers for when to use each one. Source: [`cli/src/spaider_cli/skills/claude_code.md`](../cli/src/spaider_cli/skills/claude_code.md), free to copy and adapt for other AI tools.
+The skill tells the agent when to use which tool. Source: [`SKILL.md`](../cli/src/spaider_cli/skills/spaider/SKILL.md), free to copy and adapt for other AI tools.
 
 ## Python SDK
 
@@ -127,8 +145,8 @@ pip install spaider-client
 from spaider import Spaider
 
 sp = Spaider(api_key="sk-...", agent_id="my-agent")
-sp.ingest("Max Mustermann arbeitet bei Google.")
-answer = sp.query("Wo arbeitet Max?")
+sp.ingest("Priya Nair is the CEO of Zephyr Robotics.")
+answer = sp.query("Who runs Zephyr Robotics?")
 print(answer.text, answer.subgraph.nodes)
 
 # Fine-tuning dataset export
