@@ -7,9 +7,12 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 
+from app.core.authz import INSECURE_PRINCIPAL
 from app.core.jobs import drain_background
 from app.services.federation import FederationService, policy_predicate
+from app.services.knowledge_pr import KnowledgePRService
 from app.services.query_service import QueryService
 
 
@@ -110,6 +113,15 @@ async def test_two_decisions_cannot_both_win(auth_world, kbs):
         _post(auth_world, f"/grants/{grant['id']}/deny", auth_world.owner_key),
     )
     assert sorted((first.status_code, second.status_code)) == [200, 409]
+
+
+async def test_opposite_grant_decisions_never_both_succeed(auth_world):
+    """The status check used to run before the write lock, so about one pair in four both won."""
+    service = FederationService(auth_world.driver)
+    for number in range(40):
+        await _rows(auth_world, "CREATE (:FederationGrant {id: $id, source_kb: 'a', target_kb: 'b', status: 'requested', max_clearance: 1})", id=f"g{number}")
+        outcomes = await asyncio.gather(service.approve(INSECURE_PRINCIPAL, f"g{number}"), service.deny(INSECURE_PRINCIPAL, f"g{number}"), return_exceptions=True)
+        assert sum(isinstance(outcome, HTTPException) for outcome in outcomes) == 1, outcomes
 
 
 async def test_grants_stay_inside_the_org(auth_world, kbs):
@@ -477,6 +489,23 @@ async def test_a_kpr_is_applied_once_and_reverted_once(auth_world, kbs):
     assert (await _post(auth_world, f"/kpr/{kpr['id']}/approve", auth_world.owner_key)).status_code == 409
     await _revert(auth_world, kpr)
     assert (await _post(auth_world, f"/kpr/{kpr['id']}/revert", auth_world.owner_key)).status_code == 409
+
+
+async def test_a_retired_fact_cannot_be_proposed(auth_world, kbs):
+    """The copy in the target would have no retired flag, so it would be current again."""
+    await _node(auth_world, kbs.source["id"], "now", type="FACT")
+    await _node(auth_world, kbs.source["id"], "then", type="FACT", superseded=True)
+    kpr = await _kpr(auth_world, kbs, ["now", "then"])
+    assert [node["source_id"] for node in kpr["diff"]["nodes"]] == ["now"]
+
+
+async def test_an_approval_and_a_rejection_never_both_succeed(auth_world):
+    service = KnowledgePRService(auth_world.driver)
+    empty = '{"nodes": [], "edges": []}'
+    for number in range(60):
+        await _rows(auth_world, "CREATE (:KnowledgePR {id: $id, source_kb: 'a', target_kb: 'b', status: 'open', created_by: 'x', max_clearance: 1, diff: $diff})", id=f"k{number}", diff=empty)
+        outcomes = await asyncio.gather(service.approve(INSECURE_PRINCIPAL, f"k{number}"), service.reject(INSECURE_PRINCIPAL, f"k{number}"), return_exceptions=True)
+        assert sum(isinstance(outcome, HTTPException) for outcome in outcomes) == 1, outcomes
 
 
 async def test_concurrent_approvals_apply_once(auth_world, kbs):
