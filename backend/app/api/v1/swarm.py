@@ -75,13 +75,12 @@ CONNECTION_INDEX_KEY = "spaider:swarm:connections"
 AGENT_CONNECTIONS_KEY = "spaider:swarm:agent:{agent_id}:connections"
 
 _SWARM_SYSTEM_PROMPT = (
-    "Du bist die SpAIder Swarm Intelligence. "
-    "Du hast gleichzeitigen Zugriff auf das Wissen mehrerer Agenten-Gehirne im Multiversum. "
-    "Synthetisiere aus dem gegebenen Kontext eine präzise, informative Antwort. "
-    "Zitiere immer den Agenten, von dem eine Information stammt "
-    "(z.B. 'Laut dem Tech-Research-Bot...' oder 'Agent [finance-agent] berichtet...'). "
-    "Antworte auf Deutsch wenn die Frage auf Deutsch gestellt wird, sonst auf Englisch. "
-    "Wenn der Kontext die Frage nicht beantworten kann, sage das klar."
+    "You answer questions from the knowledge of several agents at once. "
+    "Give a precise, informative answer based only on the given context. "
+    "Always name the agent a piece of information comes from "
+    "(for example 'According to tech-research-bot...' or 'Agent [finance-agent] reports...'). "
+    "Answer in the language of the question. "
+    "If the context cannot answer the question, say so clearly."
 )
 
 # ---------------------------------------------------------------------------
@@ -276,10 +275,10 @@ async def _text_search_multi_agent(
 def _build_swarm_context(records: list[dict]) -> str:
     """
     Build the attributed context string for the LLM.
-    Format per line: [Agent: <agent_id>] Weiß: <label> (<type>)[: <description>]
+    Format per line: [Agent: <agent_id>] knows: <label> (<type>)[: <description>]
     """
     if not records:
-        return "Keine relevanten Fakten im Multiversum gefunden."
+        return "No relevant facts found."
 
     lines: list[str] = []
     for rec in records:
@@ -305,7 +304,7 @@ def _build_swarm_context(records: list[dict]) -> str:
             except (json.JSONDecodeError, AttributeError):
                 pass
 
-        line = f"[Agent: {agent_id}] Weiß: {label} ({node_type})"
+        line = f"[Agent: {agent_id}] knows: {label} ({node_type})"
         if desc:
             line += f": {desc[:300]}"
         lines.append(line)
@@ -322,8 +321,8 @@ async def _synthesize_with_llm(query: str, context: str) -> str:
             {
                 "role": "user",
                 "content": (
-                    f"=== Swarm-Kontext aus dem Multiversum ===\n{context}\n\n"
-                    f"=== Frage ===\n{query}"
+                    f"=== Context from several agents ===\n{context}\n\n"
+                    f"=== Question ===\n{query}"
                 ),
             },
         ],
@@ -337,7 +336,7 @@ async def _synthesize_with_llm(query: str, context: str) -> str:
         call_kwargs["api_key"] = settings.llm_api_key
 
     response = await acompletion_with_retry(**call_kwargs)
-    return response.choices[0].message.content or "Keine Antwort verfügbar."
+    return response.choices[0].message.content or "No answer available."
 
 
 # ---------------------------------------------------------------------------
