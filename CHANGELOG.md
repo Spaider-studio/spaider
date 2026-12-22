@@ -11,6 +11,39 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+Outdated and deleted facts stay gone. With **Supersede updates** switched on, a retired fact could still be read
+through several other paths, and a writer without edit rights could retire facts they were not allowed to change.
+
+### Security
+- A `contributor` could retire anyone's fact, including one above their clearance, by ingesting a sentence that
+  contradicted it. Retiring now needs the same right as editing. A contributor can still retire facts they wrote;
+  otherwise the old fact stays, is marked as disputed, and a `fact_disputed` audit event is recorded. An editor
+  settles it by confirming the new statement. The rule also holds for queued, streamed, batch and Kafka ingest
+  and for the sleep cycle, and facts above the writer's clearance are no longer shown to the judge model.
+- A `contributor` could overwrite any fact, relation or skill by sending its id to `POST /ingest/graph`. Those
+  updates are now dropped unless the writer may edit or wrote the item.
+- An ingest response could contain the properties of an existing entity above the caller's clearance.
+- Approving and denying a sharing request at the same moment could both succeed, and so could approving and
+  rejecting a Knowledge PR, which left an applied change marked as rejected and impossible to revert.
+
+### Fixed
+- A retired fact was still returned by `/recall` and `spaider.recall` (as the raw episode), by
+  `spaider.list_recent`, by `/graph`, the multiverse view, swarm search and the training exports, and reached
+  the answering model through the "Relationships" section and the copy of the sentence kept on each entity.
+- One outdated sentence hid the whole document it came from. Now only that sentence is cut.
+- Clearing an outdated description ignored other facts that still supported it, and left a second copy behind.
+- Saved answers and compaction summaries built on a retired fact are dropped or rebuilt.
+- Proposing a retired fact in a Knowledge PR made it current again in the target.
+- Deleting a fact left its raw episode, the relations extracted from it, saved answers that cited it, cached
+  answers, and its text in the audit log. All are now removed. `DELETE /node/{id}` reports `deleted_episodes` and
+  `remaining_mentions`, the number of other stored texts that still contain the text or name.
+- `/recall` and semantic search could return nothing for a small knowledge base next to a much larger one.
+
+### Changed
+- `GET /graph` leaves retired facts out. Pass `include_superseded=true` to get them, marked `superseded: true`.
+- `spaider mcp install` gives each client a `contributor` key, so a client no longer retires facts that another
+  client wrote. Give a client the `editor` role if it should.
+
 ## [0.5.2] - 2026-11-30
 
 Connecting coding clients: one setup for nine MCP clients, a key of its own per client and none in a repository,
