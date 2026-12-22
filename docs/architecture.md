@@ -46,7 +46,7 @@ Human memory isn't one thing. A working memory keeps the current state and lets 
 | **Working** (short-term) | on | Working | daily / hourly |
 
 - **Synaptic Memory** reinforces the facts an agent actually uses and lets unused ones decay (Hebbian weights on the graph edges).
-- **Supersede updates** decides what happens on a contradiction. An *archive* agent keeps both "Idris was CEO" and "Priya is CEO", the full history. A *working* agent supersedes the stale fact, so retrieval returns only the current answer.
+- **Supersede updates** decides what happens on a contradiction. An *archive* agent keeps both "Idris was CEO" and "Priya is CEO", the full history. A *working* agent supersedes the stale fact, so retrieval returns only the current answer. The outdated sentence is retired everywhere it was stored: the fact, the raw episode, copies on entities, summaries and saved answers. In a longer text only that sentence is cut. History stays readable through `as_of`. Retiring needs the same right as editing: a `contributor` can retire only facts they wrote, and otherwise the old fact stays and is marked as disputed in the audit log.
 - **Hibernation** consolidates the graph on a schedule (prune orphans, fuse duplicates), the way sleep consolidates memory.
 
 Same facts in, different memory out: ask *"who is the CEO?"* and the archive agent answers *"Idris Kane and Priya Nair"* while the working agent answers *"Priya Nair."*
