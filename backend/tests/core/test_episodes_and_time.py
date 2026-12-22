@@ -14,7 +14,7 @@ from app.models.schemas import Edge, GraphPayload, Node
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.graph_service import GraphService
 from app.services.query_service import QueryService
-from app.services.supersession import _MARK_CYPHER
+from app.services.supersession import _RETIRE_EDGES
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -176,7 +176,7 @@ async def _edge(graph, edge_id: str = "e1") -> dict:
 
 async def _supersede(graph, at: str) -> None:
     async with graph._driver.session() as session:
-        await session.run(_MARK_CYPHER, items=[{"edge_id": "e1", "text": ""}], new_id="e2", aid="kb", now=at)
+        await session.run(_RETIRE_EDGES, ids=["e1"], new_id="e2", aid="kb", now=at)
 
 
 async def test_new_edge_gets_both_timelines(graph):

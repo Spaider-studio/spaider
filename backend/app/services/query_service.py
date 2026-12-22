@@ -808,6 +808,8 @@ class QueryService:
                       AND coalesce(a.clearance_level, $cd) <= $clr
                       AND coalesce(b.clearance_level, $cd) <= $clr
                       AND NOT coalesce(r.superseded, false)
+                      AND all(n IN [a, b] WHERE NOT coalesce(n.superseded, false)
+                              AND coalesce(n.status, 'active') = 'active')
                       AND any(s IN $fed_sources WHERE s.kb = r.agent_id
                               AND (s.relation_types IS NULL OR r.relation IN s.relation_types))
                       AND any(s IN $fed_sources WHERE s.kb = a.agent_id

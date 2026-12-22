@@ -631,9 +631,21 @@
             "title": "Deleted Edges",
             "type": "integer"
           },
+          "deleted_episodes": {
+            "default": 0,
+            "description": "Raw episodes and saved answers deleted with the fact.",
+            "title": "Deleted Episodes",
+            "type": "integer"
+          },
           "deleted_node_id": {
             "title": "Deleted Node Id",
             "type": "string"
+          },
+          "remaining_mentions": {
+            "default": 0,
+            "description": "Other stored texts, visible to the caller, that still contain the deleted text or name.",
+            "title": "Remaining Mentions",
+            "type": "integer"
           },
           "success": {
             "title": "Success",
@@ -1716,6 +1728,12 @@
             "additionalProperties": true,
             "title": "Properties",
             "type": "object"
+          },
+          "superseded": {
+            "default": false,
+            "description": "Retired: a later fact replaced it. Ignored on write.",
+            "title": "Superseded",
+            "type": "boolean"
           },
           "type": {
             "default": "OTHER",
@@ -7009,6 +7027,18 @@
             }
           },
           {
+            "description": "Also return retired facts, marked with superseded=true.",
+            "in": "query",
+            "name": "include_superseded",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also return retired facts, marked with superseded=true.",
+              "title": "Include Superseded",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Api-Key",
             "required": false,
@@ -8535,7 +8565,7 @@
     },
     "/api/v1/node/{node_id}": {
       "delete": {
-        "description": "GDPR killswitch: permanently delete a node and all its relationships.\n\nRequires the editor role on the KB that owns the node. Every deletion is\nwritten to the audit log.",
+        "description": "Permanently delete a node and all its relationships.\n\nDeleting a FACT also deletes the raw episode it came from, the relations and\ncopies extracted from it, and saved answers that cited it. Deleting an entity\nremoves the entity only: ``remaining_mentions`` counts the stored texts that\nstill name it.\n\nRequires the editor role on the KB that owns the node. Every deletion is\nwritten to the audit log, without the deleted text.",
         "operationId": "delete_node_api_v1_node__node_id__delete",
         "parameters": [
           {

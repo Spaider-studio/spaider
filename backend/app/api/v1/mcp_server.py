@@ -71,6 +71,7 @@ import mcp.types as mcp_types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
+from app.core.authorship import author_for
 from app.core.authz import Action, Principal, authorize, resolve_token
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
@@ -441,6 +442,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
                     session_id=arguments.get("session_id"),
                     idempotency_key=arguments.get("idempotency_key"),
                     source="mcp",
+                    author=await author_for(principal, agent_id),
                 )
             ],
         )
@@ -517,6 +519,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         cypher = (
             "MATCH (n:SpaiderNode {agent_id: $agent_id}) "
             f"WHERE n.created_at IS NOT NULL AND coalesce(n.clearance_level, 1) <= {int(principal.clearance_level)} "
+            "AND NOT coalesce(n.superseded, false) AND coalesce(n.status, 'active') = 'active' "
             "RETURN n.label AS label, n.type AS type, n.created_at AS created_at "
             "ORDER BY n.created_at DESC "
             f"LIMIT {limit}"

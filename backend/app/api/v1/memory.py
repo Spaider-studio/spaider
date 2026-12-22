@@ -7,6 +7,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.authorship import author_for
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.graph_service import get_graph_service
@@ -82,6 +83,7 @@ async def write_episodes(body: EpisodeBatch, auth: Principal = Depends(get_princ
     await authorize(auth, agent_id, Action.WRITE)
     if max(item.clearance_level for item in body.episodes) > auth.clearance_level:
         raise HTTPException(status_code=403, detail="Cannot write above your own clearance.")
+    author = await author_for(auth, agent_id)
     episodes = [
         EpisodeInput(
             content=item.content,
@@ -93,6 +95,7 @@ async def write_episodes(body: EpisodeBatch, auth: Principal = Depends(get_princ
             location=item.location.to_location() if item.location else None,
             metadata=item.metadata,
             clearance_level=item.clearance_level,
+            author=author,
         )
         for item in body.episodes
     ]

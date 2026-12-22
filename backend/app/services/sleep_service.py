@@ -22,6 +22,7 @@ from typing import Awaitable, Callable, Optional
 import numpy as np
 
 from app.config import settings
+from app.core.authorship import Author, Origin
 from app.core.hashing import hash_embed
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
@@ -288,7 +289,8 @@ class SleepOrchestrator:
               AND coalesce(e.next_attempt_at, '') <= $now
               AND e.recorded_at <= $settled
             RETURN e.id AS id, e.content AS content, e.source AS source,
-                   coalesce(e.extract_attempts, 0) AS attempts, coalesce(e.clearance_level, 1) AS clearance
+                   coalesce(e.extract_attempts, 0) AS attempts, coalesce(e.clearance_level, 1) AS clearance,
+                   {id: e.author_id, clearance: e.author_clearance, can_edit: e.author_can_edit} AS author
             ORDER BY e.recorded_at LIMIT $limit
             """,
             kb=agent_id,
@@ -310,6 +312,7 @@ class SleepOrchestrator:
                     episode_id=row["id"],
                     clearance=row["clearance"],
                     caller_context="sleep",
+                    author=Author.from_dict(row["author"]),
                 )
                 await pipeline.commit(prepared)
                 extracted += 1
@@ -350,7 +353,8 @@ class SleepOrchestrator:
               AND NOT coalesce(r.superseded, false)
               AND coalesce(r.relation, '') <> 'MENTIONS'
             RETURN r.id AS id, r.relation AS relation, a.id AS source, b.id AS target,
-                   a.label AS subject, b.label AS object, coalesce(r.properties, '{}') AS properties
+                   a.label AS subject, b.label AS object, coalesce(r.properties, '{}') AS properties,
+                   {id: r.author_id, clearance: r.author_clearance, can_edit: r.author_can_edit} AS author
             ORDER BY coalesce(r.recorded_at, r.created_at) LIMIT $limit
             """,
             kb=agent_id,
@@ -368,7 +372,10 @@ class SleepOrchestrator:
                 target_id=row["target"],
                 properties=props,
             )
-            superseded += await resolve_supersession(self._driver, agent_id, SimpleNamespace(edges=[edge]))
+            origin = Origin(author=Author.from_dict(row["author"]))
+            superseded += await resolve_supersession(
+                self._driver, agent_id, SimpleNamespace(edges=[edge], _origin=origin)
+            )
         return {"checked": len(rows), "superseded": superseded}
 
     # ── 3-6. Fusion, decay, archive, prune ────────────────────────────────
@@ -605,6 +612,7 @@ class SleepOrchestrator:
             MATCH (e:Episode {agent_id: $kb})
             WHERE (e.status = 'extracted' OR e.kind IN ['query', 'answer'])
               AND e.status <> 'compacted' AND e.kind <> 'compaction'
+              AND NOT coalesce(e.superseded, false)
               AND e.occurred_at < $cutoff
             RETURN e.id AS id, e.content AS content, e.session_id AS session_id,
                    substring(e.occurred_at, 0, 10) AS day, e.clearance_level AS clearance

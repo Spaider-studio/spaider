@@ -15,6 +15,7 @@ from aiokafka import AIOKafkaProducer
 from aiokafka.errors import KafkaError
 
 from app.config import settings
+from app.core.authorship import Author
 from app.logging_context import request_id_var
 
 logger = logging.getLogger(__name__)
@@ -86,9 +87,13 @@ class KafkaProducerService:
         agent_id: Optional[str] = None,
         source: Optional[str] = None,
         metadata: Optional[dict] = None,
+        author: Optional[Author] = None,
     ) -> str:
         """
         Publish a raw-text ingest event to the ingest topic.
+
+        ``author`` limits what the consumer may retire on this text's behalf.
+        Connectors run for the KB itself and pass none.
 
         Returns:
             message_id: A unique identifier for the produced message.
@@ -108,6 +113,7 @@ class KafkaProducerService:
             "text": text,
             "source": source,
             "metadata": metadata or {},
+            "author": author.as_dict() if author else None,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "schema_version": "1.0",
         }

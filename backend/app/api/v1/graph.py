@@ -52,6 +52,9 @@ async def get_graph(
     as_of: Optional[datetime] = Query(
         default=None, description="Show the graph as it stood at this time."
     ),
+    include_superseded: bool = Query(
+        default=False, description="Also return retired facts, marked with superseded=true."
+    ),
     auth: Principal = Depends(get_principal),
 ):
     """
@@ -78,7 +81,7 @@ async def get_graph(
     try:
         payload = await graph.get_full_graph(
             agent_id=agent_id, limit=limit, offset=offset, as_of=to_utc_iso(as_of),
-            max_clearance=auth.clearance_level,
+            max_clearance=auth.clearance_level, include_superseded=include_superseded,
         )
         nodes = payload.nodes
         edges = payload.edges
@@ -90,6 +93,7 @@ async def get_graph(
                 "type": n.type,
                 "properties": n.properties,
                 "agent_id": n.agent_id,
+                "superseded": n.superseded,
                 "created_at": n.created_at.isoformat() if hasattr(n, "created_at") and n.created_at else None,
             }
             for n in nodes

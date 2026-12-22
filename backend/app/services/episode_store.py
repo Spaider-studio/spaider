@@ -15,8 +15,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.core.authorship import Author
 from app.core.hashing import hash_embed
 from app.core.temporal import to_utc_iso
+from app.core.vector_index import window_was_full
 
 
 @dataclass
@@ -51,6 +53,7 @@ class EpisodeInput:
     location: Optional[Location] = None
     metadata: dict[str, Any] = field(default_factory=dict)
     clearance_level: int = 1
+    author: Optional[Author] = None
 
 
 _WRITE = """
@@ -62,6 +65,8 @@ ON CREATE SET
     e.occurred_at = row.occurred_at, e.recorded_at = $now, e.status = 'new',
     e.hash_embedding = row.embedding, e.metadata = row.metadata,
     e.clearance_level = row.clearance_level,
+    e.author_id = row.author_id, e.author_clearance = row.author_clearance,
+    e.author_can_edit = row.author_can_edit,
     e.location = CASE WHEN row.location IS NULL THEN null ELSE point(row.location) END
 RETURN e.id AS id, e.id = row.id AS created
 """
@@ -71,6 +76,9 @@ _FIELDS = (
     "e.source AS source, e.occurred_at AS occurred_at, e.recorded_at AS recorded_at, "
     "e.metadata AS metadata, e.clearance_level AS clearance_level"
 )
+
+
+_CURRENT = "e.status <> 'compacted' AND NOT coalesce(e.superseded, false)"
 
 
 def _row(record: Any) -> dict:
@@ -100,6 +108,9 @@ class EpisodeStore:
                 "embedding": hash_embed(episode.content),
                 "metadata": json.dumps(episode.metadata, default=str),
                 "clearance_level": episode.clearance_level,
+                "author_id": episode.author.id if episode.author else None,
+                "author_clearance": episode.author.clearance if episode.author else None,
+                "author_can_edit": episode.author.can_edit if episode.author else None,
                 "location": episode.location.as_point() if episode.location else None,
             })
 
@@ -120,7 +131,7 @@ class EpisodeStore:
             result = await session.run(
                 f"""
                 MATCH (e:Episode {{agent_id: $agent_id}})
-                WHERE e.clearance_level <= $max_clearance AND e.status <> 'compacted'
+                WHERE e.clearance_level <= $max_clearance AND {_CURRENT}
                 RETURN {_FIELDS}
                 ORDER BY e.occurred_at DESC LIMIT $limit
                 """,
@@ -132,20 +143,35 @@ class EpisodeStore:
         self, agent_id: str, text: str, *, limit: int = 10, max_clearance: int = 5
     ) -> list[dict]:
         """Nearest episodes by hash embedding. Matches wording, not meaning."""
+        window, embedding = max(limit * 20, 200), hash_embed(text)
         async with self._driver.session() as session:
             # The vector index cannot pre-filter by KB, so overfetch.
             result = await session.run(
                 f"""
                 CALL db.index.vector.queryNodes('episode_hash_embedding', $k, $embedding)
                 YIELD node AS e, score
-                WHERE e.agent_id = $agent_id AND e.clearance_level <= $max_clearance AND e.status <> 'compacted'
+                WHERE e.agent_id = $agent_id AND e.clearance_level <= $max_clearance AND {_CURRENT}
                 RETURN {_FIELDS}, score
                 ORDER BY score DESC LIMIT $limit
                 """,
-                k=max(limit * 20, 200), embedding=hash_embed(text),
+                k=window, embedding=embedding,
                 agent_id=agent_id, limit=limit, max_clearance=max_clearance,
             )
-            return [_row(record) async for record in result]
+            rows = [_row(record) async for record in result]
+            if len(rows) < limit and await window_was_full(session, "episode_hash_embedding", window, embedding):
+                # Other KBs filled the window; search this one exactly.
+                result = await session.run(
+                    f"""
+                    MATCH (e:Episode {{agent_id: $agent_id}})
+                    WHERE e.clearance_level <= $max_clearance AND {_CURRENT}
+                    WITH e, vector.similarity.cosine(e.hash_embedding, $embedding) AS score
+                    ORDER BY score DESC LIMIT $limit
+                    RETURN {_FIELDS}, score
+                    """,
+                    embedding=embedding, agent_id=agent_id, limit=limit, max_clearance=max_clearance,
+                )
+                rows = [_row(record) async for record in result]
+            return rows
 
     async def near(
         self,
@@ -162,7 +188,7 @@ class EpisodeStore:
                 f"""
                 MATCH (e:Episode {{agent_id: $agent_id}})
                 WHERE point.distance(e.location, point($center)) <= $radius
-                  AND e.clearance_level <= $max_clearance AND e.status <> 'compacted'
+                  AND e.clearance_level <= $max_clearance AND {_CURRENT}
                 WITH e, point.distance(e.location, point($center)) AS distance
                 RETURN {_FIELDS}, distance
                 ORDER BY distance ASC LIMIT $limit
