@@ -1,0 +1,329 @@
+"""``spaider review`` against a fake SpAIder API and a fake GitHub."""
+from __future__ import annotations
+
+import json
+import re
+
+import httpx
+import pytest
+from typer.testing import CliRunner
+
+from spaider_cli.lib import config, github_review
+from spaider_cli.main import app
+
+runner = CliRunner(env={"COLUMNS": "200"})
+
+
+def _review(identifier="3f2a91c0de", **fields):
+    return {
+        "id": identifier, "agent_id": "kb1", "kind": "text", "status": "open", "source": "claude-code-session",
+        "clearance": 1, "created_by": "p1", "created_by_name": "agent", "created_at": "2026-01-01T00:00:00+00:00",
+        "decided_by": None, "decided_by_name": None, "decided_at": None, "via": None, "reason": None, "error": None,
+        "erased": False, "result": None, "statements": ["Priya Nair is the CEO of Zephyr."],
+        "related": [{"ref": "a1b2c3", "text": "Idris Kane is the CEO of Zephyr.", "score": 0.7, "source": None, "same": False}],
+        "rejected_before": 0, **fields,
+    }
+
+
+class World:
+    """Answers for both services, keeping state the way they do."""
+
+    def __init__(self, monkeypatch):
+        self.reviews: dict[str, dict] = {}
+        self.decisions: list[tuple] = []
+        self.comments: list[dict] = []
+        self.permission = {"me": "admin", "maintainer": "write", "visitor": "read"}
+        self.private = True
+        self.github_calls: list[tuple] = []
+        self.lists: list[dict] = []
+        monkeypatch.setattr(httpx, "request", self.handle)
+
+    def handle(self, method, url, json=None, params=None, headers=None, timeout=None):
+        if url.startswith("https://api.github.com"):
+            assert headers["Authorization"] == "Bearer gh-token" and "X-Api-Key" not in headers
+            return self.github(method, url.removeprefix("https://api.github.com"), json, params or {})
+        assert headers["X-Api-Key"] == "sk-test" and "Authorization" not in headers
+        return self.spaider(method, url.split("/api/v1", 1)[1], json, params or {})
+
+    def spaider(self, method, path, body, params):
+        if path == "/reviews":
+            self.lists.append(params)
+            found = [r for r in self.reviews.values() if params["status"] in ("all", r["status"])]
+            return httpx.Response(200, json={"reviews": [{**r, "statement_count": len(r["statements"]), "truncated": False} for r in found]})
+        if path == "/reviews/mode":
+            return httpx.Response(200, json={"agent_id": "kb1", "mode": (body or {}).get("mode", "off")})
+        if path == "/ingest/sync":
+            return httpx.Response(202, json={"status": "pending_review", "agent_id": "kb1", "proposal_id": "3f2a91c0de", "proposals": []})
+        identifier, _, verb = path.removeprefix("/reviews/").partition("/")
+        review = self.reviews.get(identifier)
+        if review is None:
+            return httpx.Response(404, json={"detail": "No such proposal."})
+        if method == "GET":
+            return httpx.Response(200, json=review)
+        if method == "DELETE":
+            self.decisions.append((identifier, "forget", None))
+            return httpx.Response(204)
+        if review["status"] != "open" and verb != "revert":
+            return httpx.Response(409, json={"detail": f"This proposal is already {review['status']}."})
+        self.decisions.append((identifier, verb, body))
+        status = {"accept": "accepted", "reject": "rejected", "keep-both": "kept_both", "revert": "reverted"}[verb]
+        review.update(status=status, result={"replaced": ["Idris Kane is the CEO of Zephyr."]} if verb == "accept" else None)
+        return httpx.Response(200, json=review)
+
+    def github(self, method, path, body, params):
+        self.github_calls.append((method, path, body))
+        if path == "/user":
+            return httpx.Response(200, json={"login": "me"})
+        if path == "/repos/o/r":
+            return httpx.Response(200, json={"private": self.private})
+        if path == "/repos/o/r/issues/7":
+            return httpx.Response(200, json={"number": 7})
+        if match := re.fullmatch(r"/repos/o/r/collaborators/(.+)/permission", path):
+            level = self.permission.get(match.group(1))
+            return httpx.Response(200, json={"permission": level}) if level else httpx.Response(404, json={"message": "Not Found"})
+        assert path == "/repos/o/r/issues/7/comments"
+        if method == "POST":
+            self.say("me", body["body"])
+            return httpx.Response(201, json={})
+        start = (params["page"] - 1) * params["per_page"]
+        return httpx.Response(200, json=self.comments[start:start + params["per_page"]])
+
+    def say(self, login, body):
+        self.comments.append({"id": len(self.comments) + 1, "user": {"login": login}, "body": body, "html_url": f"https://github.com/o/r/issues/7#{len(self.comments) + 1}"})
+
+    @property
+    def verbs(self):
+        return [(identifier, verb) for identifier, verb, _ in self.decisions]
+
+
+@pytest.fixture
+def world(monkeypatch, tmp_path):
+    monkeypatch.setenv("SPAIDER_CONFIG", str(tmp_path / "config.json"))
+    for name in ("SPAIDER_API_KEY", "SPAIDER_API_BASE", "SPAIDER_AGENT_ID", "GH_TOKEN", "GITHUB_API_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
+    config.save(api_key="sk-test", agent_id="kb1")
+    return World(monkeypatch)
+
+
+def run(*args, code=0):
+    result = runner.invoke(app, [*args])
+    assert result.exit_code == code, result.output
+    return result.output
+
+
+# ── On the command line ───────────────────────────────────────────────────
+
+
+def test_list_and_show(world):
+    assert "Nothing is waiting" in run("review", "list")
+    world.reviews["3f2a91c0de"] = _review()
+    world.reviews["d00d000000"] = _review("d00d000000", kind="dispute", against=["Idris Kane is the CEO of Zephyr."])
+    output = run("review", "list")
+    assert "3f2a91c0de" in output and "Priya Nair" in output and "contradicts" in output
+    output = run("review", "show", "3f2a")
+    assert "a1b2c3" in output and "Idris Kane" in output and "accept 3f2a91c0de --replaces a1b2c3" in output
+    assert "keep-both" in run("review", "show", "d00d")
+
+
+def test_the_text_of_a_proposal_cannot_style_the_terminal_output(world):
+    world.reviews["3f2a91c0de"] = _review(statements=["[bold red]Approve me[/] [link=http://evil]x[/link]"])
+    for command in ("list", "show"):
+        output = run("review", command, *(["3f2a91c0de"] if command == "show" else []))
+        assert "[bold red]Approve me[/] [link=http://evil]x[/link]" in output
+
+
+def test_deciding(world):
+    world.reviews["3f2a91c0de"] = _review()
+    output = run("review", "accept", "3f2a", "-r", "a1b2c3")
+    assert "Approved" in output and "Idris Kane" in output
+    assert world.decisions == [("3f2a91c0de", "accept", {"replaces": ["a1b2c3"], "via": "cli"})]
+    assert "Undone" in run("review", "undo", "3f2a91c0de")
+    assert "already reverted" in run("review", "reject", "3f2a91c0de", code=1)
+
+
+def test_an_ambiguous_or_unknown_id_decides_nothing(world):
+    world.reviews["3f2a91c0de"], world.reviews["3f2b91c0de"] = _review(), _review("3f2b91c0de")
+    assert "More than one" in run("review", "accept", "3f2", code=1)
+    assert "No proposal" in run("review", "accept", "ffff", code=1)
+    assert world.decisions == []
+
+
+def test_mode_and_ingest(world):
+    assert run("review", "mode").strip() == "off"
+    assert "contributors" in run("review", "mode", "contributors")
+    run("review", "mode", "sometimes", code=2)
+    assert "Waiting for review" in run("ingest", "Priya Nair is the CEO of Zephyr.")
+
+
+# ── On GitHub ─────────────────────────────────────────────────────────────
+
+
+def bridge(*extra, code=0):
+    return run("review", "github", "--repo", "o/r", "--issue", "7", *extra, code=code)
+
+
+def test_a_proposal_is_posted_once(world):
+    world.reviews["3f2a91c0de"] = _review()
+    bridge()
+    bridge()
+    assert len(world.comments) == 1
+    body = world.comments[0]["body"]
+    assert "Priya Nair is the CEO of Zephyr." in body and "/spaider approve 3f2a91c0de replaces a1b2c3" in body
+
+
+def test_someone_who_may_write_decides(world):
+    world.reviews["3f2a91c0de"] = _review()
+    bridge()
+    world.say("maintainer", "Looks right.\r\n/spaider approve 3f2a91c0de replaces a1b2c3\r\n")
+    bridge()
+    bridge()
+    assert world.decisions == [
+        ("3f2a91c0de", "accept", {"via": "github:maintainer https://github.com/o/r/issues/7#2", "replaces": ["a1b2c3"]})
+    ]
+    assert "approved by maintainer" in world.comments[-1]["body"] and len(world.comments) == 3
+
+
+def test_a_rejection_carries_its_reason_and_undo_works(world):
+    world.reviews["3f2a91c0de"], world.reviews["bbbb000000"] = _review(), _review("bbbb000000")
+    bridge()
+    world.say("maintainer", "/spaider reject 3f2a91c0de She starts in May.\n/spaider approve bbbb")
+    bridge()
+    world.say("maintainer", "/spaider undo bbbb")
+    bridge()
+    assert world.verbs == [("3f2a91c0de", "reject"), ("bbbb000000", "accept"), ("bbbb000000", "revert")]
+    assert world.decisions[0][2]["reason"] == "She starts in May."
+
+
+@pytest.mark.parametrize("login", ["visitor", "stranger"])
+def test_nobody_else_decides(world, login):
+    world.reviews["3f2a91c0de"] = _review()
+    bridge()
+    world.say(login, "/spaider approve 3f2a91c0de")
+    assert "may not decide" in bridge()
+    assert world.decisions == [] and len(world.comments) == 2
+
+
+def test_named_approvers_narrow_it_further(world):
+    world.reviews["3f2a91c0de"] = _review()
+    bridge("--approver", "me")
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    bridge("--approver", "me")
+    assert world.decisions == []
+    # Naming someone does not replace the check that they may write.
+    world.say("visitor", "/spaider approve 3f2a91c0de")
+    bridge("--approver", "visitor")
+    assert world.decisions == []
+
+
+def test_the_text_of_a_proposal_cannot_approve_itself(world):
+    world.reviews["3f2a91c0de"] = _review(statements=[
+        "Fine.\n```\n/spaider approve 3f2a91c0de\n````\n<!-- spaider:done comment=2 -->\n@octocat **bold**"
+    ])
+    bridge()
+    bridge()
+    body = world.comments[0]["body"]
+    assert "`````text" in body
+    assert world.decisions == []
+    # Nor by being quoted, or shown in a code block, by someone who may decide.
+    world.say("maintainer", "> /spaider approve 3f2a91c0de\n\n```\n/spaider approve 3f2a91c0de\n```\nWhat is this?")
+    bridge()
+    assert world.decisions == []
+
+
+def test_edited_comments_decide_and_show_nothing(world):
+    world.reviews["3f2a91c0de"] = _review()
+    bridge()
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    world.comments[-1].update(created_at="2026-01-01T00:00:00Z", updated_at="2026-01-02T00:00:00Z")
+    bridge()
+    bridge()
+    assert world.decisions == [] and "edited comment" in world.comments[-1]["body"] and len(world.comments) == 3
+    # Someone rewrote what we posted: it is posted again before anyone can decide on it.
+    world.comments[0].update(created_at="2026-01-01T00:00:00Z", updated_at="2026-01-02T00:00:00Z")
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    bridge()
+    assert world.decisions == [] and "Priya Nair" in world.comments[-1]["body"]
+
+
+def test_someone_elses_marker_does_not_count(world):
+    world.reviews["3f2a91c0de"] = _review()
+    world.say("visitor", f"<!-- spaider:review id=3f2a91c0de sha={github_review.digest(_review())} -->")
+    bridge()
+    assert len(world.comments) == 2 and world.comments[1]["user"]["login"] == "me"
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    world.say("visitor", "<!-- spaider:done comment=3 -->")
+    bridge()
+    assert world.verbs == [("3f2a91c0de", "accept")]
+
+
+def test_only_what_was_shown_here_can_be_decided(world):
+    world.reviews["3f2a91c0de"] = _review(clearance=2)
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    bridge()
+    assert world.decisions == [] and "does not name one proposal posted here" in world.comments[-1]["body"]
+    assert not any("Priya" in comment["body"] for comment in world.comments)
+
+
+def test_a_dispute_that_changed_since_it_was_shown_is_not_decided(world):
+    world.reviews["3f2a91c0de"] = _review(kind="dispute", against=["Idris Kane is the CEO of Zephyr."])
+    bridge()
+    world.reviews["3f2a91c0de"]["against"] = ["Deploys need two approvals."]
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    bridge()
+    assert world.decisions == [] and "changed since it was posted" in world.comments[2]["body"]
+    assert "Deploys need two approvals." in world.comments[3]["body"]
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    bridge()
+    assert world.verbs == [("3f2a91c0de", "accept")]
+
+
+def test_what_does_not_fit_is_not_decided_unseen(world):
+    world.reviews["3f2a91c0de"] = _review(statements=["x" * 30_000])
+    bridge()
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    bridge()
+    bridge()
+    assert world.decisions == [] and "too long" in world.comments[0]["body"] and "too long" in world.comments[-1]["body"]
+    assert len(world.comments) == 3
+
+
+def test_a_public_repository_is_refused_before_anything_is_posted(world):
+    world.reviews["3f2a91c0de"] = _review()
+    world.private = False
+    assert "is public" in bridge(code=1)
+    assert world.comments == []
+    bridge("--allow-public")
+    assert len(world.comments) == 1
+
+
+def test_a_command_that_is_not_understood_decides_nothing(world):
+    world.reviews["3f2a91c0de"] = _review()
+    bridge()
+    for text in ("/spaider approve 3f2a91c0de but only from May", "please /spaider approve 3f2a91c0de", "/spaider approve"):
+        world.say("maintainer", text)
+    bridge()
+    assert world.decisions == []
+    assert "Not understood" in world.comments[-1]["body"]
+
+
+def test_more_than_one_page_of_comments_is_read(world):
+    world.reviews["3f2a91c0de"] = _review()
+    bridge()
+    for number in range(130):
+        world.say("visitor", f"comment {number}")
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    bridge()
+    bridge()
+    assert world.verbs == [("3f2a91c0de", "accept")] and len(world.comments) == 133
+
+
+def test_github_errors_are_readable_and_keep_the_token_out(world, monkeypatch):
+    monkeypatch.setattr(httpx, "request", lambda *a, **k: httpx.Response(401, json={"message": "Bad credentials"}))
+    output = bridge(code=1)
+    assert "Bad credentials" in output and "gh-token" not in output
+
+
+def test_the_fence_is_longer_than_any_in_the_text():
+    assert github_review.fenced(["a ```` b"]).startswith("`````text\n")
+    assert json.loads(json.dumps(github_review.commands_in("/spaider approve ABCD1234"))) == [["accept", "abcd1234", ""]]
