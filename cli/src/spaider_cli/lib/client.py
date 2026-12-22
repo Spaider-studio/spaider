@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from spaider_cli.lib import config
 
@@ -17,7 +18,16 @@ def headers(key: str | None = None) -> dict[str, str]:
     return {"X-Api-Key": token} if token else {}
 
 
-def request(
+class ApiError(Exception):
+    """``status`` is 0 when the API could not be reached."""
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+def call(
     method: str,
     path: str,
     *,
@@ -27,22 +37,30 @@ def request(
     key: str | None = None,
     timeout: float = 120.0,
 ) -> Any:
-    """Make a call, printing a readable message and exiting on failure."""
+    """Make a call. Raises ``ApiError``."""
     try:
         response = httpx.request(
             method, (base or config.api_base()) + path, json=json, params=params, headers=headers(key), timeout=timeout
         )
     except httpx.HTTPError as exc:
-        _err.print(f"[red]✗[/] Could not reach the API: {exc}")
-        raise typer.Exit(code=1)
+        raise ApiError(0, f"Could not reach the API: {exc}") from exc
     if response.status_code >= 400:
         try:
             detail = response.json().get("detail", response.text)
         except ValueError:
             detail = response.text
-        _err.print(f"[red]✗[/] {response.status_code}: {detail}")
-        raise typer.Exit(code=1)
+        raise ApiError(response.status_code, detail if isinstance(detail, str) else str(detail))
     return response.json() if response.content else None
+
+
+def request(method: str, path: str, **options: Any) -> Any:
+    """Make a call, printing a readable message and exiting on failure. Takes the options of ``call``."""
+    try:
+        return call(method, path, **options)
+    except ApiError as exc:
+        prefix = f"{exc.status}: " if exc.status else ""
+        _err.print("[red]✗[/]", escape(f"{prefix}{exc.detail}"))
+        raise typer.Exit(code=1)
 
 
 def healthy() -> bool:

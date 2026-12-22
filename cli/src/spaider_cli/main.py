@@ -12,7 +12,7 @@ import typer
 from spaider_cli import __version__
 from spaider_cli.commands import agent as agent_cmd
 from spaider_cli.commands import doctor as doctor_cmd
-from spaider_cli.commands import governance, memory, ops
+from spaider_cli.commands import governance, memory, ops, review
 from spaider_cli.commands import init as init_cmd
 from spaider_cli.commands import mcp as mcp_cmd
 
@@ -73,6 +73,7 @@ for name, command in {
 
 app.add_typer(governance.grant, name="grant")
 app.add_typer(governance.kpr, name="kpr")
+app.add_typer(review.app, name="review", help="Decide what the memory may believe.")
 app.add_typer(governance.finetune, name="finetune")
 app.add_typer(agent_cmd.app, name="agent", help="Create / list / rotate-key / delete agents.")
 app.add_typer(mcp_cmd.app, name="mcp", help="Install SpAIder into Claude Code / Cursor as an MCP server.")

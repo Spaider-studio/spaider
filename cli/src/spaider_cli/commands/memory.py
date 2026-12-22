@@ -28,6 +28,11 @@ def ingest(
         raise typer.Exit(code=1)
     body = {"text": content, "agent_id": client.agent_or_exit(agent), "source": source}
     result = client.request("POST", "/ingest/sync", json=body)
+    if result.get("status") == "pending_review":
+        console.print(
+            f"[yellow]•[/] Waiting for review. Once approved it is stored: spaider review show {result['proposal_id']}"
+        )
+        return
     console.print(
         f"[green]✓[/] Nodes {result['nodes_created']} created, {result['nodes_merged']} merged; "
         f"edges {result['edges_created']}"
