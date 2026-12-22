@@ -23,6 +23,19 @@ class IngestQueuedResponse(BaseModel):
     agent_id: str
 
 
+class HeldProposal(BaseModel):
+    id: str
+    duplicate: bool = Field(description="The same text from the same author was already waiting.")
+
+
+class PendingReviewResponse(BaseModel):
+    """Nothing was written. A person has to approve it first."""
+    status: str = "pending_review"
+    agent_id: str
+    proposal_id: str = Field(description="The first of `proposals`.")
+    proposals: list[HeldProposal]
+
+
 class SlimNode(BaseModel):
     """Node without embedding — used in API responses to avoid sending 1536 floats."""
     id: str

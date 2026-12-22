@@ -157,6 +157,20 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 | GET | `/api/v1/replay/workflows` | List Workflows |
 | GET | `/api/v1/replay/workflows/{workflow_id}/events` | Get Workflow Events |
 
+## reviews
+
+| Method | Path | Summary |
+| --- | --- | --- |
+| GET | `/api/v1/reviews` | List Reviews |
+| GET | `/api/v1/reviews/mode` | Read Review Mode |
+| PUT | `/api/v1/reviews/mode` | Write Review Mode |
+| GET | `/api/v1/reviews/{proposal_id}` | Get Review |
+| POST | `/api/v1/reviews/{proposal_id}/accept` | Accept Review |
+| POST | `/api/v1/reviews/{proposal_id}/keep-both` | Keep Both |
+| POST | `/api/v1/reviews/{proposal_id}/reject` | Reject Review |
+| POST | `/api/v1/reviews/{proposal_id}/revert` | Revert Review |
+| DELETE | `/api/v1/reviews/{proposal_id}/text` | Erase Review Text |
+
 ## swarm
 
 | Method | Path | Summary |

@@ -84,11 +84,14 @@ class IngestResult(BaseModel):
 
     Async ``ingest()`` (``POST /ingest``) returns ``status`` + ``message_id``;
     the sync ingest endpoints add the created/merged counts. Both shapes parse.
+    In a reviewed knowledge base ``status`` may be ``pending_review``: nothing is
+    stored until a person approves ``proposal_id``.
     """
 
     model_config = ConfigDict(extra="ignore")
 
-    status: str = Field(default="queued", description="'queued' (async) or 'ok'")
+    status: str = Field(default="queued", description="'queued' (async), 'ok' or 'pending_review'")
+    proposal_id: Optional[str] = None
     message_id: Optional[str] = Field(default=None, description="Kafka message id for async tracking")
     agent_id: Optional[str] = None
     success: Optional[bool] = None

@@ -12,6 +12,12 @@ const BACKEND_URL = backendUrl();
 
 export type IngestStatus = "idle" | "processing" | "animating" | "done" | "error";
 
+/** Why an upload changed nothing. In a reviewed knowledge base it may be waiting for approval. */
+export function nothingAdded(data: { status?: string; proposal_id?: string }, otherwise: string): string {
+  if (data.status !== "pending_review") return otherwise;
+  return `Waiting for review. Decide with: spaider review show ${data.proposal_id}`;
+}
+
 export function useIngest() {
   const [status, setStatus] = useState<IngestStatus>("idle");
   const [statusMessage, setStatusMessage] = useState("");
@@ -94,7 +100,7 @@ export function useIngest() {
 
         if (nodes.length === 0) {
           setStatus("done");
-          setStatusMessage("No entities found — try a longer or more descriptive text.");
+          setStatusMessage(nothingAdded(data, "No entities found — try a longer or more descriptive text."));
           return;
         }
 
@@ -148,7 +154,7 @@ export function useIngest() {
 
         if (nodes.length === 0) {
           setStatus("done");
-          setStatusMessage("No entities found in file.");
+          setStatusMessage(nothingAdded(data, "No entities found in file."));
           return;
         }
 
@@ -200,7 +206,7 @@ export function useIngest() {
         }));
         if (nodes.length === 0) {
           setStatus("done");
-          setStatusMessage("No entities found in the uploaded files.");
+          setStatusMessage(nothingAdded(data, "No entities found in the uploaded files."));
           return;
         }
         await _animate(nodes, edges);
@@ -251,7 +257,7 @@ export function useIngest() {
         }));
         if (nodes.length === 0) {
           setStatus("done");
-          setStatusMessage("No entities found in the image.");
+          setStatusMessage(nothingAdded(data, "No entities found in the image."));
           return;
         }
         await _animate(nodes, edges);
@@ -312,7 +318,7 @@ export function useIngest() {
         }));
         if (nodes.length === 0) {
           setStatus("done");
-          setStatusMessage("No new content — URLs may be cached (304 Not Modified).");
+          setStatusMessage(nothingAdded(data, "No new content — URLs may be cached (304 Not Modified)."));
           return;
         }
         await _animate(nodes, edges);

@@ -31,6 +31,7 @@ _EPISODE_FIELDS = f"""
 
 _EPISODE_FILTER = """
     e.agent_id = $kb AND e.clearance_level <= $clearance AND e.status <> 'compacted'
+    AND NOT coalesce(e.unreviewed, false)
     AND ($kinds IS NULL OR e.kind IN $kinds)
     AND ($session IS NULL OR e.session_id = $session)
     AND ($since IS NULL OR e.occurred_at >= $since)

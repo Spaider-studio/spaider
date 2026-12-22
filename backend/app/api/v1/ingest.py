@@ -16,6 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from pydantic import BaseModel as _BaseModel
 from pydantic import Field
 
+from app.api.v1.reviews import HELD, hold
 from app.connectors import ConnectorRegistry, RunState, record_connector_run, set_global_registry
 from app.connectors.mcp_connector import MCPConnector
 from app.connectors.sql_connector import SQLConnector
@@ -33,6 +34,7 @@ from app.models.schemas import Edge, GraphPayload, Node
 from app.services.compressor import ExtractionError
 from app.services.graph_service import get_graph_service
 from app.services.ingest_pipeline import IngestPipeline, attach_fact_node, enqueue_text, fire_replay_event
+from app.services.review_service import graph_draft, text_draft
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +273,7 @@ async def _get_kafka_producer():
 # ---------------------------------------------------------------------------
 
 
-@router.post("", response_model=IngestQueuedResponse, status_code=202)
+@router.post("", response_model=IngestQueuedResponse, status_code=202, responses=HELD)
 async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(get_principal)):
     """
     Async ingest: serialise the payload and push to the Kafka topic.
@@ -279,6 +281,8 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
     """
     await authorize(auth, request.agent_id, Action.WRITE)
     author = await author_for(auth, request.agent_id)
+    if author.needs_review:
+        return await hold(request.agent_id, author, [text_draft(request.text, request.source)])
     producer = await _get_kafka_producer()
     if producer is None:
         try:
@@ -331,13 +335,16 @@ async def get_ingest_job(job_id: str, auth: Principal = Depends(get_principal)):
     return {key: state.get(key) for key in ("id", "status", "agent_id", "attempts", "error", "updated_at")}
 
 
-@router.post("/sync", response_model=IngestSyncResponse)
+@router.post("/sync", response_model=IngestSyncResponse, responses=HELD)
 async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get_principal)):
     """
     Synchronous ingest: run the full extraction + write pipeline inline.
     Intended for development, testing, and low-volume use-cases.
     """
     await authorize(auth, request.agent_id, Action.WRITE)
+    author = await author_for(auth, request.agent_id)
+    if author.needs_review:
+        return await hold(request.agent_id, author, [text_draft(request.text, request.source)])
     t0 = time.perf_counter()
     # One workflow_id ties together all replay events for this ingest operation.
     workflow_id = str(uuid.uuid4())
@@ -354,7 +361,7 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
             request.text,
             source=request.source,
             workflow_id=workflow_id,
-            author=await author_for(auth, request.agent_id),
+            author=author,
         )
         resolved_payload, result = outcome.payload, outcome.result
         nodes_written = result.nodes_created + result.nodes_merged
@@ -489,7 +496,7 @@ class ImageIngestRequest(_BaseModel):
     source: Optional[str] = Field(default=None)
 
 
-@router.post("/image", response_model=IngestSyncResponse)
+@router.post("/image", response_model=IngestSyncResponse, responses=HELD)
 async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depends(get_principal)):
     """
     Synchronous IMAGE ingest. A vision-capable model reads the image into a
@@ -532,6 +539,9 @@ async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depen
 
         # Everything after extraction is the same as for text.
         author = await author_for(auth, request.agent_id)
+        if author.needs_review:
+            # What the model read in the image, so that there is something to judge.
+            return await hold(request.agent_id, author, [graph_draft(payload, request.source)])
         outcome = await _pipeline().ingest_payload(request.agent_id, payload, author=author)
         resolved_payload, result = outcome.payload, outcome.result
         nodes_written = result.nodes_created + result.nodes_merged
@@ -711,7 +721,7 @@ async def _run_stream_ingest(request: IngestRequest, job_id: str, author: Option
         )
 
 
-@router.post("/stream", status_code=202)
+@router.post("/stream", status_code=202, responses=HELD)
 async def ingest_text_stream(
     request: IngestRequest,
     background_tasks: BackgroundTasks,
@@ -722,13 +732,16 @@ async def ingest_text_stream(
     Results are pushed via WebSocket at ws://localhost:8000/ws/{agent_id}.
     """
     await authorize(auth, request.agent_id, Action.WRITE)
+    author = await author_for(auth, request.agent_id)
+    if author.needs_review:
+        return await hold(request.agent_id, author, [text_draft(request.text, request.source)])
     job_id = str(uuid.uuid4())
-    background_tasks.add_task(_run_stream_ingest, request, job_id, await author_for(auth, request.agent_id))
+    background_tasks.add_task(_run_stream_ingest, request, job_id, author)
     logger.info("Queued stream ingest job %s for agent %s", job_id, request.agent_id)
     return {"job_id": job_id, "agent_id": request.agent_id, "status": "processing"}
 
 
-@router.post("/file/stream", status_code=202)
+@router.post("/file/stream", status_code=202, responses=HELD)
 async def ingest_file_stream(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
@@ -743,14 +756,18 @@ async def ingest_file_stream(
     content = await file.read()
     text = content.decode("utf-8")
     req = IngestRequest(text=text, agent_id=agent_id, source=source or file.filename)
+    author = await author_for(auth, agent_id)
+    if author.needs_review:
+        return await hold(agent_id, author, [text_draft(req.text, req.source)])
     job_id = str(uuid.uuid4())
-    background_tasks.add_task(_run_stream_ingest, req, job_id, await author_for(auth, agent_id))
+    background_tasks.add_task(_run_stream_ingest, req, job_id, author)
     return {"job_id": job_id, "agent_id": agent_id, "status": "processing"}
 
 
 @router.post(
     "/file",
     response_model=IngestSyncResponse,
+    responses=HELD,
     summary="Upload a single file for synchronous ingestion (PDF, DOCX, PPTX, HTML, MD, TXT)",
     description=(
         "Thin wrapper around the Upload Connector. Accepts any supported document format — "
@@ -810,6 +827,7 @@ async def ingest_file_sync(
 @router.post(
     "/files",
     response_model=IngestSyncResponse,
+    responses=HELD,
     summary="Upload multiple files for synchronous ingestion",
     description=(
         "Batch document upload. Accepts up to **20 files** per request in any "
@@ -867,6 +885,10 @@ async def ingest_files_multi(
         agent_id, len(file_tuples), len(records),
     )
 
+    author = await author_for(auth, agent_id)
+    if author.needs_review:
+        return await hold(agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
+
     # Run the full ingest pipeline for each record concurrently.
     ingest_requests = [
         IngestRequest(text=r.text, agent_id=agent_id, source=r.source_uri)
@@ -911,6 +933,7 @@ class _IngestURLRequest(_BaseModel):
 @router.post(
     "/url",
     response_model=IngestSyncResponse,
+    responses=HELD,
     summary="Fetch one or more URLs and ingest their content",
     description=(
         "Fetches each URL via `httpx` (15 s timeout) and parses the response with "
@@ -974,6 +997,9 @@ async def ingest_url(request: _IngestURLRequest, auth: Principal = Depends(get_p
         request.agent_id, len(request.urls), len(records),
     )
 
+    author = await author_for(auth, request.agent_id)
+    if author.needs_review:
+        return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
     ingest_requests = [
         IngestRequest(text=r.text, agent_id=request.agent_id, source=r.source_uri)
         for r in records
@@ -1043,6 +1069,7 @@ class _IngestMCPRequest(_BaseModel):
 @router.post(
     "/mcp",
     response_model=IngestSyncResponse,
+    responses=HELD,
     summary="Ingest resources from an MCP server (stdio or SSE)",
     description=(
         "Connects to a Model Context Protocol server, pages through "
@@ -1106,6 +1133,9 @@ async def ingest_mcp(request: _IngestMCPRequest, auth: Principal = Depends(get_p
         request.agent_id, len(records),
     )
 
+    author = await author_for(auth, request.agent_id)
+    if author.needs_review:
+        return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
     ingest_requests = [
         IngestRequest(text=r.text, agent_id=request.agent_id, source=r.source_uri)
         for r in records
@@ -1169,6 +1199,7 @@ class _IngestSQLRequest(_BaseModel):
 @router.post(
     "/sql",
     response_model=IngestSyncResponse,
+    responses=HELD,
     summary="Stream rows from any SQLAlchemy DSN and ingest each row as a record",
     description=(
         "Connects to the supplied DSN, runs the wrapped query with cursor-"
@@ -1236,6 +1267,9 @@ async def ingest_sql(request: _IngestSQLRequest, auth: Principal = Depends(get_p
         request.agent_id, len(records),
     )
 
+    author = await author_for(auth, request.agent_id)
+    if author.needs_review:
+        return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
     ingest_requests = [
         IngestRequest(text=r.text, agent_id=request.agent_id, source=r.source_uri)
         for r in records
@@ -1277,6 +1311,7 @@ class _IngestGraphRequest(GraphPayload):
 @router.post(
     "/graph",
     response_model=IngestSyncResponse,
+    responses=HELD,
     summary="Direct GraphPayload ingest (BYOV)",
     description=(
         "Push a fully-formed `GraphPayload` directly into the knowledge graph, "
@@ -1309,6 +1344,8 @@ async def ingest_graph(
 
         # Resolve / deduplicate; raises HTTP 422 on embedding dimension mismatch.
         author = await author_for(auth, request.agent_id)
+        if author.needs_review:
+            return await hold(request.agent_id, author, [graph_draft(payload)])
         outcome = await _pipeline().ingest_payload(request.agent_id, payload, author=author)
         resolved, result = outcome.payload, outcome.result
 
@@ -1385,6 +1422,7 @@ class _BatchIngestResponse(_BaseModel):
 @router.post(
     "/graph/batch",
     response_model=_BatchIngestResponse,
+    responses=HELD,
     summary="Batch GraphPayload ingest (BYOV)",
     description=(
         "Push up to **100** `GraphPayload` objects in a single request, "
@@ -1422,6 +1460,12 @@ async def ingest_graph_batch(
         # Resolve concurrently, then write everything in one Neo4j transaction.
         pipeline = _pipeline()
         author = await author_for(auth, body.agent_id)
+        if author.needs_review:
+            merged = GraphPayload(
+                nodes=[node for p in body.payloads for node in p.nodes],
+                edges=[edge for p in body.payloads for edge in p.edges],
+            )
+            return await hold(body.agent_id, author, [graph_draft(merged)])
         prepared = await asyncio.gather(
             *[pipeline.prepare_payload(body.agent_id, p, author=author) for p in body.payloads]
         )

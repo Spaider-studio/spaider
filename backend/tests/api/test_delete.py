@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.v1 import delete as delete_module
 from app.services.graph_service import DeleteResult
+from app.services.retirement import Erased
 
 
 def _audit_session():
@@ -53,10 +54,11 @@ async def test_delete_returns_int_edge_count_not_object():
     graph.delete_node_cascade = AsyncMock(return_value=DeleteResult(deleted_nodes=1, deleted_edges=4))
 
     app = _make_app(graph)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
-        resp = await client.delete(
-            "/api/v1/node/abc-123"
-        )
+    with patch.object(delete_module, "erase_fact", AsyncMock(return_value=Erased())):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            resp = await client.delete(
+                "/api/v1/node/abc-123"
+            )
 
     assert resp.status_code == 200, resp.text
     body = resp.json()

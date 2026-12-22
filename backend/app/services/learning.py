@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+from app.core.review_mode import ReviewMode, get_review_mode
 from app.services.episode_store import EpisodeInput, EpisodeStore
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,11 @@ async def record_exchange(
 
     Both carry the highest clearance among the nodes the answer was built from,
     so recalling the episode cannot reveal what the nodes would hide.
+
+    Where new statements are reviewed, both are kept out of recall: a question is
+    stored word for word, and asking one takes no right to write.
     """
+    unreviewed = await get_review_mode(driver, agent_id) is not ReviewMode.OFF
     clearance = max([node_clearance(node) for node in retrieved] or [1])
     metadata = {
         "query_id": query_id,
@@ -81,9 +86,9 @@ async def record_exchange(
     }
     episodes = [
         EpisodeInput(content=question, kind="query", idempotency_key=_key(query_id, "query"),
-                     metadata={"query_id": query_id}, clearance_level=clearance),
+                     metadata={"query_id": query_id}, clearance_level=clearance, unreviewed=unreviewed),
         EpisodeInput(content=answer, kind="answer", idempotency_key=_key(query_id, "answer"),
-                     metadata=metadata, clearance_level=clearance),
+                     metadata=metadata, clearance_level=clearance, unreviewed=unreviewed),
     ]
     await EpisodeStore(driver).write_batch(agent_id, episodes)
 
