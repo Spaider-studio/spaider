@@ -217,9 +217,8 @@ async def lifespan(app: FastAPI):
 
     logger.info("%s started in %s mode", settings.app_name, settings.environment)
 
-    # 4.5. Postgres — create connector tables (idempotent)
-    if settings.postgres_url:
-        await _set_up_or_keep_trying("postgres", _prepare_postgres)
+    # 4.5. Connector tables, in Postgres or else in SQLite (idempotent)
+    await _set_up_or_keep_trying("postgres", _prepare_postgres)
 
     # 5. Connector scheduler — polls connector configs every 5 min for
     #    SQL/URL ingest dispatch (non-blocking). NOT memory consolidation —
