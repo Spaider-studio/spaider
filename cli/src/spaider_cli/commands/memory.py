@@ -8,6 +8,7 @@ from typing import Optional
 import httpx
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from spaider_cli.lib import client, config
 
@@ -85,7 +86,7 @@ def export(
     embeddings: bool = typer.Option(False, "--embeddings"),
     agent: Optional[str] = _AGENT,
 ) -> None:
-    """Save a KB as NDJSON."""
+    """Save a KB to a file, retired facts and clearance levels included."""
     kb = client.agent_or_exit(agent)
     url = f"{config.api_base()}/agents/{kb}/export"
     with httpx.stream(
@@ -98,3 +99,24 @@ def export(
             for chunk in response.iter_bytes():
                 handle.write(chunk)
     console.print(f"[green]✓[/] Wrote {output}")
+
+
+def import_(
+    file: Path = typer.Argument(..., exists=True, dir_okay=False, help="A file written by 'spaider export'."),
+    into: Optional[str] = typer.Option(None, "--into", help="Copy into this existing KB, under new ids."),
+    merge: bool = typer.Option(False, "--merge", help="Add what is missing to the KB the file came from."),
+) -> None:
+    """Restore a KB from a file. Needs an organisation admin's key."""
+    params = {"merge": merge, **({"target_agent_id": into} if into else {})}
+    with file.open("rb") as handle:
+        result = client.request(
+            "POST", "/agents/import", params=params, files={"file": (file.name, handle)}, timeout=None
+        )
+    console.print(
+        f"[green]✓[/] {result['agent_id']}: {result['nodes_restored']} nodes, {result['edges_restored']} edges, "
+        f"{result['episodes_restored']} episodes added; {result['unchanged']} were already there"
+    )
+    for warning in result["warnings"]:
+        console.print("[yellow]![/]", escape(warning))
+    if result["new_api_key"]:
+        console.print(f"Key for this knowledge base, shown only once: {result['new_api_key']}", highlight=False)

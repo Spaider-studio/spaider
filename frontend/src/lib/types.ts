@@ -236,12 +236,16 @@ export interface ReplayEvent {
 export interface AgentImportResponse {
   success: boolean;
   agent_id: string;
-  /** Freshly-generated API key — shown exactly once, not stored in the export. */
+  /** Key of a KB created by the import, shown exactly once. Empty if the KB existed. */
   new_api_key: string;
   nodes_restored: number;
   edges_restored: number;
+  episodes_restored: number;
+  /** Entries that were already there and keep their present state. */
+  unchanged: number;
   /** Count of malformed / unhandled lines (interaction, informed_by, unknown). */
   skipped: number;
+  warnings: string[];
 }
 
 export interface WorkflowRun {

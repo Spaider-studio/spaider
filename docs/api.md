@@ -11,14 +11,14 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 | --- | --- | --- |
 | GET | `/api/v1/agents` | List Agents |
 | POST | `/api/v1/agents` | Create Agent |
-| POST | `/api/v1/agents/import` | Restore agent graph from NDJSON file (hibernation import) |
+| POST | `/api/v1/agents/import` | Restore or copy a KB from an exported file |
 | GET | `/api/v1/agents/{agent_id}` | Get Agent |
 | PUT | `/api/v1/agents/{agent_id}` | Update Agent |
 | DELETE | `/api/v1/agents/{agent_id}` | Delete Agent |
 | POST | `/api/v1/agents/{agent_id}/consolidate-now` | Consolidate Now |
 | GET | `/api/v1/agents/{agent_id}/consolidation` | Get Consolidation Config |
 | POST | `/api/v1/agents/{agent_id}/consolidation` | Set Consolidation Config |
-| GET | `/api/v1/agents/{agent_id}/export` | Stream full agent graph as NDJSON (hibernation export) |
+| GET | `/api/v1/agents/{agent_id}/export` | Save a KB to a file |
 | DELETE | `/api/v1/agents/{agent_id}/interactions` | Wipe episodic memory for an agent |
 | GET | `/api/v1/agents/{agent_id}/memory-mode` | Get Memory Mode |
 | POST | `/api/v1/agents/{agent_id}/memory-mode` | Set Memory Mode |

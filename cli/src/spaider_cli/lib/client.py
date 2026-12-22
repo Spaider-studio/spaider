@@ -33,14 +33,21 @@ def call(
     *,
     json: Any = None,
     params: dict | None = None,
+    files: Any = None,
     base: str | None = None,
     key: str | None = None,
-    timeout: float = 120.0,
+    timeout: float | None = 120.0,
 ) -> Any:
     """Make a call. Raises ``ApiError``."""
     try:
         response = httpx.request(
-            method, (base or config.api_base()) + path, json=json, params=params, headers=headers(key), timeout=timeout
+            method,
+            (base or config.api_base()) + path,
+            json=json,
+            params=params,
+            headers=headers(key),
+            timeout=timeout,
+            **({"files": files} if files else {}),
         )
     except httpx.HTTPError as exc:
         raise ApiError(0, f"Could not reach the API: {exc}") from exc
