@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """``spaider review`` against a fake SpAIder API and a fake GitHub."""
 from __future__ import annotations
 

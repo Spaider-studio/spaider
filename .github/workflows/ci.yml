@@ -49,6 +49,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       cli: ${{ steps.filter.outputs.cli }}
+      native: ${{ steps.filter.outputs.native }}
       sdk: ${{ steps.filter.outputs.sdk }}
       edge: ${{ steps.filter.outputs.edge }}
       typescript: ${{ steps.filter.outputs.typescript }}
@@ -70,6 +71,12 @@ jobs:
               - '.github/workflows/ci.yml'
             cli:
               - 'cli/**'
+              - '.github/workflows/ci.yml'
+            native:
+              - 'cli/src/spaider_cli/lib/native.py'
+              - 'cli/pyproject.toml'
+              - 'backend/pyproject.toml'
+              - 'scripts/check_native.py'
               - '.github/workflows/ci.yml'
             sdk:
               - 'sdk/python/**'
@@ -275,6 +282,30 @@ jobs:
 
       - name: Pytest
         run: cd cli && python -m pytest -v --tb=short
+
+  # The real thing: downloads Neo4j and Java, starts, reviews a statement, restarts.
+  native-start:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install spaider-cli
+        run: pip install -e ./cli
+
+      - name: Start without Docker, review, restart
+        run: python scripts/check_native.py
 
   sdk-tests:
     needs: changes

@@ -59,13 +59,14 @@ def test_init_full_happy_path(tmp_path: Path, monkeypatch):
                return_value=None), \
          patch("spaider_cli.commands.init.api_client.create_agent",
                return_value=Agent(id="aaa-111", name="dev-tester", api_key="sk-init-key")), \
+         patch("spaider_cli.commands.init.clientkeys.key_for", return_value=("sk-client-key", "created")), \
          patch("spaider_cli.commands.init.mcp_lib.install_for_claude_code",
                return_value=InstallReport(
                    config_path=tmp_path / "fake-home" / ".claude" / ".mcp.json",
                    config_backup=None,
                    skill_path=tmp_path / "fake-home" / ".claude" / "skills" / "spaider.md",
                    skill_backup=None,
-               )):
+               )) as install_mcp:
         result = runner.invoke(
             app,
             ["init", "--repo", str(repo), "--provider", "openai", "--llm-key", "sk-input-key"],
@@ -80,6 +81,8 @@ def test_init_full_happy_path(tmp_path: Path, monkeypatch):
     # Final summary references the agent + key
     assert "dev-tester" in result.output
     assert "sk-init-key" in result.output
+    # The editor gets a key that may only contribute, not the agent's own.
+    assert install_mcp.call_args.kwargs["api_key"] == "sk-client-key"
     assert "Restart Claude Code" in result.output
 
 

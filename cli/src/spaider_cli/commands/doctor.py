@@ -38,6 +38,7 @@ from spaider_cli.lib import config as config_lib
 from spaider_cli.lib import docker as docker_lib
 from spaider_cli.lib import llm as llm_lib
 from spaider_cli.lib import mcp as mcp_lib
+from spaider_cli.lib import native as native_lib
 from spaider_cli.lib import skills as skills_lib
 from spaider_cli.lib.client import headers as client_headers
 
@@ -85,6 +86,12 @@ def check_docker() -> tuple[CheckResult, CheckResult]:
     return cli, daemon
 
 
+def check_native() -> CheckResult:
+    if native_lib.running():
+        return _ok("Neo4j and API", f"running without Docker from {native_lib.home()}")
+    return _fail("Neo4j and API", "installed without Docker, but not running. Run `spaider up --native`.")
+
+
 def check_env_file(repo: Path) -> CheckResult:
     env_path = repo / ".env"
     if not env_path.exists():
@@ -102,12 +109,20 @@ def check_llm_key(repo: Path) -> CheckResult:
     from spaider_cli.lib import env as env_lib
 
     parsed = env_lib.parse_env_text(env_path.read_text(encoding="utf-8"))
+    provider = parsed.get("LLM_PROVIDER", "").strip() or "openai"
+    if provider == "ollama":
+        return _ok("LLM_API_KEY", "not needed for Ollama")
     key = parsed.get("LLM_API_KEY", "").strip().strip('"').strip("'")
     if not key or key == "sk-your-key-here":
         return _fail(
             "LLM_API_KEY",
-            "still set to the .env.example placeholder. Set a real OpenAI key.",
+            f"not set, or still the .env.example placeholder. Set a real key for {provider}.",
         )
+    if provider == "anthropic":
+        result = llm_lib.validate_anthropic_key(key)
+        return _ok("LLM_API_KEY", "Anthropic accepts the key") if result.ok else _fail("LLM_API_KEY", result.detail)
+    if provider != "openai" or parsed.get("LLM_BASE_URL", "").strip():
+        return _warn("LLM_API_KEY", f"set, but not checked: {provider} with its own address.")
     result = llm_lib.validate_openai_key(key)
     if not result.ok:
         return _fail("LLM_API_KEY", result.detail)
@@ -384,11 +399,14 @@ def run(
     """Run every check and print a status table."""
     results: list[CheckResult] = []
 
-    docker_cli, docker_daemon = check_docker()
-    results.append(docker_cli)
-    results.append(docker_daemon)
-    results.append(check_env_file(repo))
-    results.append(check_llm_key(repo))
+    without_docker = native_lib.installed() and not (repo / ".env").exists()
+    if without_docker:
+        results.append(check_native())
+    else:
+        results.extend(check_docker())
+    settings = native_lib.home() if without_docker else repo
+    results.append(check_env_file(settings))
+    results.append(check_llm_key(settings))
     results.append(check_backend_health())
     results.append(check_login())
     results.append(check_embedding_dimensions())

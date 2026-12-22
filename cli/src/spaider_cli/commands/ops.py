@@ -1,21 +1,44 @@
 """Stack lifecycle and login."""
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
-from spaider_cli.lib import client, config, stack
+from spaider_cli.lib import client, config, native, stack
 
 console = Console()
 _PROFILE = typer.Option("lite", "--profile", help="lite (Neo4j and API) or full.")
 _DIRECTORY = typer.Option(None, "--dir", help="Directory holding docker-compose.yml.")
 
 
-def up(profile: str = _PROFILE, directory: Optional[Path] = _DIRECTORY) -> None:
+def start_native(directory: Optional[Path]) -> None:
+    """Start without Docker, or explain why not and exit."""
+    try:
+        native.start(native.find_checkout(directory), lambda line: console.print(f"  {escape(line)}"))
+    except native.NativeError as exc:
+        console.print("[red]✗[/]", escape(str(exc)))
+        raise typer.Exit(code=1)
+
+
+def up(
+    profile: str = _PROFILE,
+    directory: Optional[Path] = _DIRECTORY,
+    without_docker: bool = typer.Option(
+        False, "--native", help="Run Neo4j and the API directly, without Docker. Linux and macOS."
+    ),
+) -> None:
     """Start the stack."""
+    if without_docker:
+        start_native(directory)
+        console.print(f"[green]✓[/] Stack up, without Docker, from {native.home()}")
+        if not config.api_key():
+            console.print("First time? [bold]spaider init --native[/] sets the model, the owner and your editor.")
+        return
     root = stack.locate(directory)
     result = stack.compose(root, "up", "-d", "--wait", profile=profile)
     if result.returncode:
@@ -24,7 +47,15 @@ def up(profile: str = _PROFILE, directory: Optional[Path] = _DIRECTORY) -> None:
 
 
 def down(profile: str = _PROFILE, directory: Optional[Path] = _DIRECTORY) -> None:
-    """Stop the stack. Data volumes are kept."""
+    """Stop the stack. Data is kept."""
+    if native.running():
+        try:
+            native.stop(lambda line: console.print(f"  {escape(line)}"))
+        except native.NativeError as exc:
+            console.print("[red]✗[/]", escape(str(exc)))
+            raise typer.Exit(code=1)
+        console.print(f"[green]✓[/] Stopped. Your data stays in {native.home()}")
+        return
     result = stack.compose(stack.locate(directory), "down", profile=profile)
     raise typer.Exit(code=result.returncode)
 
@@ -34,6 +65,8 @@ def status() -> None:
     base = config.api_base()
     if not client.healthy():
         console.print(f"[red]✗[/] No API at {base}")
+        if native.installed():
+            console.print("Start it with [bold]spaider up --native[/]")
         raise typer.Exit(code=1)
     console.print(f"[green]✓[/] API healthy at {base}")
     if not config.api_key():
@@ -44,7 +77,13 @@ def status() -> None:
 
 
 def logs(service: Optional[str] = typer.Argument(None), directory: Optional[Path] = _DIRECTORY) -> None:
-    """Follow container logs."""
+    """Follow the logs. Without Docker, the services are api and neo4j."""
+    if native.running():
+        files = native.log_files(service)
+        if not files:
+            console.print("[red]✗[/] No such log. The services are api and neo4j.")
+            raise typer.Exit(code=1)
+        raise typer.Exit(code=subprocess.run(["tail", "-n", "100", "-F", *map(str, files)], check=False).returncode)
     arguments = ["logs", "-f", "--tail", "100"] + ([service] if service else [])
     raise typer.Exit(code=stack.compose(stack.locate(directory), *arguments).returncode)
 
