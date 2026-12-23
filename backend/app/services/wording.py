@@ -1,0 +1,317 @@
+"""
+What the wording of a statement says about replacing an older one.
+
+A small model decides which older fact a new one replaces, and it is wrong now
+and then. These rules read the sentences themselves. ``states`` tells which
+attribute of which thing a sentence is about, such as the owner of the billing
+service. ``leaves_no_doubt`` decides whether a replacement may happen without
+asking a person.
+
+The rules know English and German, and only sentences built in the usual ways.
+What they cannot read is left to a person, never guessed.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Optional
+
+# What a thing has one of at a time, in the words that name it. Everything else
+# may be a list, so a person decides.
+_ONE_AT_A_TIME = {
+    "ceo": r"ceo|chief executive(?: officer)?|vorstandsvorsitzende[rn]?",
+    "cto": r"cto",
+    "cfo": r"cfo",
+    "coo": r"coo",
+    "seat": r"headquarter(?:s|ed)?|hq|hauptsitz|firmensitz",
+    "owner": r"owner|owned by|eigentümer(?:in)?|inhaber(?:in)?",
+    "status": r"status",
+    "version": r"version",
+    "deadline": r"deadline|due date|frist|stichtag",
+}
+# Those that follow the thing itself: "Zephyr is headquartered in", but not
+# "Priya is the CEO", where the thing is Zephyr.
+_AFTER_THE_THING = {
+    **_ONE_AT_A_TIME, "owner": "owned by", **dict.fromkeys(("ceo", "cto", "cfo", "coo")),
+}
+_ANY = "|".join(_ONE_AT_A_TIME.values())
+
+_SAYS_IT_CHANGED = re.compile(
+    r"\b(?:now|no longer|not any ?more|anymore|replace[sd]|succeed(?:s|ed)|t(?:ook|akes) over|"
+    r"(?:moved|switched|changed|migrated) (?:[\w-]+ ){0,4}(?:to|from)|became|instead of|from now on|as of|used to|"
+    r"formerly|jetzt|nun|nicht mehr|ab sofort|umgezogen|verlegt|ersetzt|abgelöst|gewechselt|statt|früher)\b",
+    re.IGNORECASE,
+)
+_ADDS_TO_A_LIST = re.compile(
+    r"\b(?:also|too|as well|additionally|another|supports|supported|speaks|offers|an? (?:\w+ )?office|offices|"
+    r"uses|members?|customers?|clients?|partners?|"
+    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|büros?|niederlassung(?:en)?|"
+    r"mitglied(?:er)?|kund(?:en?|in(?:nen)?)|partner(?:in(?:nen)?)?)\b",
+    re.IGNORECASE,
+)
+# Not said as a fact. "May" and "Will" are also names, so only in lower case.
+_UNSURE = re.compile(
+    r"\b(?:[Ii]f|[Uu]nless|[Ww]hether|may|might|could|would|should|will|shall|going to|(?:plan(?:s|ned|ning)?|"
+    r"wants?|wanted|propose[sd]?|hope[sd]?|expect(?:s|ed)?|decided|agreed|tried) to|consider(?:s|ed|ing)?|[Mm]aybe|"
+    r"[Pp]erhaps|[Pp]robably|[Pp]ossibly|likely|[Rr]eportedly|[Aa]llegedly|[Ss]upposedly|rumou?red|almost|nearly|"
+    r"never|(?:not|not yet|has ?n[o'’]t|have ?n[o'’]t|did ?n[o'’]t|was ?n[o'’]t) (?:been )?"
+    r"(?:move|switch|change|migrate|replace|succeed)d?(?:ed)?|"
+    r"[Ff]alls|[Ww]enn|ob|[Vv]ielleicht|[Ww]ahrscheinlich|[Vv]ermutlich|[Aa]ngeblich|könnte|würde|soll(?:te)?|wird|"
+    r"möchte|plant|fast|beinahe|nie|niemals|noch nicht)\b|\?\s*$"
+)
+# "moved to Rome in 2010" may be older than what is known. "is now" may not.
+_TOLD = r"(?:moved|switched|changed|migrated|relocated|transferred|became|took over|replaced|succeeded)"
+_TOLD_GERMAN = r"(?:umgezogen|verlegte?|ersetzt|abgelöst|gewechselt|wechselte|geändert|verschoben)"
+_BACK_THEN = r"\b(?:in|im) (?:\w+ )?(?:19|20)\d\d\b|\bago\b|\bearlier\b|\blast year\b|\bvor \w+ (?:jahr|monat)en"
+_LONG_AGO = re.compile(
+    rf"^(?!.*\b(?:now|jetzt|nun|no longer|nicht mehr)\b)(?=.*(?:\b{_TOLD}\b|\b{_TOLD_GERMAN}\b)).*(?:{_BACK_THEN})",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# ── Reading a statement ───────────────────────────────────────────────────
+
+_ARTICLE = r"(?:the|der|die|das|den|dem|des)"
+_WORD = r"[^\s,;:!?()\"“”„]+"
+_THING = rf"(?:{_ARTICLE} )?(?P<thing>{_WORD}(?: {_WORD}){{0,5}}?)"
+_VALUE = r"(?P<value>[^;:?]+)"
+# "The European headquarters", "the former CEO": not the same as the one without that word.
+_WHAT = (
+    rf"(?:(?:{_ARTICLE}|an?|eine?n?|its|their|his|her|seinen?|ihren?) )?"
+    rf"(?P<which>(?:[\w-]+ ){{0,3}}?)(?P<what>{_ANY})"
+)
+_OF = r"(?P<of>of|for|von|vom|der|des|für)"
+_IS = r"(?:is|are|ist|sind|lautet|liegt)"
+_CHANGED = r"(?:moved|switched|changed|migrated|relocated|transferred)"
+_BE = r"(?:(?:has|have|had|was|were|is|hat|been) ){0,2}"
+_FROM = r"(?:(?:from|von|vom) [^,;:]+? )?"
+_TO_GERMAN = r"(?:nach|auf|zu|zum|in)"
+_DONE_GERMAN = r"(?:verlegt|verschoben|geändert|gewechselt)"
+_ADVERBS = r"(?P<adverb>(?:now|currently|no longer|not|jetzt|nun|aktuell|derzeit|nicht mehr|nicht) )"
+_BECOMES = (
+    rf"(?:{_IS} {_VALUE}|{_BE}{_CHANGED} {_FROM}to (?P<to>[^;:?]+)"
+    rf"|(?:wurde|hat) {_FROM}{_TO_GERMAN} (?P<nach>[^;:?]+?) {_DONE_GERMAN})"
+)
+_SHAPES = [
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        # The owner of the billing service is Team Heron. The deadline of Orla moved to Friday.
+        rf"{_WHAT} {_OF} {_THING} {_BECOMES}",
+        # Vexa's headquarters are in Oslo.
+        rf"{_THING}(?:['’]s|(?<=s)['’]) {_WHAT} {_BECOMES}",
+        # Team Heron is the owner of the billing service.
+        rf"(?P<value>{_WORD}(?: {_WORD}){{0,7}}?) (?:{_IS}|became|wurde) {_ADVERBS}?{_WHAT} {_OF} {_THING}"
+        rf"(?: (?:now|today|jetzt|heute))?",
+        # Vexa moved its headquarters to Oslo.
+        rf"{_THING} (?:(?:has|have) )?{_CHANGED} {_WHAT} {_FROM}to {_VALUE}",
+        rf"{_THING} hat {_WHAT} {_FROM}{_TO_GERMAN} (?P<value>[^;:?]+?) {_DONE_GERMAN}",
+        rf"{_THING} (?:verlegte?|verschiebt|verschob|änderte?|wechselte?) {_WHAT} {_FROM}{_TO_GERMAN} {_VALUE}",
+        # Dana changed the status of Project Umbra to cancelled.
+        rf"{_WORD}(?: {_WORD}){{0,3}} (?:(?:has|have) )?{_CHANGED} {_WHAT} {_OF} {_THING} {_FROM}to {_VALUE}",
+        # The billing service is owned by Team Heron. Vexa is headquartered in Oslo.
+        rf"{_THING} (?:is|ist) {_ADVERBS}?"
+        rf"(?P<which>)(?P<what>owned by|headquartered|at version|on version) (?:in |at )?{_VALUE}",
+        # Vexa has its headquarters in Oslo.
+        rf"{_THING} (?:has|hat) {_WHAT} (?:in |at |of |am )?{_VALUE}",
+    )
+]
+_LEAD = re.compile(r"(?P<lead>[^,:]{1,40})[,:] (?P<rest>.+)", re.DOTALL)
+_LEAD_SAYS_NOTHING = re.compile(
+    r"(?:update|fyi|note|info|hinweis|heads up|today|now|currently|heute|jetzt|aktuell|from now on|ab sofort|"
+    r"(?:as of|starting|since|effective|ab|seit) .+)",
+    re.IGNORECASE,
+)
+# A "thing" with one of these in it is a clause or two things. One that starts
+# with a pronoun can be anything.
+_NOT_ONE_THING = re.compile(
+    r"\b(?:and|or|that|which|who|whose|where|when|what|is|are|was|were|be|has|have|had|does|"
+    r"und|oder|dass|ist|sind|war|hat|haben)\b"
+    r"|^(?:this|these|those|it|its|his|her|their|them|my|your|our|us|an?|each|every|all|any|some|most|no|both|one|"
+    r"dies\w*|jede\w*|alle\w*|sein\w{0,2}|ihr\w{0,2}|mein\w{0,2}|unser\w{0,2}|euer|eure\w?|eine?[rmns]?|kein\w{0,2})\b",
+    re.IGNORECASE,
+)
+_CONDITION = re.compile(
+    r"(?<=\S )(?:in|on|for|at|under|during|until|except|within|only|since|"
+    r"für|im|auf|bei|während|bis|außer|nur|seit)\b.*",
+    re.IGNORECASE | re.DOTALL,
+)
+_SAME_AS_WITHOUT = re.compile(
+    r"\b(?:current|new|official|actual|aktuelle[rn]?|neue[rn]?|offizielle[rn]?)\b", re.IGNORECASE
+)
+_ADVERB = re.compile(r"^(?:now|currently|presently|still|jetzt|nun|aktuell|derzeit|momentan|weiterhin) ", re.IGNORECASE)
+_NO = re.compile(r"^(?:no longer|not|nicht mehr|nicht|kein\w{0,2}) ", re.IGNORECASE)
+_PRONOUN = re.compile(
+    r"^(?:i|we|he|she|they|it|this|that|you|who|there|ich|wir|er|sie|es|dies\w*|ihr|wer)\b", re.IGNORECASE
+)
+_LOWER_CASE_KIND = re.compile(
+    r"^(?:ticket|issue|task|bug|story|epic|incident|case|order|project|product|service|team|company|customer|client|"
+    r"server|repo|repository) (?=\S*[A-Z0-9])"
+)
+_AFTER_THE_NAME = re.compile(
+    r" (?:in|on|at|since|from|to|by|with|under|during|until|im|am|bei|seit|aus|mit|ab|bis) .*", re.IGNORECASE
+)
+
+
+_SOMEONE = re.compile(rf"^(?:{_ARTICLE} (?!.*\b(?:of|for|who|that|von|für)\b)\S|[A-ZÄÖÜ@])")
+_DATE_OR_NUMBER = re.compile(r"[A-ZÄÖÜ0-9]")
+_VALUES = {
+    **dict.fromkeys(("ceo", "cto", "cfo", "coo", "owner"), _SOMEONE),
+    "seat": re.compile(rf"^(?:(?:in|at|im|am) )?(?:{_ARTICLE} )?[A-ZÄÖÜ0-9]"),
+    "deadline": _DATE_OR_NUMBER,
+    "version": _DATE_OR_NUMBER,
+}
+
+
+@dataclass(frozen=True)
+class Stated:
+    """One attribute of one thing, as a sentence states it."""
+
+    attribute: str
+    thing: str  # in lower case, for comparing
+    name: str  # as an entity would be called
+    value: str
+    which: str = ""  # "european" of "the European headquarters"
+    condition: str = ""  # "in staging"
+    negated: bool = False
+
+    @property
+    def plain(self) -> bool:
+        return not self.which and not self.condition
+
+    @property
+    def answers(self) -> bool:
+        """Whether the value can be one. "The owner is on vacation" says something else."""
+        shape = _VALUES.get(self.attribute)
+        return shape is None or bool(shape.search(self.value) and not _PRONOUN.match(self.value))
+
+    def about_the_same(self, other: "Stated") -> bool:
+        """Whether both may be about one thing. "Umbra" may be "Project Umbra"."""
+        return self.attribute == other.attribute and (
+            self.thing == other.thing
+            or self.thing.endswith(f" {other.thing}") or other.thing.endswith(f" {self.thing}")
+        )
+
+    def rules_out(self, other: "Stated") -> bool:
+        """Whether only one of the two can be true, going by their wording."""
+        if (self.attribute, self.which, self.condition) != (other.attribute, other.which, other.condition):
+            return False
+        if self.negated or other.negated:
+            # "No longer Team Falcon" says nothing against Team Heron.
+            return self.negated != other.negated and self.value.lower() == other.value.lower()
+        return self.answers and other.answers
+
+
+def _base(thing: str, of: Optional[str]) -> str:
+    """"des Lagersystems" is about the same as "vom Lagersystem"."""
+    if (of or "").lower() != "des":
+        return thing.lower()
+    first, _, rest = thing.lower().partition(" ")
+    return " ".join(filter(None, [re.sub(r"(?<=\w{3})(?<!s)s$", "", first), rest]))
+
+
+def states(text: str) -> Optional[Stated]:
+    """What a sentence states about something that has only one of it at a time, if it can be read."""
+    text = re.sub(r"\s+", " ", text or "").strip().rstrip(".! ")
+    if not text or len(text) > 300:
+        return None
+    lead = ""
+    if match := _LEAD.fullmatch(text):
+        lead, text = match["lead"], match["rest"]
+        if _LEAD_SAYS_NOTHING.fullmatch(lead):
+            lead = ""
+    for shape in _SHAPES:
+        match = shape.fullmatch(text)
+        if not match:
+            continue
+        found = match.groupdict()
+        thing = found["thing"]
+        if _NOT_ONE_THING.search(thing):
+            continue
+        what = found["what"].lower()
+        attribute = "version" if what.endswith("version") else next(
+            name for name, words in _ONE_AT_A_TIME.items() if re.fullmatch(words, what)
+        )
+        value = found.get("value") or found.get("to") or found.get("nach")
+        value = _ADVERB.sub("", (found.get("adverb") or "") + value)
+        negated = bool(_NO.match(value))
+        value = _NO.sub("", value)
+        condition = _CONDITION.search(value)
+        if condition and attribute == "deadline" and not condition[0].lower().startswith(("for ", "für ")):
+            condition = None  # "Friday at noon"
+        name = _AFTER_THE_NAME.sub("", _LOWER_CASE_KIND.sub("", thing))
+        return Stated(
+            attribute=attribute,
+            thing=_base(thing, found.get("of")),
+            name=name,
+            value=value,
+            which=" ".join(_SAME_AS_WITHOUT.sub("", found["which"]).lower().split()),
+            condition=" ".join(filter(None, [lead, condition and condition[0]])).lower(),
+            negated=negated,
+        )
+    return None
+
+
+def named_thing(text: str) -> Optional[str]:
+    """The thing a sentence is about, such as "billing service", if it can be read for certain."""
+    stated = states(text)
+    return stated.name if stated and not _UNSURE.search(text) else None
+
+
+# ── Deciding ──────────────────────────────────────────────────────────────
+
+_PLAIN_STATEMENT = re.compile(
+    rf"\b(?:is|are|ist|lautet)\b.*\b(?:{_ANY})\b|\b(?:{_ANY})\b.*\b(?:is|are|ist|lautet)\b", re.IGNORECASE | re.DOTALL,
+)
+
+
+def states_the_present(text: str) -> bool:
+    """Whether the wording alone shows a current state, so that no model has to be asked.
+
+    "Vexa moved its headquarters to Oslo" is told as an event, and models take
+    it for one, but it leaves a new state behind.
+    """
+    if _PLAIN_STATEMENT.search(text):
+        return True
+    return states(text) is not None and not _UNSURE.search(text) and not _LONG_AGO.search(text)
+
+
+def _attributes(text: str, thing: str) -> set[str]:
+    """Which of ``_ONE_AT_A_TIME`` the text states about ``thing``."""
+    if not thing:
+        return set()
+    name, found = re.escape(thing), set()
+    for attribute, words in _ONE_AT_A_TIME.items():
+        shapes = [
+            # "the CEO of Zephyr", "Status von Projekt Umbra"
+            rf"\b(?:{words})\s+(?:of|for|von|der|des|vom|für)\s+(?:the\s+|der\s+|des\s+|dem\s+|das\s+)?{name}\b",
+            # "Zephyr's CEO", "Umbra status"
+            rf"\b{name}(?:['’]s|['’]|s)?\s+(?:current\s+)?(?:{words})\b",
+        ]
+        after = _AFTER_THE_THING[attribute]
+        if after:
+            # "Zephyr is headquartered in"
+            shapes.append(rf"\b{name}\s+(?:is|was|has|ist|hat)\s+(?:\w+\s+){{0,2}}(?:{after})\b")
+        if any(re.search(shape, text, re.IGNORECASE) for shape in shapes):
+            found.add(attribute)
+    return found
+
+
+def leaves_no_doubt(new: str, old: str, shared: list[str]) -> bool:
+    """Whether the wording alone shows that ``new`` replaces ``old``, given that a model thinks so.
+
+    Either both state the same attribute of the same thing, and it is one that
+    has a single value, or the new sentence says that something changed.
+    ``shared`` are the entities that both mention.
+    """
+    now, before = states(new), states(old)
+    # The customer portal is no list of customers.
+    rest = re.sub(re.escape(now.name), "", new, flags=re.IGNORECASE) if now else new
+    if _ADDS_TO_A_LIST.search(rest) or _UNSURE.search(new) or _LONG_AGO.search(new):
+        return False
+    changed = bool(_SAYS_IT_CHANGED.search(new))
+    if now and before:
+        return now.rules_out(before) and (now.thing == before.thing or changed and now.about_the_same(before))
+    # Only one of the two can be read, so what it adds cannot be compared.
+    for one, other in ((now, old), (before, new)):
+        if one and not (one.plain and one.answers and (not one.negated or one.value.lower() in other.lower())):
+            return False
+    return changed or any(_attributes(new, thing) & _attributes(old, thing) for thing in shared)

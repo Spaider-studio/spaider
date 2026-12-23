@@ -46,6 +46,8 @@ If **Supersede updates** is on for the knowledge base (off by default; a switch 
 
 - The author of the new fact may change the old one.
 - The wording leaves no doubt: the new sentence says that something changed ("now", "no longer", "moved to", "replaces"), or both state the same single-valued attribute of the same thing: its CEO (or another chief officer), headquarters, owner, status, version or deadline.
+- Both can't be true at once. "2.1 in staging" does not replace "2.0 in production", and neither does a former CEO, a regional headquarters, or "moved to Rome in 2010".
+- The new sentence is said as a fact, without "if", "maybe" or "plans to".
 - The new sentence does not sound like an addition ("also", "supports", "uses", "has an office in", "is a member of").
 
 Otherwise both facts stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
@@ -61,9 +63,10 @@ The wording rules know English and German. In other languages, almost every repl
 
 **What the model still misses.** The rules catch replacements the model was wrong to suggest. They can't help with an update it does not suggest, or never gets to see: then both facts stay current.
 
-- Two facts are compared only if the model recognised the same thing in both. Small models often do so only for proper names. With `gpt-4o-mini`, a new status of "Project Umbra" was found, and a new owner of "the billing service" never was: it recognised the two teams, but not the service.
+- Two facts are compared only if they are about the same thing. For the attributes above, SpAIder reads that from the sentence, as in "the owner of the billing service is …". In all other sentences the model has to recognise the thing, and small ones often do so only for proper names.
+- "Our website" or "this service" can be anything, so it is not read from the sentence. Use the name.
 - Of a text with several sentences, only those are compared in which the model found a relation between two things. One statement per write works best.
-- A change told as an event, such as "Vexa moved its headquarters to Oslo", is often not taken for an update. "Vexa is now headquartered in Oslo" is clearer.
+- Any other change told as an event, such as "Dana joined Borealis", is often not taken for an update. "Dana now works at Borealis" is clearer.
 - At most ten older facts are compared with a new one, those worded most alike first.
 
 To be certain, name the old fact yourself with `--replaces`.

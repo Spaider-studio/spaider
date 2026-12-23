@@ -28,7 +28,8 @@ from app.models.schemas import Edge, GraphPayload, Node
 from app.services.changes import WRITE, ChangeLog
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.retirement import fact_label, restate_episode
-from app.services.supersession import resolve_supersession
+from app.services.supersession import is_comparable, resolve_supersession
+from app.services.wording import named_thing
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,28 @@ class IngestOutcome:
     result: object
 
 
+def _names(label: str, thing: str) -> bool:
+    """Whether an extracted label already stands for ``thing``: "Umbra" for "Projekts Umbra", not "service"."""
+    a, b = label.lower(), thing.lower()
+    if a == b or b in (f"{a}s", f"{a}es"):
+        return True
+    shorter = min(label, thing, key=len)
+    return (a.endswith(f" {b}") or b.endswith(f" {a}")) and shorter != shorter.lower()
+
+
+def _add_what_it_is_about(payload: GraphPayload, text: str) -> None:
+    """Add the thing a plain statement is about if extraction left it out.
+
+    From "The owner of the billing service is Team Heron" small models return
+    only the team, and nothing would connect the fact to the service.
+    """
+    thing = named_thing(text) if is_comparable(text) else None
+    if thing and not any(_names(node.label, thing) for node in payload.nodes):
+        node = Node(label=thing, type="CONCEPT")
+        node._exact_only = True
+        payload.nodes.append(node)
+
+
 def attach_fact_node(payload: GraphPayload, text: str, source: Optional[str]) -> None:
     """Keep the verbatim text as a FACT node that MENTIONS every extracted entity.
 
@@ -63,6 +86,7 @@ def attach_fact_node(payload: GraphPayload, text: str, source: Optional[str]) ->
     """
     if not text or not text.strip():
         return
+    _add_what_it_is_about(payload, text)
     fact_source = source or "ingest_text_sync"
     fact_node = Node(
         label=fact_label(text),

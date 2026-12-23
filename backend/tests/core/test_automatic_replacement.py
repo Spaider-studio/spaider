@@ -6,6 +6,7 @@ the wording rules stand between it and the memory.
 """
 from __future__ import annotations
 
+import random
 import re
 
 import pytest
@@ -13,63 +14,12 @@ import pytest
 from app.api.v1 import ingest as ingest_module
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services import supersession
+from app.services.entity_resolver import EntityResolver
 from app.services.graph_service import get_graph_service
 from app.services.ingest_pipeline import IngestPipeline
 from app.services.sleep_service import SleepOrchestrator
-from app.services.supersession import leaves_no_doubt
 from tests.core.test_retired_facts import NEW, OLD, _facts, _recall, _rows, _settle, judge  # noqa: F401
 from tests.core.test_reviews import reviewed  # noqa: F401
-
-# (what stood there, what arrives, what both are about)
-_LISTS = [
-    ("Tarnok supports English.", "Tarnok supports Polish.", "Tarnok"),
-    ("Tarnok supports English.", "Tarnok now supports Polish.", "Tarnok"),
-    ("Brelanda has an office in Rome.", "Brelanda has an office in Oslo.", "Brelanda"),
-    ("Dario speaks Italian.", "Dario speaks Danish.", "Dario"),
-    ("Tarnok unterstützt Englisch.", "Tarnok unterstützt jetzt auch Polnisch.", "Tarnok"),
-    ("Payments run on Postgres.", "Payments run on Redis.", "Payments"),
-    # One person can lead two companies, and one team can own two services.
-    ("Priya Nair is the CEO of Zephyr.", "Priya Nair is the CEO of Borealis.", "Priya Nair"),
-    ("The owner of the billing service is Team Falcon.", "The owner of the search service is Team Falcon.", "Team Falcon"),
-    ("Zephyr is headquartered in Lisbon.", "Borealis is headquartered in Lisbon.", "Lisbon"),
-    ("Priya Nair is the CEO of Zephyr.", "Lena Ortiz is also a CEO of Zephyr.", "Zephyr"),
-    ("Jon Pell is a member of the Vex team.", "Mira Holt is now a member of the Vex team.", "Vex team"),
-    ("Orlo is a customer of Vexa.", "Brint is now a customer of Vexa.", "Vexa"),
-    ("Orlo ist Kunde von Vexa.", "Brint ist jetzt Kunde von Vexa.", "Vexa"),
-    ("Vexa uses Postgres.", "Vexa now uses Redis.", "Vexa"),
-]
-_UPDATES = [
-    (OLD, NEW, "Zephyr"),
-    ("Zephyr's CEO is Idris Kane.", "The CEO of Zephyr is Priya Nair.", "Zephyr"),
-    ("The owner of the billing service is Team Falcon.", "The owner of the billing service is Team Heron.", "billing service"),
-    ("The status of Project Umbra is active.", "The status of Project Umbra is cancelled.", "Project Umbra"),
-    ("Zephyr is headquartered in Lisbon.", "Zephyr is headquartered in Berlin.", "Zephyr"),
-    ("Payments run on Postgres.", "Payments now run on MySQL.", "Payments"),
-    ("Dana works at Zephyr.", "Dana moved to Borealis.", "Dana"),
-    ("Vexa is headquartered in Rome.", "Vexa moved its headquarters to Oslo.", "Vexa"),
-    ("Vexa sitzt in Rom.", "Vexa hat seinen Hauptsitz nach Oslo verlegt.", "Vexa"),
-    ("Der Status von Projekt Umbra ist aktiv.", "Der Status von Projekt Umbra ist beendet.", "Projekt Umbra"),
-    ("Das Team nutzt Jenkins.", "Das Team nutzt Jenkins nicht mehr.", "Team"),
-]
-
-
-@pytest.mark.parametrize(("old", "new", "about"), _LISTS)
-def test_what_may_be_a_list_needs_a_person(old, new, about):
-    assert not leaves_no_doubt(new, old, [about])
-
-
-@pytest.mark.parametrize(("old", "new", "about"), _UPDATES)
-def test_a_clear_update_does_not(old, new, about):
-    assert leaves_no_doubt(new, old, [about])
-
-
-async def test_a_plainly_stated_attribute_needs_no_model_to_be_recognised(monkeypatch):
-    async def refuse(prompt):
-        raise AssertionError("asked the model")
-
-    monkeypatch.setattr(supersession, "_llm_json", refuse)
-    for _, new, _ in _UPDATES[:5]:
-        assert await supersession._is_state_update(new), new
 
 
 class _Pairs:
@@ -331,3 +281,114 @@ async def test_the_sleep_cycle_finds_it_as_well(direct, judge, monkeypatch):
     assert report["passes"]["contradictions"]["checked"] == 4, report
     report = await sleep.run(direct.kb["id"], passes=("contradictions",))
     assert report["passes"]["contradictions"]["checked"] == 0, report
+
+
+# ── Things the model leaves out ───────────────────────────────────────────
+
+FALKE = "Der Eigentümer des Lagersystems ist Team Falke."
+REIHER = "Der Eigentümer des Lagersystems ist Team Reiher."
+OPEN = "The status of ticket Orla-12 is open."
+CLOSED = "The status of ticket Orla-12 is closed."
+MOVED = "Vexa moved its headquarters to Oslo."
+
+
+class _AsGpt4oMini:
+    """What gpt-4o-mini returned for these sentences: the teams without the service, and once nothing at all."""
+
+    async def extract(self, text, context=None):
+        names = [] if text == CLOSED else re.findall(r"Team \w+|Orla-\d+|Vexa|Rome|Oslo", text)
+        return GraphPayload(nodes=[Node(id=name.lower().replace(" ", "-"), label=name, type="CONCEPT", properties={}) for name in names], edges=[])
+
+
+@pytest.fixture
+def as_gpt4o_mini(monkeypatch):
+    """With the real matching of names, and a vector of its own for every text."""
+    class Embeddings:
+        async def embed_batch(self, texts):
+            return [[dice.gauss(0, 1) for _ in range(supersession.settings.embedding_dimensions)] for dice in map(random.Random, texts)]
+
+    monkeypatch.setattr(ingest_module, "_compressor", _AsGpt4oMini())
+    monkeypatch.setattr(ingest_module, "_resolver", EntityResolver(embedding_service=Embeddings()))
+
+
+async def _entities(kb, text):
+    rows = await _rows(kb.world, "MATCH (:SpaiderNode {agent_id: $kb, description: $text})-[:RELATION {relation: 'MENTIONS'}]->(e) RETURN e.label AS label", kb=kb.kb["id"], text=text)
+    return {row["label"] for row in rows}
+
+
+@pytest.mark.parametrize(("old", "new", "about"), [
+    (FALCON, HERON, "billing service"), (FALKE, REIHER, "Lagersystems"), (OPEN, CLOSED, "Orla-12"),
+    ("Vexa is headquartered in Rome.", MOVED, "Vexa"),
+])
+async def test_an_update_is_found_although_the_model_left_the_thing_out(direct, monkeypatch, as_gpt4o_mini, old, new, about):
+    async def says_it_is_an_event(prompt):
+        return '{"is_state": false}' if "is_state" in prompt else await judge_all(prompt)
+
+    judge_all = supersession._llm_json
+    monkeypatch.setattr(supersession, "_llm_json", says_it_is_an_event)
+    for text in (old, new):
+        await direct.ingest(text, who="editor", expect=200)
+        assert about in await _entities(direct, text)
+    assert await _facts(direct.world, direct.kb) == {old: True, new: False}
+    (done,) = await direct.open(status="automatic")
+    assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [old]
+    (waiting,) = await direct.open()
+    await direct.decide(waiting["id"], "accept")
+    assert await _facts(direct.world, direct.kb) == {old: True, new: False}
+    assert len(await _rows(direct.world, "MATCH (n:SpaiderNode {agent_id: $kb, label: $about}) RETURN n.id", kb=direct.kb["id"], about=about)) == 1
+
+
+async def test_a_fact_written_before_things_were_added_is_found_by_its_wording(direct, as_gpt4o_mini):
+    await direct.ingest(FALCON, who="editor", expect=200)
+    await _rows(direct.world, "MATCH (n:SpaiderNode {agent_id: $kb, label: 'billing service'}) DETACH DELETE n", kb=direct.kb["id"])
+    assert await _entities(direct, FALCON) == {"Team Falcon"}
+    await direct.ingest(HERON, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {FALCON: True, HERON: False}
+    (done,) = await direct.open(status="automatic")
+    await direct.decide(done["id"], "revert")
+    assert await _facts(direct.world, direct.kb) == {FALCON: False, HERON: False}
+
+
+async def test_the_wording_does_not_reach_what_the_author_may_not_read(direct, judge, as_gpt4o_mini):
+    await direct.ingest(FALCON, who="editor", expect=200)
+    await _rows(direct.world, "MATCH (n:SpaiderNode {agent_id: $kb, label: 'billing service'}) DETACH DELETE n", kb=direct.kb["id"])
+    await _rows(direct.world, "MATCH (f:SpaiderNode {type: 'FACT'}) SET f.clearance_level = 4")
+    await direct.ingest(HERON, expect=200)
+    assert not [prompt for prompt in judge.prompts if FALCON in prompt]
+
+
+@pytest.mark.parametrize(("one", "other"), [
+    ("The owner of the search index is Team Kestrel.", "The owner of the search index 2 is Team Marten."),
+    (OPEN, "The status of ticket Orla-13 is now closed."),
+    ("The version of the billing service is 2.0 in production.", "The version of the billing service is 2.1 in staging."),
+    (FALCON, "The owner of the billing service is on vacation."),
+])
+async def test_two_things_with_similar_names_both_stay(direct, as_gpt4o_mini, one, other):
+    for text in (one, other):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {one: False, other: False}
+
+
+async def test_nothing_is_added_to_a_longer_text_or_beside_what_the_model_found(direct, as_gpt4o_mini):
+    long = f"{FALCON} Team Marten helps out."
+    for text in (long, OPEN, "The owner of the billing service might be Team Heron."):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _entities(direct, long) == {"Team Falcon", "Team Marten"}
+    assert await _entities(direct, OPEN) == {"Orla-12"}
+    assert await _entities(direct, "The owner of the billing service might be Team Heron.") == {"Team Heron"}
+
+
+async def test_a_similar_name_is_not_the_same_thing(direct, as_gpt4o_mini):
+    for name in ("search index", "search index 2", "Search Index"):
+        await direct.ingest(f"The owner of the {name} is Team Marten.", who="editor", expect=200)
+    rows = await _rows(direct.world, "MATCH (n:SpaiderNode {agent_id: $kb}) WHERE toLower(n.label) STARTS WITH 'search' RETURN n.label AS label ORDER BY label", kb=direct.kb["id"])
+    assert [row["label"] for row in rows] == ["search index", "search index 2"]
+
+
+async def test_an_old_fact_without_any_entity_is_compared_once_written_again(direct, as_gpt4o_mini):
+    await direct.ingest(FALCON, who="editor", expect=200)
+    await _rows(direct.world, "MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.type <> 'FACT' DETACH DELETE n", kb=direct.kb["id"])
+    await direct.ingest(FALCON, who="editor", expect=200)
+    await direct.ingest(HERON, who="editor", expect=200)
+    rows = await _rows(direct.world, "MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'}) RETURN f.description AS text, coalesce(f.superseded, false) AS gone", kb=direct.kb["id"])
+    assert {(row["text"], row["gone"]) for row in rows} == {(FALCON, True), (HERON, False)}
