@@ -8,7 +8,7 @@ import {
   getGraphStats,
   getMultiverseGraph,
 } from "@/lib/api";
-import { countKnowledge } from "@/lib/graphCounts";
+import { countKnowledge, isKnowledgeBase } from "@/lib/graphCounts";
 import type {
   Agent,
   GraphCluster,
@@ -56,7 +56,8 @@ function applyRenderCap(
   rawEdges: GraphEdge[],
   cap: number,
 ): { nodes: GraphNode[]; edges: GraphEdge[] } {
-  if (rawNodes.length <= cap) {
+  const drawnOnly = rawNodes.filter(isKnowledgeBase);
+  if (rawNodes.length - drawnOnly.length <= cap) {
     return { nodes: rawNodes, edges: withBothEnds(rawEdges, rawNodes) };
   }
 
@@ -70,10 +71,10 @@ function applyRenderCap(
   }
 
   // Sort descending by degree, then slice to cap
-  const sorted = [...rawNodes].sort(
+  const sorted = rawNodes.filter((node) => !isKnowledgeBase(node)).sort(
     (a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0),
   );
-  const nodes = sorted.slice(0, cap);
+  const nodes = [...sorted.slice(0, cap), ...drawnOnly];
 
   return { nodes, edges: withBothEnds(rawEdges, nodes) };
 }

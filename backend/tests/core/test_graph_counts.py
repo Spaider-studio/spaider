@@ -70,6 +70,11 @@ async def test_the_overview_has_all_edges_between_the_nodes_it_shows(auth_world,
     assert sum(edge["relation"] == "BELONGS_TO_AGENT" for edge in part["edges"]) == 10
     assert part["total_nodes"] == 30
     assert (await _get(auth_world, "/graph/multiverse"))["total_nodes"] == 30
+    # Each knowledge base says how much there is in it, as its own statistics do.
+    (base,) = [node for node in part["nodes"] if node["type"] == "agent_core"]
+    stats = await _get(auth_world, "/graph/stats", agent_id=chain)
+    assert base["properties"] == {"node_count": 30, "edge_count": 29}
+    assert base["properties"] == {name: stats[name] for name in ("node_count", "edge_count")}
 
 
 async def test_two_knowledge_bases_with_the_same_ids_are_not_mixed_up(auth_world, chain):

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const made: { _destructor: ReturnType<typeof vi.fn> }[] = [];
@@ -51,13 +51,5 @@ describe.each([
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(made).toHaveLength(0);
-  });
-});
-
-describe("a graph that is only shown in part", () => {
-  it("says how much of it", () => {
-    render(<GraphCanvas3D nodes={[{ id: "a", label: "a", type: "FACT" } as never]} edges={[]} total={5000} />);
-
-    expect(screen.getByText(/Showing 1 of 5,000 nodes/)).toBeTruthy();
   });
 });

@@ -35,6 +35,11 @@ export function truncate(str: string, maxLen: number): string {
   return str.slice(0, maxLen - 3) + "...";
 }
 
+/** "5,000". The Studio speaks English, whatever the machine is set to. */
+export function formatCount(count: number): string {
+  return count.toLocaleString("en-US");
+}
+
 export function formatNodeType(type: string): string {
   const upper = type.toUpperCase();
   return NODE_TYPE_LABELS[upper] ?? type.charAt(0) + type.slice(1).toLowerCase().replace(/_/g, " ");

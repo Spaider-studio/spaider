@@ -40,7 +40,7 @@ function Learning({ agentId }: { agentId: string }) {
       {report && (
         <>
           <p className="mb-2 text-sm text-zinc-400">
-            Last run {new Date(report.finished_at).toLocaleString()}: {report.status}
+            Last run {new Date(report.finished_at).toLocaleString("en-US")}: {report.status}
           </p>
           <table className="w-full text-left text-sm">
             <thead className="text-zinc-400">

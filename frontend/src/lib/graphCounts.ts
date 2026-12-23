@@ -12,3 +12,14 @@ export function countKnowledge(nodes: GraphNode[], edges: GraphEdge[]): { nodes:
     edges: edges.filter((edge) => !DRAWN_ONLY.has(edge.relation)).length,
   };
 }
+
+/**
+ * How much knowledge there is in these knowledge bases, also what was not sent.
+ * The server says it on the dot of each one. `null` if there are none here.
+ */
+export function totalKnowledge(nodes: GraphNode[]): { nodes: number; edges: number } | null {
+  const bases = nodes.filter((node) => isKnowledgeBase(node) && typeof node.properties?.node_count === "number");
+  if (bases.length === 0) return null;
+  const sum = (name: string) => bases.reduce((total, base) => total + Number(base.properties?.[name] ?? 0), 0);
+  return { nodes: sum("node_count"), edges: sum("edge_count") };
+}

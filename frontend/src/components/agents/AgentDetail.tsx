@@ -2,6 +2,7 @@
 
 import { authFetch } from "@/lib/auth";
 import { backendUrl } from "@/lib/constants";
+import { formatCount } from "@/lib/utils";
 import { useRef, useState } from "react";
 import {
   Download,
@@ -63,19 +64,19 @@ function ImportResultBanner({ result, onDismiss }: ImportResultBannerProps) {
       <div className="flex items-center gap-4 mb-3 text-[#A1A1AA]">
         <span>
           <span className="text-[#E4E4E7] font-semibold">
-            {result.nodes_restored.toLocaleString()}
+            {formatCount(result.nodes_restored)}
           </span>{" "}
           nodes
         </span>
         <span>
           <span className="text-[#E4E4E7] font-semibold">
-            {result.edges_restored.toLocaleString()}
+            {formatCount(result.edges_restored)}
           </span>{" "}
           edges
         </span>
         <span>
           <span className="text-[#E4E4E7] font-semibold">
-            {result.episodes_restored.toLocaleString()}
+            {formatCount(result.episodes_restored)}
           </span>{" "}
           episodes
         </span>
@@ -189,8 +190,8 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
       }
 
       toast(
-        `Import complete — ${result.nodes_restored.toLocaleString()} nodes, ` +
-          `${result.edges_restored.toLocaleString()} edges restored.`,
+        `Import complete — ${formatCount(result.nodes_restored)} nodes, ` +
+          `${formatCount(result.edges_restored)} edges restored.`,
         "success"
       );
     } catch (err) {

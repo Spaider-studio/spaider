@@ -1275,6 +1275,7 @@ class GraphService:
 
         ``limit`` is for the nodes. Every edge between two of them is returned, and none to a node
         that is left out: it would say that the node exists, and break whoever draws the graph.
+        Each SystemAgent core says in its properties how many nodes and edges there are without the limit.
         """
         async with self._driver.session() as session:
             # All SpaiderNodes (entity nodes)
@@ -1303,9 +1304,22 @@ class GraphService:
                 WHERE $agent_ids IS NULL OR a.agent_id IN $agent_ids
                 RETURN a.agent_id AS id,
                        coalesce(a.name, a.agent_id) AS label,
-                       a.agent_id AS agent_id
+                       a.agent_id AS agent_id,
+                       COUNT {
+                           MATCH (n:SpaiderNode {agent_id: a.agent_id})
+                           WHERE coalesce(n.clearance_level, 1) <= $max_clearance AND NOT coalesce(n.superseded, false)
+                       } AS node_count,
+                       COUNT {
+                           MATCH (x:SpaiderNode {agent_id: a.agent_id})
+                                 -[r:RELATION]->(y:SpaiderNode {agent_id: a.agent_id})
+                           WHERE coalesce(x.clearance_level, 1) <= $max_clearance
+                             AND coalesce(y.clearance_level, 1) <= $max_clearance
+                             AND NOT coalesce(x.superseded, false) AND NOT coalesce(y.superseded, false)
+                             AND NOT coalesce(r.superseded, false)
+                       } AS edge_count
                 """,
                 agent_ids=agent_ids,
+                max_clearance=max_clearance,
             )
             agent_records = await agent_result.data()
 
@@ -1355,7 +1369,8 @@ class GraphService:
                 id=rec["id"],
                 label=rec["label"],
                 type="agent_core",
-                properties={},
+                # All of it, however little of it is sent.
+                properties={name: rec[name] for name in ("node_count", "edge_count") if name in rec},
                 agent_id=rec["agent_id"],
             ))
 

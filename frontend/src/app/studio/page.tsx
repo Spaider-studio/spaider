@@ -8,6 +8,7 @@ import IngestPanel from "@/components/studio/IngestPanel";
 import QueryPanel from "@/components/studio/QueryPanel";
 import FilterBar, { applyFilters, isFiltering, NO_FILTERS, typesOf, type Filters } from "@/components/studio/FilterBar";
 import GraphStats from "@/components/studio/GraphStats";
+import PartNotice from "@/components/studio/PartNotice";
 import NodeDetailPanel from "@/components/studio/NodeDetailPanel";
 import SwarmDashboard from "@/components/studio/SwarmDashboard";
 import LivePheromoneStream from "@/components/studio/LivePheromoneStream";
@@ -16,7 +17,7 @@ import CommandPaletteHost from "@/components/layout/CommandPaletteHost";
 import type { Agent } from "@/lib/types";
 import { Layers, RefreshCw, Trash2, Box, Grid2X2, X, ChevronDown, Globe2 } from "lucide-react";
 import { countKnowledge } from "@/lib/graphCounts";
-import { cn } from "@/lib/utils";
+import { cn, formatCount } from "@/lib/utils";
 import type { GraphCluster, GraphClusterEdge, GraphEdge, GraphNode } from "@/lib/types";
 import { AUTO_CLUSTER_THRESHOLD, type GraphViewMode } from "@/hooks/useGraph";
 
@@ -130,7 +131,7 @@ function LODToggle({
 }) {
   const tooltip =
     mode === "auto"
-      ? `Auto · currently rendering ${resolved} (${totalNodeCount.toLocaleString()} nodes)`
+      ? `Auto · currently rendering ${resolved} (${formatCount(totalNodeCount)} nodes)`
       : mode === "clusters"
       ? "Cluster overview — one sphere per node type"
       : "Full graph — every node rendered";
@@ -366,26 +367,35 @@ export default function StudioPage() {
               </div>
             </div>
           ) : is3D ? (
-            <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} total={isTruncated ? serverNodeCount : null} />
+            <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} />
           ) : (
             <GraphCanvas2D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} />
           )}
         </div>
 
+        {isTruncated && !showClusters && displayNodes.length > 0 && (
+          <PartNotice
+            loaded={countKnowledge(nodes, []).nodes}
+            total={serverNodeCount}
+            overview={agentId === null}
+            filtering={isFiltering(filters)}
+          />
+        )}
+
         {/* ── Toolbar ── */}
         <div className="absolute top-0 left-0 right-0 h-10 z-20 backdrop-blur-md bg-black/40 border-b border-white/10 flex items-center px-4 gap-3">
           <div className="flex items-center gap-1.5 text-xs text-white/55">
             <Layers className="w-3.5 h-3.5" />
-            <span className="text-blue-400 font-mono font-medium">{count.nodes.toLocaleString()}</span>
+            <span className="text-blue-400 font-mono font-medium">{formatCount(count.nodes)}</span>
             <span>{showClusters ? "clusters" : "nodes"}</span>
             <span className="text-white/55 mx-0.5">/</span>
-            <span className="text-emerald-400 font-mono font-medium">{count.edges.toLocaleString()}</span>
+            <span className="text-emerald-400 font-mono font-medium">{formatCount(count.edges)}</span>
             <span>edges</span>
             {showClusters && totalNodeCount > 0 && (
               <>
                 <span className="text-white/55 mx-0.5">·</span>
                 <span className="text-purple-400/80">
-                  {totalNodeCount.toLocaleString()} total nodes
+                  {formatCount(totalNodeCount)} total nodes
                 </span>
               </>
             )}
@@ -394,9 +404,9 @@ export default function StudioPage() {
                 <span className="text-white/55 mx-0.5">·</span>
                 <span
                   className="text-amber-400/80"
-                  title={`This graph has ${serverNodeCount.toLocaleString()} nodes. A part of them is loaded, with the connections between them.`}
+                  title={`This graph has ${formatCount(serverNodeCount)} nodes. A part of them is loaded, with the connections between them.`}
                 >
-                  of {serverNodeCount.toLocaleString()} nodes in total
+                  of {formatCount(serverNodeCount)} nodes in total
                 </span>
               </>
             )}

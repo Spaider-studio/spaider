@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback } from "react";
 import type { GraphNode, GraphEdge } from "@/lib/types";
 import { NODE_TYPE_COLORS } from "@/lib/constants";
+import { formatCount } from "@/lib/utils";
 import { useMemoryMode } from "@/context/MemoryModeContext";
 
 interface Props {
@@ -17,11 +18,6 @@ interface Props {
    * if the user had clicked the node themselves.
    */
   selectedNodeId?: string | null;
-  /**
-   * How many nodes there are if only a part of them is shown, and null if all
-   * are. Passed from the parent so the component stays free of store coupling.
-   */
-  total?: number | null;
 }
 
 function nodeBaseColor(type: string): string {
@@ -58,7 +54,6 @@ export default function GraphCanvas3D({
   onNodeRightClick,
   highlightedIds = new Set(),
   selectedNodeId,
-  total = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<any>(null);
@@ -182,7 +177,7 @@ export default function GraphCanvas3D({
           if (n.type === "CLUSTER") {
             const count = n.properties?.node_count ?? 0;
             const originalType = n.properties?.original_type ?? n.label;
-            return `<div style="${base}">${originalType} cluster · <span style="color:#a78bfa">${count.toLocaleString()} nodes</span> — click to drill in</div>`;
+            return `<div style="${base}">${originalType} cluster · <span style="color:#a78bfa">${formatCount(count)} nodes</span> — click to drill in</div>`;
           }
           return `<div style="${base}">${n.label} · <span style="color:#a78bfa">${n.type}</span></div>`;
         })
@@ -357,14 +352,6 @@ export default function GraphCanvas3D({
             "radial-gradient(ellipse at 50% 40%, #0d0820 0%, #050508 65%)",
         }}
       />
-      {total !== null && (
-        // Anchored bottom-centre, z-40 (below the top toolbar / agent dropdown
-        // at z-[60]) and click-through, so it never overlaps or blocks the
-        // controls the way the old top-centre banner did.
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 bg-amber-500/10 border border-amber-500/50 text-amber-400 px-4 py-2 rounded-md backdrop-blur-md text-xs whitespace-nowrap pointer-events-none select-none opacity-90">
-          Showing {nodes.length.toLocaleString()} of {total.toLocaleString()} nodes. The cluster view covers all of them.
-        </div>
-      )}
     </div>
   );
 }

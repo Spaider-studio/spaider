@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Network, ChevronRight, Eye, Cpu, Zap } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatCount } from "@/lib/utils";
 import { listSwarmLinks } from "@/lib/api";
 import type { SwarmLink } from "@/lib/api";
 
@@ -280,7 +280,7 @@ function AgentRow({
           {agent.name}
         </div>
         <div className="text-white/55 text-[10px] mt-0.5">
-          {agent.nodeCount}n · {agent.edgeCount}e
+          {formatCount(agent.nodeCount)}n · {formatCount(agent.edgeCount)}e
         </div>
       </div>
       {isSelected && (
@@ -336,7 +336,7 @@ function Stat({ label, value }: { label: string; value: number }) {
       <span className="text-[10px] text-white/55 uppercase tracking-wider">
         {label}
       </span>
-      <span className="text-sm font-mono text-white/70">{value}</span>
+      <span className="text-sm font-mono text-white/70">{formatCount(value)}</span>
     </div>
   );
 }

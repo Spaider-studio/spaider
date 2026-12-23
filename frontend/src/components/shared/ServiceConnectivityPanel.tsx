@@ -202,7 +202,7 @@ export default function ServiceConnectivityPanel() {
       {/* ── Timestamp ─────────────────────────────────────────────────── */}
       {lastChecked && (
         <div className="text-[10px] text-[#8B93A3] text-right">
-          Last checked: {lastChecked.toLocaleTimeString()} · auto-refresh every{" "}
+          Last checked: {lastChecked.toLocaleTimeString("en-US")} · auto-refresh every{" "}
           {POLL_INTERVAL_MS / 1000}s
         </div>
       )}

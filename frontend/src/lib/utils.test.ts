@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAge } from "./utils";
+import { formatAge, formatCount } from "./utils";
 
 describe("formatAge", () => {
   const now = Date.parse("2026-12-23T12:00:00Z");
@@ -15,5 +15,11 @@ describe("formatAge", () => {
 
   it("gives the date for anything older than a week", () => {
     expect(formatAge("2026-11-02T12:00:00Z", now)).toContain("2026");
+  });
+});
+
+describe("formatCount", () => {
+  it("writes numbers like the English texts around them, whatever the machine is set to", () => {
+    expect(formatCount(5000)).toBe("5,000");
   });
 });

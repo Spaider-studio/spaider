@@ -27,6 +27,8 @@ for their released versions. The release process is documented in
   strategy.
 
 ### Changed
+- `GET /api/v1/graph/stats` no longer counts facts that were replaced, nor their relations. If **Supersede updates**
+  was on, the numbers are lower than before the upgrade. Nothing was deleted.
 - `POST /api/v1/synthesize` refuses an unknown `strategy` or `output_format` with 422. It used to run something else
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
@@ -44,8 +46,8 @@ for their released versions. The release process is documented in
 - The synthesizer ran all three strategies whichever was chosen in the Studio, wrote OpenAI messages for ShareGPT, and
   filled only a third of the requested samples with a single strategy.
 - The 3D graph kept drawing after its page was left, once more for each visit.
-- The overview limited nodes and edges independently, so most edges of a large graph were missing. Graph statistics
-  counted retired facts. All numbers on a page now mean the same.
+- The overview limited nodes and edges independently, so most edges of a large graph were missing. The numbers beside
+  each other on a page now mean the same, and say if only a part of a graph is loaded.
 - The Studio claimed "No agents yet", "Nobody has a role" or "No graph data" when access was refused, and said nothing
   when an export or the reflection switch was. It says why now.
 - Settings listed keyboard shortcuts that did nothing, and named Kafka and ClickHouse where neither is used.

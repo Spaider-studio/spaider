@@ -124,6 +124,19 @@ describe("the graph", () => {
     expect(useGraph.getState().isTruncated).toBe(false);
   });
 
+  it("does not drop knowledge to make room for the dots of knowledge bases", async () => {
+    const facts = Array.from({ length: 2000 }, (_, i) => ({ id: `f${i}`, label: "f", type: "FACT", agent_id: "kb-0" }));
+    const bases = Array.from({ length: 23 }, (_, i) => ({ id: `kb-${i}`, label: "kb", type: "agent_core" }));
+    const edges = facts.map((fact) => ({ id: `${fact.id}-e`, source: fact.id, target: "kb-0", relation: "BELONGS_TO_AGENT" }));
+    vi.mocked(getMultiverseGraph).mockResolvedValue({ nodes: [...facts, ...bases], edges, node_count: 2023, total_nodes: 5190 } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState().nodes).toHaveLength(2023);
+    expect(useGraph.getState().edges).toHaveLength(2000);
+    expect(useGraph.getState()).toMatchObject({ isTruncated: true, serverNodeCount: 5190 });
+  });
+
   it("keeps the graph of the knowledge base that was chosen last, however slow the first one is", async () => {
     let first: (value: unknown) => void = () => {};
     vi.mocked(getGraphClusters).mockResolvedValue(null as never);

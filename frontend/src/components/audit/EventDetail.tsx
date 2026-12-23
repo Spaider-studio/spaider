@@ -65,7 +65,7 @@ export default function EventDetail({ event }: EventDetailProps) {
           </span>
           <span className="flex items-center gap-2">
             <Clock className="w-3 h-3 text-[#8B93A3]" />
-            {new Date(event.timestamp).toLocaleString()}
+            {new Date(event.timestamp).toLocaleString("en-US")}
           </span>
           <span className="flex items-center gap-2">
             <Bot className="w-3 h-3 text-[#8B93A3]" />

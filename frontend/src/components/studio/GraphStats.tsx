@@ -2,16 +2,16 @@
 
 import { useGraph } from "@/hooks/useGraph";
 import { NODE_TYPE_COLORS } from "@/lib/constants";
-import { countKnowledge, isKnowledgeBase } from "@/lib/graphCounts";
+import { countKnowledge, isKnowledgeBase, totalKnowledge } from "@/lib/graphCounts";
 import { formatNumber } from "@/lib/utils";
 
 export default function GraphStats() {
-  const { nodes, edges, stats } = useGraph();
+  const { nodes, edges, stats, isTruncated } = useGraph();
 
-  // The server counts all of it. What is loaded may be a part, and is all there is for the overview.
-  const loaded = countKnowledge(nodes, edges);
-  const nodeCount = stats?.node_count ?? loaded.nodes;
-  const edgeCount = stats?.edge_count ?? loaded.edges;
+  // The server counts all of it. What is loaded may be a part.
+  const counted = totalKnowledge(nodes) ?? countKnowledge(nodes, edges);
+  const nodeCount = stats?.node_count ?? counted.nodes;
+  const edgeCount = stats?.edge_count ?? counted.edges;
   const typeCounts =
     stats?.type_distribution ??
     nodes.filter((node) => !isKnowledgeBase(node)).reduce<Record<string, number>>((acc, n) => {
@@ -42,6 +42,9 @@ export default function GraphStats() {
         </div>
       </div>
 
+      {isTruncated && !stats && topTypes.length > 0 && (
+        <p className="text-xs text-gray-400">Types of the nodes that are loaded:</p>
+      )}
       {topTypes.length > 0 && (
         <div className="flex flex-col gap-1.5">
           {topTypes.map(([type, count]) => {
