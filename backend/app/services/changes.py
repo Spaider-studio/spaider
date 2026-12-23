@@ -20,10 +20,11 @@ import time
 import uuid
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from app.core.hashing import hash_embed
 from app.core.kb_lock import kb_write_lock
+from app.services import text_origin
 
 WRITE, RETIRE = "write", "retire"
 
@@ -37,11 +38,11 @@ _MATCH = {
 _FIELDS = {
     "node": (
         "label", "type", "description", "source_text", "aliases_text", "properties", "embedding", "superseded",
-        "superseded_by", "superseded_at", "original_description", "original_label", "redacted_at", "role_superseded",
+        "superseded_by", "superseded_at", "original_description", "original_label", "redacted_at", *text_origin.FIELDS,
     ),
     "edge": (
         "relation", "properties", "valid_from", "valid_to", "superseded", "superseded_by", "expired_at",
-        "disputed_by", "disputed_by_author", "disputed_at",
+        "texts_retired", "disputed_by", "disputed_by_author", "disputed_at",
     ),
     "episode": ("content", "original_content", "redacted_at", "superseded", "superseded_by", "superseded_at"),
 }
@@ -167,6 +168,8 @@ class _Undo:
         return [_change(row) for row in rows]
 
     async def run(self) -> Undone:
+        from app.services.retirement import erase_entity_copies
+
         writes = await self._changes("c.cause = $id AND c.role = 'write'", id=self._decision)
         episodes = [item.item for item in writes if item.kind == "episode" and item.created]
         # Sleep may have extracted an approved episode later, so look for what
@@ -193,6 +196,11 @@ class _Undo:
         for change in reversed([c for c in writes if not c.created]):
             await self._restore(change)
         await self._remove(episodes, edges, nodes, [c for c in writes if c.created])
+        # Another text of this episode may have come forward since, when an older one was deleted.
+        await erase_entity_copies(
+            self._tx, self._kb, [c.item for c in writes if c.kind == "node" and not c.created], [], episodes,
+            unknown=False,
+        )
         await self._tx.run(
             """
             MATCH ()-[r:RELATION {agent_id: $kb}]->() WHERE r.disputed_by IN $edges
@@ -219,7 +227,11 @@ class _Undo:
             """
             UNWIND $pairs AS pair
             MATCH (c:MemoryChange {agent_id: $kb, cause: pair.old, role: 'retire', active: true})
-            SET c.cause = pair.new, c.decision = null
+            // Whatever undoes that replacement now brings back both.
+            OPTIONAL MATCH (by:MemoryChange {agent_id: $kb, item: pair.old, cause: pair.new, role: 'retire'})
+            WHERE by.active
+            WITH c, pair, head(collect(by.decision)) AS decision
+            SET c.cause = pair.new, c.decision = decision
             RETURN c.id AS id
             """,
             kb=self._kb, pairs=[{"old": old, "new": new} for old, new in replaced.items()],
@@ -357,7 +369,8 @@ class _Undo:
         )]
         await self._delete_nodes(orphans)
         await erase_entity_copies(
-            self._tx, self._kb, [item for item in entities if item not in orphans], [text for text in texts if text]
+            self._tx, self._kb, [item for item in entities if item not in orphans], [text for text in texts if text],
+            episodes,
         )
         await self._tx.run(f"{_MATCH['episode']} DETACH DELETE x", kb=self._kb, ids=episodes)
         self._done.removed = len(facts) + len(orphans) + len(episodes)
@@ -382,3 +395,27 @@ async def forget(session, kb: str, items: list[str], texts: list[str]) -> None:
         """,
         kb=kb, items=items, quoted=quoted, texts=[text for text in texts if text],
     )
+
+
+async def scrub(session, kb: str, node_id: str, clean: Callable[[dict], dict]) -> None:
+    """Take texts out of the record of one entity, so that undoing something else does not restore them.
+
+    ``clean`` gets recorded fields and returns those that have to change.
+    """
+    rows = await _rows(
+        session,
+        """
+        MATCH (c:MemoryChange {agent_id: $kb, kind: 'node', item: $id})
+        RETURN c.id AS id, c.before AS before, c.after AS after
+        """,
+        kb=kb, id=node_id,
+    )
+    for row in rows:
+        sides = {}
+        for side in ("before", "after"):
+            was = json.loads(row[side])
+            changes = {name: value for name, value in clean(was).items() if name in was}
+            if changes:
+                sides[side] = json.dumps({**was, **changes})
+        if sides:
+            await session.run("MATCH (c:MemoryChange {id: $id}) SET c += $sides", id=row["id"], sides=sides)

@@ -43,7 +43,7 @@ class _Compressor:
         nodes, edges = {}, []
         for match in re.finditer(r"([A-Z]\w+ [A-Z]\w+) is the CEO of (\w+)\.", text):
             person, company = match.groups()
-            quote = f"{person} leads the company {company}" if self.paraphrase else match.group(0)
+            quote = f"As CEO of {company}, {person} decides" if self.paraphrase else match.group(0)
             nodes[person] = Node(id=person.lower().replace(" ", "-"), label=person, type="PERSON",
                                  properties={"description": "Chief executive", "source_text": quote})
             nodes.setdefault(company, Node(id=company.lower(), label=company, type="ORGANIZATION", properties={}))
@@ -193,27 +193,26 @@ async def test_asking_about_the_former_holder_does_not_quote_the_retired_fact(au
     assert "CEO" not in context and "Chief executive" not in context
 
 
-async def test_an_entity_keeps_what_a_current_fact_supports(auth_world, judge):
+async def test_an_entity_keeps_what_another_text_says_about_it(auth_world, judge):
     kb = await auth_world.create_kb()
     await _ingest(auth_world, kb, OLD)
     await _ingest(auth_world, kb, "Remember that Idris Kane advises the board.")
-    # The extractor above finds no relation here, so link the mention by hand.
-    await _rows(auth_world, "MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'}), (p:SpaiderNode {agent_id: $kb, id: 'idris-kane'}) WHERE f.description STARTS WITH 'Remember' CREATE (f)-[:RELATION {id: 'm', agent_id: $kb, relation: 'MENTIONS'}]->(p)", kb=kb["id"])
+    # The extractor above finds nothing here, so say by hand what a model would have added.
+    await _rows(auth_world, "MATCH (e:Episode {agent_id: $kb}) WHERE e.content STARTS WITH 'Remember' MATCH (p:SpaiderNode {agent_id: $kb, id: 'idris-kane'}) SET p.description = 'Adviser', p.description_from = e.id", kb=kb["id"])
     await _ingest(auth_world, kb, NEW)
     person = (await _rows(auth_world, "MATCH (p:SpaiderNode {agent_id: $kb, id: 'idris-kane'}) RETURN p.source_text AS s, p.properties AS p, p.description AS d", kb=kb["id"]))[0]
-    assert person["d"] == "Chief executive" and person["s"] is None and OLD not in person["p"]
+    assert person["d"] == "Adviser" and person["s"] is None and OLD not in person["p"] and "Chief executive" not in person["p"]
 
 
-@pytest.mark.parametrize("supported", [True, False])
-async def test_a_role_goes_only_when_nothing_current_supports_it(auth_world, judge, supported):
+@pytest.mark.parametrize("mentioned_elsewhere", [True, False])
+async def test_a_description_goes_with_the_sentence_it_came_from(auth_world, judge, mentioned_elsewhere):
     kb = await auth_world.create_kb()
     await _ingest(auth_world, kb, OLD)
-    await _rows(auth_world, "MATCH (p:SpaiderNode {agent_id: $kb, id: 'idris-kane'}) SET p.description = 'CEO', p.properties = '{\"description\": \"CEO\"}'", kb=kb["id"])
-    if supported:
-        await _rows(auth_world, "MATCH (p:SpaiderNode {agent_id: $kb, id: 'idris-kane'}) CREATE (:SpaiderNode {id: 'f2', agent_id: $kb, type: 'FACT', label: 'f2', description: 'Idris Kane is CEO of Borealis too.', created_at: '2026-01-01'})-[:RELATION {id: 'm', agent_id: $kb, relation: 'MENTIONS'}]->(p)", kb=kb["id"])
+    if mentioned_elsewhere:
+        await _rows(auth_world, "MATCH (p:SpaiderNode {agent_id: $kb, id: 'idris-kane'}) CREATE (:SpaiderNode {id: 'f2', agent_id: $kb, type: 'FACT', label: 'f2', description: 'Idris Kane likes tea.', created_at: '2026-01-01'})-[:RELATION {id: 'm', agent_id: $kb, relation: 'MENTIONS'}]->(p)", kb=kb["id"])
     await _ingest(auth_world, kb, NEW)
     person = (await _rows(auth_world, "MATCH (p:SpaiderNode {agent_id: $kb, id: 'idris-kane'}) RETURN p.description AS d, p.properties AS p", kb=kb["id"]))[0]
-    assert (person["d"], "CEO" in person["p"]) == (("CEO", True) if supported else (None, False))
+    assert person["d"] is None and "Chief executive" not in person["p"]
 
 
 async def test_history_still_shows_what_was_believed(auth_world, judge):
@@ -350,6 +349,7 @@ async def test_facts_above_the_authors_clearance_are_untouched_and_unseen(auth_w
     await _raise(auth_world, kb, 4)
     editor = await auth_world.member(kb["id"], "editor", clearance_level=1)
     judge.prompts.clear()
+    judge.paraphrase = True  # worded so that the model has to be asked
     body = await _ingest(auth_world, kb, NEW, editor["api_key"])
     assert (await _facts(auth_world, kb))[OLD] is False
     assert judge.prompts and not any("Idris" in prompt for prompt in judge.prompts)
@@ -504,7 +504,7 @@ async def test_deleting_one_fact_keeps_what_another_states(auth_world, judge, mo
     await _ingest(auth_world, kb, DOCUMENT)
     fact = (await _rows(auth_world, "MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'}) WHERE f.description = $d RETURN f.id AS id", kb=kb["id"], d=OLD))[0]["id"]
     body = await _delete(auth_world, kb, fact)
-    assert body["remaining_mentions"] == 2  # the other document and its episode
+    assert body["remaining_mentions"] == 3  # the other document, its episode, and the relation quoting it
     assert list(await _facts(auth_world, kb)) == [DOCUMENT]
     assert len(await _rows(auth_world, "MATCH ()-[r:RELATION {agent_id: $kb, relation: 'CEO_OF'}]->() RETURN r.id", kb=kb["id"])) == 1
 

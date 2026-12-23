@@ -6,6 +6,11 @@ text, the raw episode, a copy on every entity and edge extracted from it, a
 compaction summary, and saved answers that cited it. Retiring only the edge
 leaves the rest to be recalled, so this module follows all of them.
 
+Entities rarely repeat the sentence. A model describes them in its own words, so
+those texts are found by where they came from (see ``text_origin``). When that is
+unknown they go as well: losing a description costs less than keeping what
+someone deleted.
+
 Retiring keeps history: retired items are flagged and dated, and a sentence cut
 from a longer text stays in ``original_*`` for ``as_of`` reads. Erasing (a
 delete request) keeps nothing.
@@ -17,11 +22,12 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Collection, Iterable, Optional
 
 from app.core.authorship import Author, clearance_of
 from app.core.hashing import hash_embed
-from app.services.changes import ChangeLog, forget
+from app.services.changes import ChangeLog, forget, scrub
+from app.services.text_origin import FIELDS, load
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +39,11 @@ _MIN_WORDS = 3
 _FACT_LABEL_PREVIEW_CHARS = 200
 _WORD = re.compile(r"\w+", re.UNICODE)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+_PROSE = ("description", "source_text")
+# Names and access levels say nothing about what was stated.
+_NOT_TEXT = ("aliases", "clearance_level")
+# Shorter words are mostly grammar, in English and in German.
+_MIN_WORD_CHARS = 5
 
 
 def _now() -> str:
@@ -72,6 +83,40 @@ def repeats(copy: Optional[str], statement: str) -> bool:
         return True
     pattern = _pattern(copy)
     return bool(pattern and pattern.search(statement))
+
+
+def cleared(fields: dict, gone: Collection[str], texts: Iterable[str], *, unknown: bool) -> dict:
+    """What to write to an entity so that nothing from the episodes ``gone`` is left on it.
+
+    Texts that repeat one of ``texts`` go too, and with ``unknown`` so do a
+    description and a quote that nobody can place. Where an entity has a second
+    description from another episode, that one takes over.
+    """
+    texts = list(texts)
+    properties, origins = load(fields.get("properties")), load(fields.get("properties_from"))
+
+    def stale(name: str, value: Any, origin: Optional[str]) -> bool:
+        if origin in gone or (unknown and origin is None and name in _PROSE):
+            return True
+        return isinstance(value, str) and any(repeats(value, text) for text in texts)
+
+    left = {
+        name: value for name, value in properties.items()
+        if name in _NOT_TEXT or not stale(name, value, origins.get(name))
+    }
+    changes: dict[str, Optional[str]] = {}
+    if len(left) != len(properties):
+        known = {name: origin for name, origin in origins.items() if name in left}
+        changes["properties"] = json.dumps(left)
+        changes["properties_from"] = json.dumps(known) if known else None
+    for name in _PROSE:
+        if fields.get(name) and stale(name, fields[name], fields.get(f"{name}_from")):
+            changes[name] = left.get(name)
+            changes[f"{name}_from"] = origins.get(name) if name in left else None
+    return changes
+
+
+_ENTITY_FIELDS = ", ".join(f"n.{name} AS {name}" for name in (*_PROSE, "properties", *FIELDS))
 
 
 @dataclass
@@ -153,6 +198,28 @@ def _outcome(row: dict, statement: str, linked: set[str], live: set[str]) -> Opt
     return None
 
 
+def _scope(kb: str, statement: Statement, before: str, keep_episodes: list[str], author: Optional[Author]) -> dict:
+    usable = _pattern(statement.text) is not None
+    return {
+        "kb": kb,
+        "clearance": clearance_of(author),
+        "author": None if author is None or author.can_edit else author.id,
+        "before": before,
+        "episodes": [item for item in statement.episode_ids if item not in keep_episodes],
+        # Narrows the rows. The exact match, which tolerates different spacing,
+        # happens in Python.
+        "words": sorted(set(_WORD.findall(statement.text.lower()))) if usable else ["\0"],
+    }
+
+
+async def still_told(driver, kb: str, statement: Statement, *, before: str, keep_episodes: list[str]) -> int:
+    """How many texts ``retire_statement`` would find ``statement`` in, word for word."""
+    scope = _scope(kb, statement, before, keep_episodes, None)
+    async with driver.session() as session:
+        rows = await _rows(session, _FACTS, **scope) + await _rows(session, _EPISODES, keep=keep_episodes, **scope)
+    return sum(without(row["text"] or "", statement.text) is not None for row in rows)
+
+
 async def retire_statement(
     driver,
     kb: str,
@@ -172,28 +239,22 @@ async def retire_statement(
     ``keep_episodes`` are the episodes that state it.
     """
     done, now = Retired(), _now()
-    limited_to = None if author is None or author.can_edit else author.id
-    linked = [item for item in statement.episode_ids if item not in keep_episodes]
-    usable = _pattern(statement.text) is not None
-    scope = {
-        "kb": kb,
-        "clearance": clearance_of(author),
-        "author": limited_to,
-        "before": before,
-        "episodes": linked,
-        # Narrows the rows. The exact match, which tolerates different spacing,
-        # happens in Python.
-        "words": sorted(set(_WORD.findall(statement.text.lower()))) if usable else ["\0"],
-    }
+    scope = _scope(kb, statement, before, keep_episodes, author)
+    linked, limited_to = scope["episodes"], scope["author"]
     async with driver.session() as session:
         said = await _rows(session, _STILL_SAYS_SOMETHING, kb=kb, episodes=linked, retiring=retiring)
         live = {row["episode_id"] for row in said}
+        # Episodes that said nothing else, and those that did.
+        whole: set[str] = set()
+        partly = set(linked)
         touched: list[str] = []
+        retired_facts: set[str] = set()
         for row in await _rows(session, _FACTS, **scope):
             rest = _outcome(row, statement.text, set(linked), live)
             if rest is None:
                 continue
             touched.append(row["id"])
+            (partly if rest else whole).add(row["episode_id"])
             await log.touch(session, "node", [row["id"]], statement.text)
             if rest:
                 done.trimmed += 1
@@ -210,6 +271,7 @@ async def retire_statement(
                 )
             else:
                 done.facts += 1
+                retired_facts.add(row["id"])
                 await session.run(
                     """
                     MATCH (f:SpaiderNode {id: $id, agent_id: $kb})
@@ -224,6 +286,7 @@ async def retire_statement(
             if rest is None:
                 continue
             changed.append(row["id"])
+            (partly if rest else whole).add(row["id"])
             await log.touch(session, "episode", [row["id"]], statement.text)
             done.episodes += 1
             if rest:
@@ -246,9 +309,12 @@ async def retire_statement(
                     id=row["id"], now=now, by=replaced_by,
                 )
         await reopen_summaries(session, changed)
-        cleaned = await _clean_entities(session, kb, statement, touched, clearance_of(author), log)
+        endpoints, cleaned = await _clean_entities(
+            session, kb, statement, touched, retired_facts, whole - {None}, partly - {None},
+            clearance_of(author), log, others=limited_to is None,
+        )
         done.entities = len(cleaned)
-        done.answers = await drop_answers(session, kb, touched + cleaned, now, log)
+        done.answers = await drop_answers(session, kb, [*touched, *endpoints, *cleaned], now, log)
     return done
 
 
@@ -272,79 +338,76 @@ async def reopen_summaries(session, episode_ids: list[str]) -> None:
     )
 
 
-_SUPPORTED = """EXISTS {
-    MATCH (f:SpaiderNode {type: 'FACT', agent_id: $kb})-[:RELATION {relation: 'MENTIONS'}]->(n)
-    WHERE NOT coalesce(f.superseded, false) AND toLower(f.description) CONTAINS toLower(n.label)
-}"""
+def _content_words(text: str) -> set[str]:
+    return {word for word in _WORD.findall(text.lower()) if len(word) >= _MIN_WORD_CHARS}
+
+
+def _concerns(row: dict, statement: str) -> bool:
+    """Whether what a longer text says about this entity may be the outdated sentence."""
+    label = (row["label"] or "").lower()
+    if row["endpoint"] or (label and label in statement.lower()):
+        return True
+    said = " ".join(str(value) for value in (row["description"], row["source_text"], *load(row["properties"]).values()))
+    return bool((_content_words(statement) - _content_words(label)) & _content_words(said))
 
 
 async def _clean_entities(
-    session, kb: str, statement: Statement, facts: list[str], clearance: int, log: ChangeLog
-) -> list[str]:
-    """Remove what entities copied from the statement. The entities themselves remain."""
+    session, kb: str, statement: Statement, facts: list[str], retired_facts: set[str], whole: set[str],
+    partly: set[str], clearance: int, log: ChangeLog, *, others: bool,
+) -> tuple[list[str], list[str]]:
+    """Remove what entities took from the statement. The entities themselves remain.
+
+    ``whole`` are the episodes that said nothing else, ``partly`` those that did.
+    ``others`` allows removing what nobody knows the origin of, which may be
+    somebody else's. Returns the ends of the relation and the entities changed.
+    """
     rows = await _rows(
         session,
         f"""
         CALL {{
             MATCH (n:SpaiderNode {{agent_id: $kb}})-[:RELATION {{id: $edge, agent_id: $kb}}]-()
-            RETURN n
+            RETURN n, null AS fact
             UNION
             MATCH (f:SpaiderNode {{agent_id: $kb}})-[:RELATION {{relation: 'MENTIONS'}}]->(n:SpaiderNode)
             WHERE f.id IN $facts AND n.agent_id = $kb
-            RETURN n
+            RETURN n, f.id AS fact
         }}
-        WITH DISTINCT n
+        WITH n, collect(fact) AS facts, count(*) AS found
         WHERE coalesce(n.type, '') <> 'FACT' AND coalesce(n.clearance_level, 1) <= $clearance
-        RETURN n.id AS id, n.description AS description, n.source_text AS source_text, n.properties AS properties,
-               {_SUPPORTED} AS supported
+        RETURN n.id AS id, n.label AS label, facts, found > size(facts) AS endpoint, {_ENTITY_FIELDS}
         """,
         kb=kb, edge=statement.edge_id, facts=facts, clearance=clearance,
     )
     cleaned = []
     for row in rows:
-        try:
-            properties = json.loads(row["properties"] or "{}")
-        except (TypeError, ValueError):
-            properties = {}
-        description = row["description"] or properties.get("description")
-        source_text = row["source_text"] or properties.get("source_text")
-        stale_source = repeats(source_text, statement.text)
-        # A role such as "Chief executive" is not a quote from the statement, so
-        # it also goes when no current fact mentions the entity any more.
-        stale_description = bool(description) and (
-            without(description, statement.text) is not None
-            or (not row["supported"] and (stale_source or description.lower() in statement.text.lower()))
+        concerned = _concerns(row, statement.text)
+        changes = cleared(
+            row, whole | partly if concerned else whole, [statement.text],
+            unknown=others and (concerned or not retired_facts.isdisjoint(row["facts"])),
         )
-        if not (stale_source or stale_description):
-            continue
-        if stale_source:
-            properties.pop("source_text", None)
-        if stale_description:
-            properties.pop("description", None)
-        await log.touch(session, "node", [row["id"]])
-        await session.run(
-            """
-            MATCH (n:SpaiderNode {id: $id, agent_id: $kb})
-            SET n.properties = $properties,
-                n.source_text = CASE WHEN $source THEN null ELSE n.source_text END,
-                n.description = CASE WHEN $description THEN null ELSE n.description END,
-                n.role_superseded = CASE WHEN $description THEN true ELSE n.role_superseded END
-            """,
-            id=row["id"], kb=kb, properties=json.dumps(properties), source=stale_source, description=stale_description,
-        )
-        cleaned.append(row["id"])
-    return cleaned
+        if changes:
+            await log.touch(session, "node", [row["id"]])
+            await _update_entity(session, kb, row["id"], changes)
+            cleaned.append(row["id"])
+    return [row["id"] for row in rows if row["endpoint"]], cleaned
 
 
-async def _citing_answers(session, kb: str, node_ids: list[str]) -> list[str]:
+async def _update_entity(session, kb: str, node_id: str, changes: dict) -> None:
+    await session.run(
+        "MATCH (n:SpaiderNode {id: $id, agent_id: $kb}) SET n += $changes", id=node_id, kb=kb, changes=changes
+    )
+
+
+async def _citing_answers(session, kb: str, node_ids: list[str], since: str = "") -> list[str]:
     rows = await _rows(
         session,
         """
         MATCH (e:Episode {agent_id: $kb, kind: 'answer'})
         WHERE NOT coalesce(e.superseded, false) AND any(id IN $ids WHERE e.metadata CONTAINS id)
+          AND e.recorded_at >= $since
         RETURN e.id AS id, e.metadata AS metadata
         """,
-        kb=kb, ids=node_ids,
+        kb=kb, ids=node_ids, since=since,
     )
     wanted, citing = set(node_ids), []
     for row in rows:
@@ -400,6 +463,8 @@ class Erased:
     episodes: int = 0
     entities: int = 0
     text: str = ""
+    # Entities that lost a text, whose vectors still have to be computed again.
+    changed: list[str] = field(default_factory=list)
 
 
 async def erase_fact(driver, kb: str, fact_id: str) -> Erased:
@@ -415,7 +480,7 @@ async def erase_fact(driver, kb: str, fact_id: str) -> Erased:
             MATCH (f:SpaiderNode {id: $id, agent_id: $kb, type: 'FACT'})
             OPTIONAL MATCH (f)-[:RELATION {relation: 'MENTIONS'}]->(n:SpaiderNode {agent_id: $kb})
             RETURN f.description AS text, f.original_description AS original, f.episode_id AS episode_id,
-                   collect(DISTINCT n.id) AS mentioned
+                   f.created_at AS created_at, collect(DISTINCT n.id) AS mentioned
             """,
             id=fact_id, kb=kb,
         )
@@ -424,35 +489,49 @@ async def erase_fact(driver, kb: str, fact_id: str) -> Erased:
         fact = rows[0]
         texts = [text for text in (fact["original"], fact["text"]) if text]
         done.text = texts[0] if texts else ""
-        episodes = [
-            row["id"]
-            for row in await _rows(
-                session,
-                """
-                MATCH (e:Episode {agent_id: $kb})
-                WHERE NOT e.kind IN ['query', 'answer', 'compaction']
-                  AND (e.id = $episode OR e.content IN $texts OR e.original_content IN $texts)
-                RETURN e.id AS id
-                """,
-                kb=kb, episode=fact["episode_id"], texts=texts,
-            )
-        ]
-        answers = await _citing_answers(session, kb, [fact_id])
+        found = await _rows(
+            session,
+            """
+            MATCH (e:Episode {agent_id: $kb})
+            WHERE NOT e.kind IN ['query', 'answer', 'compaction']
+              AND (e.id = $episode OR e.content IN $texts OR e.original_content IN $texts)
+            RETURN e.id AS id, e.recorded_at AS at
+            """,
+            kb=kb, episode=fact["episode_id"], texts=texts,
+        )
+        episodes = [row["id"] for row in found]
+        since = min(str(at) for at in (fact["created_at"], *(row["at"] for row in found)) if at) if found else ""
+        # The episode may be gone already, for example with an import from 0.5.
+        gone = list({*episodes, *([fact["episode_id"]] if fact["episode_id"] else [])})
+
+        edges, ends = await _erase_edges(session, kb, fact_id, fact["created_at"], texts, gone)
+        orphans, done.changed = await _erase_entities(session, kb, fact_id, fact, texts, gone)
+        done.edges, done.entities = edges, orphans
+        cited = [fact_id, *ends, *done.changed]
+        answers = await _citing_answers(session, kb, cited, since)
         await reopen_summaries(session, episodes + answers)
         await session.run("MATCH (e:Episode) WHERE e.id IN $ids DETACH DELETE e", ids=episodes + answers)
         done.episodes = len(episodes) + len(answers)
-        done.edges = await _erase_edges(session, kb, fact_id, texts, episodes)
-        done.entities = await _erase_entities(session, kb, fact_id, fact["mentioned"], texts, episodes)
+        await session.run(
+            """
+            MATCH (i:InteractionNode {agent_id: $kb})-[:INFORMED_BY]->(n:SpaiderNode)
+            WHERE n.id IN $ids AND (n.id = $fact OR coalesce(toString(i.timestamp), $since) >= $since)
+            DETACH DELETE i
+            """,
+            kb=kb, ids=cited, fact=fact_id, since=since,
+        )
         await forget(session, kb, [fact_id, *episodes, *answers], texts)
         await _erase_closed_proposals(session, kb, texts)
         await session.run(
             """
             MATCH (v:NodeVersion {agent_id: $kb})
             WHERE v.original_id IN $ids
-              AND any(text IN $texts WHERE v.description CONTAINS text OR v.properties CONTAINS text)
+              AND (any(text IN $texts WHERE v.description CONTAINS text OR v.properties CONTAINS text)
+                   OR v.description IS NOT NULL AND (v.description_from IS NULL OR v.description_from IN $gone)
+                   OR any(id IN $gone WHERE v.properties_from CONTAINS id))
             DETACH DELETE v
             """,
-            kb=kb, ids=[fact_id, *fact["mentioned"]], texts=texts,
+            kb=kb, ids=[fact_id, *fact["mentioned"]], texts=texts, gone=gone,
         )
     return done
 
@@ -478,36 +557,40 @@ async def _erase_closed_proposals(session, kb: str, texts: list[str]) -> None:
     )
 
 
-async def _erase_edges(session, kb: str, fact_id: str, texts: list[str], episodes: list[str]) -> int:
+async def _erase_edges(
+    session, kb: str, fact_id: str, written_at: Optional[str], texts: list[str], episodes: list[str]
+) -> tuple[int, list[str]]:
+    """Returns how many relations went, and the entities they connected."""
     rows = await _rows(
         session,
         """
         MATCH (f:SpaiderNode {id: $fact, agent_id: $kb})-[:RELATION {relation: 'MENTIONS'}]->(a:SpaiderNode)
-              -[r:RELATION {agent_id: $kb}]->(:SpaiderNode {agent_id: $kb})
+              -[r:RELATION {agent_id: $kb}]-(:SpaiderNode {agent_id: $kb})
         WHERE r.relation <> 'MENTIONS'
-        RETURN DISTINCT r.id AS id, r.properties AS properties, r.episode_ids AS episode_ids
+        RETURN DISTINCT r.id AS id, r.properties AS properties, r.episode_ids AS episode_ids,
+               r.created_at AS created_at, [startNode(r).id, endNode(r).id] AS ends
         """,
         fact=fact_id, kb=kb,
     )
-    gone = []
+    gone, ends = [], set()
     for row in rows:
-        try:
-            properties = json.loads(row["properties"] or "{}")
-        except (TypeError, ValueError):
-            properties = {}
-        quoted = any(repeats(properties.get("source_text"), text) for text in texts)
+        properties = load(row["properties"])
         others = [item for item in row["episode_ids"] or [] if item not in episodes]
         if row["episode_ids"]:
             if len(others) == len(row["episode_ids"]):
                 continue
-        elif not quoted:
+        # Before 0.6 a relation did not name its episode, but one write gave
+        # everything it created the same time.
+        elif row["created_at"] != written_at and not any(
+            repeats(properties.get("source_text"), text) for text in texts
+        ):
             continue
+        ends.update(row["ends"])
         if not others:
             gone.append(row["id"])
             continue
-        if quoted:
-            properties.pop("source_text", None)
-            properties.pop("description", None)
+        for name in _PROSE:
+            properties.pop(name, None)
         await session.run(
             """
             MATCH ()-[r:RELATION {id: $id, agent_id: $kb}]->()
@@ -518,64 +601,97 @@ async def _erase_edges(session, kb: str, fact_id: str, texts: list[str], episode
     await session.run(
         "UNWIND $ids AS id MATCH ()-[r:RELATION {id: id, agent_id: $kb}]->() DELETE r", ids=gone, kb=kb
     )
-    return len(gone)
+    return len(gone), list(ends)
 
 
 async def _erase_entities(
-    session, kb: str, fact_id: str, entity_ids: list[str], texts: list[str], episodes: list[str]
-) -> int:
-    """Drop entities that exist only because of this text, and clear copies on the others."""
+    session, kb: str, fact_id: str, fact: dict, texts: list[str], episodes: list[str]
+) -> tuple[int, list[str]]:
+    """Drop entities that exist only because of this text, and clear copies on the others.
+
+    Returns how many were dropped, and which of the others changed.
+    """
     rows = await _rows(
         session,
         """
         MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids AND coalesce(n.type, '') <> 'FACT'
-        RETURN n.id AS id, n.episode_id IN $episodes AND NOT EXISTS {
-            MATCH (n)-[:RELATION]-(other) WHERE other.id <> $fact
-        } AS orphan
+        RETURN n.id AS id, NOT EXISTS { MATCH (n)-[:RELATION]-(other) WHERE other.id <> $fact } AND (
+            n.episode_id IN $episodes
+            OR n.episode_id IS NULL AND n.author_id IS NULL AND n.created_at = $written_at
+        ) AS orphan
         """,
-        kb=kb, ids=entity_ids, fact=fact_id, episodes=episodes,
+        kb=kb, ids=fact["mentioned"], fact=fact_id, episodes=episodes, written_at=fact["created_at"],
     )
     orphans = [row["id"] for row in rows if row["orphan"]]
-    await erase_entity_copies(session, kb, [row["id"] for row in rows if not row["orphan"]], texts)
+    changed = await erase_entity_copies(session, kb, [row["id"] for row in rows if not row["orphan"]], texts, episodes)
+    # Made of the deleted words too. Search by meaning finds the entity again once it has a new one.
+    await session.run(
+        "MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids SET n.embedding = null", kb=kb, ids=changed
+    )
     await session.run(
         "MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids DETACH DELETE n", kb=kb, ids=orphans
     )
-    return len(orphans)
+    return len(orphans), changed
 
 
-async def erase_entity_copies(session, kb: str, entity_ids: list[str], texts: list[str]) -> None:
-    """Remove what these entities copied from ``texts``. The entities themselves remain."""
+async def erase_entity_copies(
+    session, kb: str, entity_ids: list[str], texts: list[str], episodes: list[str], *, unknown: bool = True
+) -> list[str]:
+    """Remove what these entities took from ``episodes``, also from the record that undoing reads.
+
+    The entities themselves remain. ``unknown`` as in ``cleared``. Returns those that changed.
+    """
     rows = await _rows(
         session,
-        """
-        MATCH (n:SpaiderNode {agent_id: $kb}) WHERE n.id IN $ids AND coalesce(n.type, '') <> 'FACT'
-        RETURN n.id AS id, n.description AS description, n.source_text AS source_text, n.properties AS properties
+        f"""
+        MATCH (n:SpaiderNode {{agent_id: $kb}}) WHERE n.id IN $ids AND coalesce(n.type, '') <> 'FACT'
+        RETURN n.id AS id, {_ENTITY_FIELDS}
         """,
         kb=kb, ids=entity_ids,
     )
+    changed = []
     for row in rows:
-        try:
-            properties = json.loads(row["properties"] or "{}")
-        except (TypeError, ValueError):
-            properties = {}
-        source = row["source_text"] or properties.get("source_text")
-        description = row["description"] or properties.get("description")
-        stale_source = any(repeats(source, text) for text in texts)
-        stale_description = bool(description) and (
-            stale_source or any(repeats(description, text) for text in texts)
+        now = row.get("properties_from")
+        await scrub(
+            session, kb, row["id"],
+            lambda was, now=now: cleared({"properties_from": now, **was}, episodes, texts, unknown=unknown),
         )
-        if not (stale_source or stale_description):
-            continue
-        properties.pop("source_text", None)
-        if stale_description:
-            properties.pop("description", None)
+        changes = cleared(row, episodes, texts, unknown=unknown)
+        if changes:
+            await _update_entity(session, kb, row["id"], changes)
+            changed.append(row["id"])
+    return changed
+
+
+async def reembed(driver, kb: str, entity_ids: list[str], embed) -> None:
+    """Give entities whose texts changed a vector made of what is left."""
+    from app.models.schemas import Node
+    from app.services.entity_resolver import build_embed_text
+
+    async with driver.session() as session:
+        rows = await _rows(
+            session,
+            f"""
+            MATCH (n:SpaiderNode {{agent_id: $kb}}) WHERE n.id IN $ids AND n.embedding IS NULL
+            RETURN n.id AS id, n.label AS label, n.type AS type, {_ENTITY_FIELDS}
+            """,
+            kb=kb, ids=entity_ids,
+        )
+        if not rows:
+            return
+        nodes = [
+            Node(label=row["label"] or "", type=row["type"] or "OTHER", description=row["description"],
+                 properties=load(row["properties"]))
+            for row in rows
+        ]
+        vectors = await embed([build_embed_text(node) for node in nodes])
         await session.run(
             """
-            MATCH (n:SpaiderNode {id: $id, agent_id: $kb})
-            SET n.properties = $properties, n.source_text = null,
-                n.description = CASE WHEN $description THEN null ELSE n.description END
+            UNWIND $rows AS row
+            MATCH (n:SpaiderNode {id: row.id, agent_id: $kb}) WHERE n.embedding IS NULL
+            SET n.embedding = row.vector
             """,
-            id=row["id"], kb=kb, properties=json.dumps(properties), description=stale_description,
+            kb=kb, rows=[{"id": row["id"], "vector": vector} for row, vector in zip(rows, vectors)],
         )
 
 
@@ -601,6 +717,17 @@ async def remaining_mentions(driver, kb: str, text: str, clearance: int) -> int:
                 MATCH (p:Proposal {agent_id: $kb})
                 WHERE p.clearance <= $clearance AND toLower(p.content) CONTAINS $quoted
                 RETURN count(p) AS n
+                UNION ALL
+                MATCH (n:SpaiderNode {agent_id: $kb})
+                WHERE coalesce(n.type, '') <> 'FACT' AND coalesce(n.clearance_level, 1) <= $clearance
+                  AND (toLower(n.description) CONTAINS $text OR toLower(n.source_text) CONTAINS $text
+                       OR toLower(n.properties) CONTAINS $quoted)
+                RETURN count(n) AS n
+                UNION ALL
+                MATCH (a:SpaiderNode {agent_id: $kb})-[r:RELATION {agent_id: $kb}]->(b:SpaiderNode {agent_id: $kb})
+                WHERE coalesce(a.clearance_level, 1) <= $clearance AND coalesce(b.clearance_level, 1) <= $clearance
+                  AND toLower(r.properties) CONTAINS $quoted
+                RETURN count(r) AS n
             }
             RETURN sum(n) AS n
             """,

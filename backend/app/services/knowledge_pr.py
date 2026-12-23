@@ -25,6 +25,7 @@ from fastapi import HTTPException, status
 
 from app.core.authz import Action, Principal, authorize
 from app.core.kv import bump_cache_generation
+from app.services import text_origin
 from app.services.audit_store import AuditStore
 
 logger = logging.getLogger(__name__)
@@ -312,6 +313,8 @@ class KnowledgePRService:
                 if existing is not None and existing.get(field) != change["before"]:
                     raise HTTPException(status.HTTP_409_CONFLICT, detail="The target changed since this diff was made.")
             values = {field: change["after"] for field, change in fields.items()}
+            # Their episodes are in the other knowledge base.
+            values |= {name: None for name in text_origin.FIELDS if name.removesuffix("_from") in values}
             if item["action"] == "add":
                 await tx.run(
                     """

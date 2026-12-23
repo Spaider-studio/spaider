@@ -87,6 +87,9 @@ class Node(BaseModel):
     updated_at: Optional[datetime] = None
     superseded: bool = Field(default=False, description="Retired: a later fact replaced it. Ignored on write.")
 
+    # An ``app.services.text_origin.TextOrigin`` if the node was read from the graph.
+    _text_origin: Any = PrivateAttr(default=None)
+
 
 class Edge(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))

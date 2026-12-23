@@ -541,3 +541,19 @@ async def test_resolve_never_merges_fact_nodes():
 
     new_ids = {n.id for n in resolved.nodes}
     assert new_fact.id in new_ids, "FACT nodes must never be merged away"
+
+
+@pytest.mark.asyncio
+async def test_an_entity_is_not_merged_into_a_fact_that_reads_like_it():
+    """Deleting the fact would otherwise take the entity's relations with it."""
+    from app.services.entity_resolver import EntityResolver
+
+    vector = _unit_vec([1.0, 0.0])
+    fact = _make_node("fact: Kestrel Bakery accepts only cash.", node_type="FACT", node_id="the-fact")
+    fact.embedding = vector
+    entity = _make_node("Cash only policy", node_type="CONCEPT")
+    resolver = EntityResolver(embedding_service=_make_mock_embedding_service([[vector]]))
+    mock_gs = _make_mock_graph_service([])
+    mock_gs.vector_search = AsyncMock(return_value=[fact])
+    resolved = await resolver.resolve(GraphPayload(nodes=[entity], edges=[]), "test-agent", mock_gs)
+    assert [node.id for node in resolved.nodes] == [entity.id]

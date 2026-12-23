@@ -24,6 +24,7 @@ from rapidfuzz import fuzz, process
 from app.config import settings
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services.embedding_service import EmbeddingService
+from app.services.text_origin import TextOrigin
 
 if TYPE_CHECKING:
     from app.services.graph_service import GraphService
@@ -244,6 +245,7 @@ class EntityResolver:
         id_map: dict[str, str] = {}           # new_node_id → canonical_node_id
         nodes_to_add: list[Node] = []
         nodes_to_update: dict[str, dict] = {} # canonical_id → merged props
+        added: dict[str, dict] = {}           # canonical_id → the props that are new
 
         for new_node in payload.nodes:
             new_emb: list[float] = node_embedding_map.get(new_node.id, [])
@@ -286,6 +288,7 @@ class EntityResolver:
                     aliases.append(new_node.label)
                 merged_props["aliases"] = aliases
                 nodes_to_update[canonical_id] = merged_props
+                added[canonical_id] = new_node.properties
 
                 logger.debug(
                     "Merged node '%s' into existing '%s' (id=%s)",
@@ -303,7 +306,9 @@ class EntityResolver:
         existing_map = {n.id: n for n in existing_nodes}
         for canonical_id, props in nodes_to_update.items():
             if canonical_id in existing_map:
-                existing_map[canonical_id].properties.update(props)
+                existing = existing_map[canonical_id]
+                existing.properties.update(props)
+                existing._text_origin = (existing._text_origin or TextOrigin()).adding(added[canonical_id])
 
         # ── Remap edges ──────────────────────────────────────────────────────
         resolved_edges: list[Edge] = []
@@ -398,7 +403,8 @@ class EntityResolver:
             )
             return None
         for cand in candidates:
-            if cand.embedding and new_embedding:
+            # A fact often reads like the entity it describes, and is not one.
+            if cand.type != "FACT" and cand.embedding and new_embedding:
                 sim = EmbeddingService.cosine_similarity(new_embedding, cand.embedding)
                 if sim >= _SEMANTIC_THRESHOLD:
                     return cand
