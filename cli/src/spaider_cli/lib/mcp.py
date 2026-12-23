@@ -146,6 +146,10 @@ def read_packaged_skill(filename: str = "spaider/SKILL.md") -> str:
 # ---------------------------------------------------------------------------
 
 
+# Tells the server which client writes. Its name is stored as the source of what it writes.
+CLIENT_HEADER = "X-Spaider-Client"
+
+
 def _spaider_server_entry(url: str, api_key: str) -> dict[str, Any]:
     """The mcpServers block that we add for SpAIder.
 
@@ -155,7 +159,7 @@ def _spaider_server_entry(url: str, api_key: str) -> dict[str, Any]:
     return {
         "type": "http",
         "url": url,
-        "headers": {"Authorization": f"Bearer {api_key}"},
+        "headers": {"Authorization": f"Bearer {api_key}", CLIENT_HEADER: "claude-code"},
     }
 
 
@@ -418,6 +422,16 @@ def _typed(entry: Any) -> Any:
     return entry
 
 
+def _same_server(one: Any, other: Any) -> bool:
+    """The same server and key. Entries written before 0.7.0 do not name the client."""
+    def plain(entry: Any) -> Any:
+        if not isinstance(entry, dict) or not isinstance(entry.get("headers"), dict):
+            return entry
+        return {**entry, "headers": {k: v for k, v in entry["headers"].items() if k != CLIENT_HEADER}}
+
+    return plain(one) == plain(other)
+
+
 def _holds_spaider_key(entry: Any) -> bool:
     """A SpAIder entry with a literal bearer token, as this CLI wrote it (not an env reference)."""
     if not isinstance(entry, dict):
@@ -463,7 +477,9 @@ def _migrate_servers(
     current = _servers_in(read_mcp_config(paths.mcp_config), paths.mcp_project)
     to_add = {name: entry for name, entry in movable.items() if name not in current}
     # The target already has a different entry of that name: never overwrite it.
-    report.conflicts = [name for name, entry in movable.items() if name in current and current[name] != entry]
+    report.conflicts = [
+        name for name, entry in movable.items() if name in current and not _same_server(current[name], entry)
+    ]
     report.moved_servers = [name for name in movable if name not in report.conflicts]
     report.source = legacy
     if paths.legacy_spaider_only and report.moved_servers:

@@ -48,8 +48,13 @@ def _auth(key: str | None, reference: str) -> str:
     return f"Bearer {key}" if key is not None else f"Bearer {reference}"
 
 
+def _headers(client: str, key: str | None, reference: str) -> dict[str, str]:
+    """The key, and which client this is: what it writes says so. Not every client names itself."""
+    return {"Authorization": _auth(key, reference), mcp_lib.CLIENT_HEADER: client}
+
+
 def _cursor(url: str, key: str | None) -> dict[str, Any]:
-    return {"url": url, "headers": {"Authorization": _auth(key, "${env:" + ENV_VAR + "}")}}
+    return {"url": url, "headers": _headers("cursor", key, "${env:" + ENV_VAR + "}")}
 
 
 def _opencode(url: str, key: str | None) -> dict[str, Any]:
@@ -57,33 +62,37 @@ def _opencode(url: str, key: str | None) -> dict[str, Any]:
         "type": "remote",
         "url": url,
         "enabled": True,
-        "headers": {"Authorization": _auth(key, "{env:" + ENV_VAR + "}")},
+        "headers": _headers("opencode", key, "{env:" + ENV_VAR + "}"),
     }
 
 
 def _vscode(url: str, key: str | None) -> dict[str, Any]:
-    return {"type": "http", "url": url, "headers": {"Authorization": _auth(key, "${input:" + PROMPT_ID + "}")}}
+    return {"type": "http", "url": url, "headers": _headers("vscode", key, "${input:" + PROMPT_ID + "}")}
 
 
 def _gemini(url: str, key: str | None) -> dict[str, Any]:
-    return {"httpUrl": url, "headers": {"Authorization": _auth(key, PLACEHOLDER)}}
+    return {"httpUrl": url, "headers": _headers("gemini", key, PLACEHOLDER)}
 
 
 def _bridge(url: str, key: str | None) -> dict[str, Any]:
     """For clients that only start local processes: the header travels in ``env``, not in ``args``."""
     return {
         "command": "npx",
-        "args": ["-y", "mcp-remote", url, "--header", "Authorization:${AUTH_HEADER}"],
+        "args": [
+            "-y", "mcp-remote", url,
+            "--header", "Authorization:${AUTH_HEADER}",
+            "--header", f"{mcp_lib.CLIENT_HEADER}:claude-desktop",
+        ],
         "env": {"AUTH_HEADER": _auth(key, PLACEHOLDER)},
     }
 
 
 def _zed(url: str, key: str | None) -> dict[str, Any]:
-    return {"url": url, "headers": {"Authorization": _auth(key, PLACEHOLDER)}}
+    return {"url": url, "headers": _headers("zed", key, PLACEHOLDER)}
 
 
 def _windsurf(url: str, key: str | None) -> dict[str, Any]:
-    return {"serverUrl": url, "headers": {"Authorization": _auth(key, PLACEHOLDER)}}
+    return {"serverUrl": url, "headers": _headers("windsurf", key, PLACEHOLDER)}
 
 
 def _snippet(entry: dict[str, Any], container: str) -> str:
@@ -404,10 +413,11 @@ _MARK_END = "# spaider:end"
 
 
 def _codex_block(url: str, key: str | None) -> str:
+    client = f'"{mcp_lib.CLIENT_HEADER}" = "codex"'
     if key is None:
-        auth = f"bearer_token_env_var = {json.dumps(ENV_VAR)}\n"
+        auth = f"bearer_token_env_var = {json.dumps(ENV_VAR)}\nhttp_headers = {{ {client} }}\n"
     else:
-        auth = f"http_headers = {{ Authorization = {json.dumps('Bearer ' + key)} }}\n"
+        auth = f"http_headers = {{ Authorization = {json.dumps('Bearer ' + key)}, {client} }}\n"
     return f"{_MARK_START}\n[mcp_servers.{SERVER}]\nurl = {json.dumps(url)}\n{auth}{_MARK_END}\n"
 
 

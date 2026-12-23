@@ -24,7 +24,8 @@ KEY = "sk-secret-do-not-print"
 
 
 def entry(key: str = KEY) -> dict:
-    return {"type": "http", "url": URL, "headers": {"Authorization": f"Bearer {key}"}}
+    headers = {"Authorization": f"Bearer {key}", "X-Spaider-Client": "claude-code"}
+    return {"type": "http", "url": URL, "headers": headers}
 
 
 def fake_claude(tmp_path: Path, monkeypatch, *, exit_code: int = 0) -> Path:

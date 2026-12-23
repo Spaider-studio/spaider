@@ -453,7 +453,7 @@ async def test_call_tool_list_recent_rejects_out_of_range_limit():
 @pytest.mark.asyncio
 async def test_call_tool_ingest_fact_passes_agent_id_and_default_source():
     """The ingest tool must build an IngestRequest with agent_id from the
-    contextvar and default `source = 'claude-code-session'` when omitted."""
+    contextvar and default `source` to the client when omitted."""
     _AGENT_ID.set("agent-w")
 
     fake_response = type(
@@ -482,7 +482,7 @@ async def test_call_tool_ingest_fact_passes_agent_id_and_default_source():
         )
 
     assert captured["agent_id"] == "agent-w"
-    assert captured["source"] == "claude-code-session"
+    assert captured["source"] == "mcp"
     assert captured["text"] == "user prefers merge commits over squash"
     assert captured["metadata"] is None
 

@@ -65,7 +65,7 @@ import contextvars
 import json
 import logging
 import re
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 import mcp.types as mcp_types
 from mcp.server.lowlevel import Server
@@ -88,6 +88,7 @@ logger = logging.getLogger(__name__)
 _AGENT_ID: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
     "spaider_mcp_agent_id", default=None,
 )
+_CLIENT: contextvars.ContextVar[str] = contextvars.ContextVar("spaider_mcp_client", default="mcp")
 _PRINCIPAL: contextvars.ContextVar[Optional[Principal]] = contextvars.ContextVar(
     "spaider_mcp_principal", default=None,
 )
@@ -189,8 +190,8 @@ async def list_tools() -> list[mcp_types.Tool]:
                     "source": {
                         "type": "string",
                         "description": (
-                            "Optional provenance tag stored on the resulting "
-                            "nodes. Defaults to `claude-code-session`."
+                            "Where the fact comes from, if not from this "
+                            "conversation. Defaults to the name of your client."
                         ),
                     },
                     "metadata": {
@@ -467,7 +468,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             kind=str(arguments.get("kind") or "observation"),
             session_id=arguments.get("session_id"),
             idempotency_key=arguments.get("idempotency_key"),
-            source="mcp",
+            source=_CLIENT.get(),
             author=author,
         )
         if author.needs_review:
@@ -510,7 +511,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # `/api/v1/ingest/file` etc. instead.
         if len(text) > 50_000:
             raise ValueError("`text` must be <= 50_000 characters")
-        source = arguments.get("source") or "claude-code-session"
+        source = arguments.get("source") or _CLIENT.get()
         if not isinstance(source, str):
             raise ValueError("`source` must be a string when provided")
         metadata = arguments.get("metadata")
@@ -644,9 +645,36 @@ async def _on_list_tools(
     return mcp_types.ListToolsResult(tools=await list_tools())
 
 
+# Libraries and browsers, not the program someone works with.
+_NOT_A_CLIENT = re.compile(
+    r"^(node|node-fetch|undici|axios|got|bun|deno|mozilla|python|python-httpx|httpx|python-requests|aiohttp"
+    r"|python-urllib|go-http-client|okhttp|reqwest|curl|mcp|mcp-remote)$"
+)
+
+
+def _client_name(client_info: Any, headers: Mapping[str, str]) -> str:
+    """Which program is writing, as far as it says: ``claude-code``, ``cursor``, or ``mcp`` if it does not.
+
+    Newer clients name themselves with every call. For the others `spaider mcp install` adds a
+    header, and some name themselves in the User-Agent. All of it is a claim, not a proof.
+    """
+    named = getattr(client_info, "name", None)
+    agent = re.split(r"[/ (]", headers.get("user-agent") or "", maxsplit=1)[0]
+    for candidate in (named, headers.get("x-spaider-client"), agent):
+        name = re.sub(r"[^a-z0-9._]+", "-", str(candidate or "").lower()).strip("-")[:40]
+        if name and not _NOT_A_CLIENT.match(name):
+            return name
+    return "mcp"
+
+
 async def _on_call_tool(
     ctx, params: mcp_types.CallToolRequestParams
 ) -> mcp_types.CallToolResult:
+    initialized = getattr(getattr(ctx, "session", None), "client_params", None)
+    _CLIENT.set(_client_name(
+        getattr(initialized, "client_info", None),
+        getattr(getattr(ctx, "request", None), "headers", None) or {},
+    ))
     try:
         content = await call_tool(params.name, params.arguments or {})
         return mcp_types.CallToolResult(content=content)

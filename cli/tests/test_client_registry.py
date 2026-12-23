@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import tomllib
@@ -115,6 +116,17 @@ def test_project_files_carry_a_reference_and_the_key_waits_in_a_private_file(wor
     assert stat.S_IMODE(os.stat(result.env_file).st_mode) == 0o600
 
 
+# Claude Code's own entry is checked in test_claude_code_install.py; Claude Desktop has no project scope.
+@pytest.mark.parametrize(
+    "client,scope", [case for case in CASES if case[0] != "claude-code" and case != ("claude-desktop", "project")]
+)
+def test_every_entry_names_its_client(world, client, scope):
+    """So that what it writes says which client wrote it."""
+    result = connect(world, client, scope)
+    shown = result.manual or result.config_path.read_text(encoding="utf-8")
+    assert re.search(rf'X-Spaider-Client"?\s*[:=]\s*"?{client}\b', shown), shown
+
+
 def test_vscode_asks_for_the_key_with_a_password_prompt(world):
     result = connect(world, "vscode", "project")
     data = json.loads(result.config_path.read_text(encoding="utf-8"))
@@ -127,9 +139,12 @@ def test_vscode_asks_for_the_key_with_a_password_prompt(world):
 
 def test_codex_project_uses_bearer_token_env_var_and_user_uses_a_header(world):
     project = tomllib.loads(connect(world, "codex", "project").config_path.read_text(encoding="utf-8"))
-    assert project["mcp_servers"]["spaider"] == {"url": URL, "bearer_token_env_var": "SPAIDER_MCP_KEY"}
+    named = {"X-Spaider-Client": "codex"}
+    assert project["mcp_servers"]["spaider"] == {
+        "url": URL, "bearer_token_env_var": "SPAIDER_MCP_KEY", "http_headers": named,
+    }
     user = tomllib.loads(connect(world, "codex", "user").config_path.read_text(encoding="utf-8"))
-    assert user["mcp_servers"]["spaider"]["http_headers"] == {"Authorization": f"Bearer {KEY}"}
+    assert user["mcp_servers"]["spaider"]["http_headers"] == {"Authorization": f"Bearer {KEY}", **named}
 
 
 # ---------------------------------------------------------------------------
