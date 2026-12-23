@@ -4,6 +4,7 @@ import { authFetch } from "@/lib/auth";
 import { backendUrl } from "@/lib/constants";
 import { useState, useCallback } from "react";
 import { useGraph } from "./useGraph";
+import { useWaitingReviews } from "./useWaitingReviews";
 import type { GraphNode, GraphEdge } from "@/lib/types";
 
 // Direct URL for ingest — bypasses Next.js proxy which times out on long LLM calls.
@@ -12,10 +13,9 @@ const BACKEND_URL = backendUrl();
 
 export type IngestStatus = "idle" | "processing" | "animating" | "done" | "error";
 
-/** Why an upload changed nothing. In a reviewed knowledge base it may be waiting for approval. */
-export function nothingAdded(data: { status?: string; proposal_id?: string }, otherwise: string): string {
-  if (data.status !== "pending_review") return otherwise;
-  return `Waiting for review. Decide with: spaider review show ${data.proposal_id}`;
+/** Whether an upload is held, because this knowledge base reviews new statements. */
+export function isHeld(data: { status?: string }): boolean {
+  return data.status === "pending_review";
 }
 
 export function useIngest() {
@@ -24,6 +24,7 @@ export function useIngest() {
   const [nodesAdded, setNodesAdded] = useState(0);
   const [edgesAdded, setEdgesAdded] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [held, setHeld] = useState(false);
 
   const { addNodes, addEdges, highlightNodes } = useGraph();
 
@@ -31,8 +32,17 @@ export function useIngest() {
     setStatus("processing");
     setStatusMessage("Extracting entities…");
     setError(null);
+    setHeld(false);
     setNodesAdded(0);
     setEdgesAdded(0);
+  }, []);
+
+  const _nothingAdded = useCallback((data: { status?: string }, otherwise: string) => {
+    const waiting = isHeld(data);
+    setHeld(waiting);
+    setStatus("done");
+    setStatusMessage(waiting ? "Waiting for review. It is not part of the memory until a person accepts it." : otherwise);
+    if (waiting) void useWaitingReviews.getState().refresh();
   }, []);
 
   /** Animate nodes + edges into the graph one-by-one for visual pop-in effect */
@@ -99,8 +109,7 @@ export function useIngest() {
         }));
 
         if (nodes.length === 0) {
-          setStatus("done");
-          setStatusMessage(nothingAdded(data, "No entities found — try a longer or more descriptive text."));
+          _nothingAdded(data, "No entities found — try a longer or more descriptive text.");
           return;
         }
 
@@ -110,7 +119,7 @@ export function useIngest() {
         setError(e instanceof Error ? e.message : "Ingest failed");
       }
     },
-    [_reset, addNodes, addEdges, highlightNodes]
+    [_reset, _nothingAdded, addNodes, addEdges, highlightNodes]
   );
 
   const ingestFile = useCallback(
@@ -153,8 +162,7 @@ export function useIngest() {
         }));
 
         if (nodes.length === 0) {
-          setStatus("done");
-          setStatusMessage(nothingAdded(data, "No entities found in file."));
+          _nothingAdded(data, "No entities found in file.");
           return;
         }
 
@@ -164,7 +172,7 @@ export function useIngest() {
         setError(e instanceof Error ? e.message : "File ingest failed");
       }
     },
-    [_reset, addNodes, addEdges, highlightNodes]
+    [_reset, _nothingAdded, addNodes, addEdges, highlightNodes]
   );
 
   /** Upload multiple files (PDF, DOCX, PPTX, HTML, MD, TXT). */
@@ -205,8 +213,7 @@ export function useIngest() {
           properties: {},
         }));
         if (nodes.length === 0) {
-          setStatus("done");
-          setStatusMessage(nothingAdded(data, "No entities found in the uploaded files."));
+          _nothingAdded(data, "No entities found in the uploaded files.");
           return;
         }
         await _animate(nodes, edges);
@@ -215,7 +222,7 @@ export function useIngest() {
         setError(e instanceof Error ? e.message : "File upload failed");
       }
     },
-    [_reset, addNodes, addEdges, highlightNodes]
+    [_reset, _nothingAdded, addNodes, addEdges, highlightNodes]
   );
 
   /** Ingest an IMAGE: a vision model reads it into a knowledge graph. */
@@ -256,8 +263,7 @@ export function useIngest() {
           properties: {},
         }));
         if (nodes.length === 0) {
-          setStatus("done");
-          setStatusMessage(nothingAdded(data, "No entities found in the image."));
+          _nothingAdded(data, "No entities found in the image.");
           return;
         }
         await _animate(nodes, edges);
@@ -266,7 +272,7 @@ export function useIngest() {
         setError(e instanceof Error ? e.message : "Image ingest failed");
       }
     },
-    [_reset, addNodes, addEdges, highlightNodes]
+    [_reset, _nothingAdded, addNodes, addEdges, highlightNodes]
   );
 
   /**
@@ -317,8 +323,7 @@ export function useIngest() {
           properties: {},
         }));
         if (nodes.length === 0) {
-          setStatus("done");
-          setStatusMessage(nothingAdded(data, "No new content — URLs may be cached (304 Not Modified)."));
+          _nothingAdded(data, "No new content — URLs may be cached (304 Not Modified).");
           return;
         }
         await _animate(nodes, edges);
@@ -327,7 +332,7 @@ export function useIngest() {
         setError(e instanceof Error ? e.message : "URL ingest failed");
       }
     },
-    [_reset, addNodes, addEdges, highlightNodes]
+    [_reset, _nothingAdded, addNodes, addEdges, highlightNodes]
   );
 
   const loading = status === "processing" || status === "animating";
@@ -347,6 +352,7 @@ export function useIngest() {
     result,
     status,
     statusMessage,
+    held,
     nodesAdded,
     edgesAdded,
   };

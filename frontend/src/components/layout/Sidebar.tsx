@@ -13,13 +13,15 @@ import {
   Wifi,
   WifiOff,
   Globe2,
-  History, UserCog, Share2, Moon, GraduationCap } from "lucide-react";
+  History, UserCog, Share2, Moon, GraduationCap, ClipboardCheck } from "lucide-react";
+import { useKeepCounting } from "@/hooks/useWaitingReviews";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/studio", label: "Neural Studio", icon: Network, color: "#3B82F6" },
   { href: "/multiverse", label: "Multiverse", icon: Globe2, color: "#06B6D4" },
   { href: "/agents", label: "Agents", icon: Users, color: "#A78BFA" },
+  { href: "/reviews", label: "Reviews", icon: ClipboardCheck, color: "#FBBF24" },
   { href: "/synthesizer", label: "Synthesizer", icon: Database, color: "#10B981" },
   { href: "/members", label: "Members", icon: UserCog, color: "#F472B6" },
   { href: "/sharing", label: "Sharing", icon: Share2, color: "#22D3EE" },
@@ -33,6 +35,7 @@ export default function Sidebar() {
   const [expanded, setExpanded] = useState(true);
   const [connected, setConnected] = useState<boolean | null>(null);
   const pathname = usePathname();
+  const waiting = useKeepCounting();
 
   useEffect(() => {
     async function checkHealth() {
@@ -95,6 +98,7 @@ export default function Sidebar() {
       {/* Navigation */}
       <nav className="flex-1 px-2 py-3 flex flex-col gap-1">
         {NAV_ITEMS.map(({ href, label, icon: Icon, color }) => {
+          const count = href === "/reviews" ? waiting : 0;
           const active =
             pathname === href || (href !== "/" && pathname.startsWith(href));
           return (
@@ -121,6 +125,17 @@ export default function Sidebar() {
                 className={cn("flex-shrink-0", expanded ? "w-4 h-4" : "w-5 h-5")}
               />
               {expanded && <span>{label}</span>}
+              {count > 0 && (
+                <span
+                  className={cn(
+                    "rounded-full bg-amber-400 text-black font-semibold leading-none tabular-nums",
+                    expanded ? "ml-auto px-1.5 py-1 text-[11px]" : "absolute right-0.5 top-0.5 px-1 py-0.5 text-[10px]"
+                  )}
+                >
+                  <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+                  <span className="sr-only">, {count} waiting for you</span>
+                </span>
+              )}
               {/* Tooltip for collapsed state */}
               {!expanded && (
                 <div className="absolute left-full ml-2.5 px-2 py-1 bg-black/80 border border-white/10 rounded-lg text-xs text-[#E4E4E7] whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50 shadow-xl">

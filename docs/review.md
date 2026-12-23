@@ -16,7 +16,13 @@ spaider review mode contributors
 
 `spaider init --review contributors` sets it during setup. The mode belongs to one knowledge base, and changing it needs the steward role. It covers new statements from every source: MCP, REST, SDKs, file upload, batch, connectors and the queue.
 
+Stewards can also change it in the Studio, on the **Reviews** page.
+
 ## Decide
+
+In the Studio, **Reviews** lists what is waiting, what was decided, and what was replaced without asking. The number in the menu counts what waits for you in all your knowledge bases. Open an entry to read it in full, next to what the memory says now, then accept or reject it. Those without edit rights see their own proposals there, with the reason if one was rejected.
+
+The same works in the terminal:
 
 ```bash
 spaider review list                       # what is waiting
@@ -48,7 +54,7 @@ If **Supersede updates** is on for the knowledge base (off by default; a switch 
 - The wording leaves no doubt: the new sentence says that something changed ("now", "no longer", "moved to", "replaces"), or both state the same single-valued attribute of the same thing: its CEO (or another chief officer), headquarters, owner, status, version or deadline.
 - Both can't be true at once. "2.1 in staging" does not replace "2.0 in production", and neither does a former CEO, a regional headquarters, or "moved to Rome in 2010".
 - The value can be one: a full name for a chief officer, one word or a usual phrase such as "on hold" for a status. "The CEO is Danish" and "the status is updated weekly" say something else.
-- The new sentence is said as a fact, without "if", "maybe" or "plans to". What counts is the sentence you wrote, not how the model quoted it.
+- The new sentence is said as a fact, without "if", "maybe" or "plans to". What counts is the sentence you wrote, not how the model quoted it or how many relations it made of it.
 - The new sentence does not sound like an addition ("also", "supports", "uses", "has an office in", "is a member of").
 
 Otherwise both facts stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
@@ -109,4 +115,3 @@ It only connects outwards, so it also works for a SpAIder on your own machine. I
 - **Imports** of a knowledge base file, which only organization admins can do.
 - **Feedback** from agents changes the order of results, not what is stored.
 - **An agent with a shell on your machine** can read `~/.spaider/config.json` or use your logged-in `gh`, and then decide as you. If that matters, run SpAIder and the bridge under another user or on another machine.
-- **The Studio** has no page for reviews yet. It says when something you added is waiting.

@@ -3,8 +3,9 @@
 import { useState, useRef, useEffect, useCallback, DragEvent } from "react";
 import {
   Send, Upload, Link, Loader2, CheckCircle2, AlertCircle,
-  X, FileText, Activity, Image as ImageIcon,
+  X, FileText, Activity, Image as ImageIcon, Info,
 } from "lucide-react";
+import NextLink from "next/link";
 import { useIngest } from "@/hooks/useIngest";
 import { getConnectorStatus, type ConnectorStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -62,7 +63,7 @@ export default function IngestPanel({ agentId }: Props) {
   // ── Ingest hook ────────────────────────────────────────────────────────────
   const {
     ingestText, ingestFiles, ingestImage, ingestUrl,
-    loading, error, result, status, statusMessage, nodesAdded, edgesAdded,
+    loading, error, result, status, statusMessage, held, nodesAdded, edgesAdded,
   } = useIngest();
 
   // ── Tab state ──────────────────────────────────────────────────────────────
@@ -197,7 +198,23 @@ export default function IngestPanel({ agentId }: Props) {
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />{error}
         </div>
       )}
-      {result && !error && status === "done" && (
+      {result && !error && status === "done" && result.nodes_created + result.edges_created === 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-xs text-amber-200"
+        >
+          <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+          <span>
+            {statusMessage}{" "}
+            {held && (
+              <NextLink href="/reviews" className="underline">
+                Open reviews
+              </NextLink>
+            )}
+          </span>
+        </div>
+      )}
+      {result && !error && status === "done" && result.nodes_created + result.edges_created > 0 && (
         <div className="flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3 text-xs text-emerald-300">
           <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
           <span><strong>{result.nodes_created}</strong> nodes · <strong>{result.edges_created}</strong> edges added</span>

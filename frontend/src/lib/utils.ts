@@ -20,6 +20,16 @@ export function formatDate(date: string | Date | undefined): string {
   });
 }
 
+/** "3 h ago". For anything older than a week, the date. */
+export function formatAge(date: string, now: number = Date.now()): string {
+  const seconds = (now - new Date(date).getTime()) / 1000;
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
+  if (seconds < 7 * 86_400) return `${Math.floor(seconds / 86_400)} d ago`;
+  return formatDate(date);
+}
+
 export function truncate(str: string, maxLen: number): string {
   if (str.length <= maxLen) return str;
   return str.slice(0, maxLen - 3) + "...";

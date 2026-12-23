@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/members" }));
 vi.mock("next/link", () => ({
@@ -10,7 +10,59 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock("@/lib/api", () => ({ countReviews: vi.fn() }));
+
+import { useWaitingReviews } from "@/hooks/useWaitingReviews";
+import { countReviews } from "@/lib/api";
 import Sidebar from "./Sidebar";
+
+beforeEach(() => {
+  vi.mocked(countReviews).mockReset().mockResolvedValue({ waiting: 0, knowledge_bases: [] });
+  useWaitingReviews.setState({ waiting: 0, knowledge_bases: [] });
+});
+
+describe("Sidebar review counter", () => {
+  const link = () => document.querySelector('a[href="/reviews"]')!;
+
+  it("says how many wait for me, also to a screen reader and when collapsed", async () => {
+    vi.mocked(countReviews).mockResolvedValue({ waiting: 120, knowledge_bases: [] });
+    render(<Sidebar />);
+
+    await waitFor(() => expect(link().textContent).toContain("99+"));
+    expect(link().textContent).toContain("120 waiting for you");
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(link().textContent).toContain("120 waiting for you");
+  });
+
+  it("shows nothing when nothing waits, or when the number is not known", async () => {
+    vi.mocked(countReviews).mockRejectedValue(new Error("offline"));
+    render(<Sidebar />);
+
+    await waitFor(() => expect(countReviews).toHaveBeenCalled());
+    expect(link().textContent).toBe("Reviews");
+  });
+
+  it("looks again every minute, but not in a hidden tab", async () => {
+    vi.useFakeTimers();
+    const visible = vi.spyOn(document, "visibilityState", "get");
+    try {
+      render(<Sidebar />);
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(countReviews).toHaveBeenCalledTimes(2);
+
+      visible.mockReturnValue("hidden");
+      await act(async () => vi.advanceTimersByTimeAsync(180_000));
+      expect(countReviews).toHaveBeenCalledTimes(2);
+
+      visible.mockReturnValue("visible");
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      expect(countReviews).toHaveBeenCalledTimes(3);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("Sidebar collapse button", () => {
   it("has a name, so a screen reader can tell what it does", () => {

@@ -12,12 +12,20 @@ for their released versions. The release process is documented in
 ## [Unreleased]
 
 ### Added
+- **Reviews** in the Studio: accept, reject with a reason, keep both or undo, with the older statements next to the new
+  one. The menu shows how many proposals wait for you in all your knowledge bases. Stewards choose there who has to
+  wait. See [docs/review.md](docs/review.md#decide).
 - The review API says what the caller may do with each proposal (`actions`), who wrote the older statement of a dispute
   and when, and how many proposals wait for the caller in all knowledge bases (`GET /api/v1/reviews/count`). Lists can
   be paged with `before`, and `status=decided` returns everything that was decided.
 - `POST /api/v1/reviews/{id}/accept` with `"wait": false` answers before the language model is done.
 
 ### Fixed
+- After adding something that has to be reviewed, the Studio said "0 nodes, 0 edges added". It says now that it is
+  waiting, and links to it.
+- If a model made several relations of one sentence, its replacement or dispute was listed once for each, and undoing
+  one of them left the others. One sentence is one entry now.
+- The Studio's header called most pages "Home".
 - With **Supersede updates** on, "Tom Beck replaced Ana Roth as CEO of Zephyr" was taken for a past event, so
   "The CEO of Zephyr is Ana Roth" stayed. It is replaced now, but only if it names the same person.
 - Approving with a language model that took longer than ten minutes counted as interrupted. A second person could then

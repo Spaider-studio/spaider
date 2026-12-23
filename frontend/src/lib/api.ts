@@ -971,3 +971,118 @@ export async function consolidateNow(
     res.data ?? { pruned: 0, fused: 0, decayed: 0, proposed: 0 }
   );
 }
+
+// ---- Reviews: what waits for a person to decide ----------------------------
+
+export type ReviewAction = "accept" | "reject" | "keep-both" | "revert" | "erase";
+export type ReviewMode = "off" | "contributors" | "everyone";
+export type ReviewList = "open" | "decided" | "automatic";
+
+export interface RelatedStatement {
+  ref: string;
+  text: string;
+  source?: string | null;
+  /** The memory already says exactly this. */
+  same: boolean;
+}
+
+export interface Review {
+  id: string;
+  agent_id: string;
+  kind: "text" | "graph" | "episodes" | "dispute";
+  status: "open" | "applying" | "accepted" | "rejected" | "reverted" | "kept_both" | "outdated" | "automatic";
+  source?: string | null;
+  clearance: number;
+  created_by_name?: string | null;
+  created_at: string;
+  decided_by_name?: string | null;
+  decided_at?: string | null;
+  via?: string | null;
+  reason?: string | null;
+  /** Why the last attempt to accept it failed. */
+  error?: string | null;
+  erased: boolean;
+  statements: string[];
+  against?: string[];
+  /** Who wrote each of `against`, and when. Only for those who decide. */
+  against_written?: { by_name?: string | null; at?: string | null }[];
+  /** What the server lets this person do with it now. */
+  actions: ReviewAction[];
+  result?: {
+    replaced?: string[];
+    disputes?: string[];
+    restored?: string[];
+    left_as_is?: string[];
+    still_replaced?: string[];
+  } | null;
+  // Lists shorten long statements, a single proposal is complete.
+  truncated?: boolean;
+  statement_count?: number;
+  related?: RelatedStatement[];
+  rejected_before?: number;
+}
+
+export interface ReviewPage {
+  may_decide: boolean;
+  reviews: Review[];
+  more: boolean;
+}
+
+export function listReviews(agentId: string, status: ReviewList, before?: string): Promise<ReviewPage> {
+  const params = new URLSearchParams({ agent_id: agentId, status, limit: "25" });
+  if (before) params.set("before", before);
+  return request<ReviewPage>(`/reviews?${params}`);
+}
+
+export function getReview(id: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}`);
+}
+
+export interface WaitingReviews {
+  waiting: number;
+  knowledge_bases: { agent_id: string; waiting: number }[];
+}
+
+export function countReviews(): Promise<WaitingReviews> {
+  return request<WaitingReviews>("/reviews/count");
+}
+
+/** Comes back at once: the model may take longer than the Studio's proxy waits. */
+export function acceptReview(id: string, replaces: string[] = []): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/accept`, {
+    method: "POST",
+    body: JSON.stringify({ replaces, wait: false, via: "studio" }),
+  });
+}
+
+export function rejectReview(id: string, reason?: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason || null, via: "studio" }),
+  });
+}
+
+export function keepBothReview(id: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/keep-both`, {
+    method: "POST",
+    body: JSON.stringify({ via: "studio" }),
+  });
+}
+
+export function undoReview(id: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/revert`, {
+    method: "POST",
+    body: JSON.stringify({ via: "studio" }),
+  });
+}
+
+export function getReviewMode(agentId: string): Promise<{ mode: ReviewMode; may_change: boolean }> {
+  return request(`/reviews/mode?agent_id=${encodeURIComponent(agentId)}`);
+}
+
+export function setReviewMode(agentId: string, mode: ReviewMode): Promise<{ mode: ReviewMode }> {
+  return request(`/reviews/mode?agent_id=${encodeURIComponent(agentId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ mode }),
+  });
+}
