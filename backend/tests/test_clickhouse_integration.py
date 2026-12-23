@@ -6,10 +6,18 @@ service and ClickHouse agree on the SQL, or that concurrent callers are safe.
 from __future__ import annotations
 
 import asyncio
+import json
+from urllib.parse import urlsplit
 
 import pytest
 
+from app.config import settings
 from app.services.replay_service import ReplayService
+from tests import _safety
+
+
+def clickhouse_port() -> int:
+    return urlsplit(_safety.clickhouse_url_for_tests()).port
 
 
 async def _started_service() -> ReplayService:
@@ -50,7 +58,7 @@ async def test_the_listing_can_be_filtered_by_kb(clickhouse_test):
     await _record(service, "wf-a", "kb-a")
     await _record(service, "wf-b", "kb-b")
 
-    runs = await service._list_workflows_clickhouse(agent_id="kb-a", limit=10)
+    runs = await service._list_workflows_clickhouse(agent_ids=["kb-a"], limit=10)
 
     assert runs is not None, "ClickHouse rejected the filtered query"
     assert [(run["workflow_id"], run["agent_id"]) for run in runs] == [("wf-a", "kb-a")]
@@ -110,7 +118,7 @@ async def test_concurrent_audit_listings_all_succeed(clickhouse_test):
     service = await _started_service()
     await _record(service, "wf-1", "kb-a")
 
-    runs = await asyncio.gather(*[service._list_workflows_clickhouse(agent_id=None, limit=10) for _ in range(30)])
+    runs = await asyncio.gather(*[service._list_workflows_clickhouse(agent_ids=None, limit=10) for _ in range(30)])
 
     failed = sum(run is None for run in runs)
     assert failed == 0, f"{failed} of 30 concurrent audit listings failed"
@@ -134,7 +142,7 @@ async def test_audit_and_analytics_can_run_at_the_same_time(clickhouse_test):
     analytics = await _recorded_analytics("kb-a")
 
     listings, overviews = await asyncio.gather(
-        asyncio.gather(*[audit._list_workflows_clickhouse(agent_id="kb-a", limit=10) for _ in range(10)]),
+        asyncio.gather(*[audit._list_workflows_clickhouse(agent_ids=["kb-a"], limit=10) for _ in range(10)]),
         asyncio.gather(*[analytics.get_overview("kb-a") for _ in range(10)]),
     )
 
@@ -166,10 +174,111 @@ async def test_audit_events_written_during_an_outage_arrive_when_clickhouse_is_b
     for number in range(3):
         await _record(service, f"wf-{number}", "kb-a")
     assert service._buffer.pending() == 3
-    assert await service._list_workflows_clickhouse(agent_id=None, limit=10) == []
+    assert await service._list_workflows_clickhouse(agent_ids=None, limit=10) == []
 
     await service.flush_buffer()
 
-    runs = await service._list_workflows_clickhouse(agent_id=None, limit=10)
+    runs = await service._list_workflows_clickhouse(agent_ids=None, limit=10)
     assert sorted(run["workflow_id"] for run in runs) == ["wf-0", "wf-1", "wf-2"]
     assert service._buffer.pending() == 0
+
+
+@pytest.mark.asyncio
+async def test_ingests_from_clickhouse_and_decisions_from_neo4j_make_one_list(auth_world, clickhouse_test, monkeypatch):
+    """Reviews, deletions and grants are always written to Neo4j, so with ClickHouse the audit page never showed them."""
+    from app.api.v1 import replay
+    from app.services.audit_store import AuditStore
+
+    kb = (await auth_world.create_kb("kb"))["id"]
+    service = await _started_service()
+    monkeypatch.setattr(replay, "_replay_service", service)
+    for name, second in (("ingest-1", 1), ("ingest-2", 3), ("ingest-3", 3)):
+        await service._insert_event_clickhouse({
+            "event_id": name, "workflow_id": name, "agent_id": kb, "event_type": "ingest_completed",
+            "payload": {"source": "cursor"}, "graph_state_hash": "", "timestamp": f"2026-01-01T00:00:0{second}.500000+00:00",
+        })
+    await AuditStore(auth_world.driver).record_event("review:1", kb, "review_accepted", {"actor_id": "x"})
+    async with auth_world.driver.session() as session:
+        await session.run("MATCH (e:AuditEvent {workflow_id: 'review:1'}) SET e.timestamp = '2026-01-01T00:00:02.123456+00:00'")
+    headers = auth_world.headers(auth_world.owner_key)
+
+    seen, before = [], None
+    while True:
+        params = {"agent_id": kb, "limit": 1, **({"before": before} if before else {})}
+        page = (await auth_world.client.get("/api/v1/replay/workflows", params=params, headers=headers)).json()
+        seen += [(run["workflow_id"], run["last_type"], run["source"]) for run in page["workflows"]]
+        before = page["next"]
+        if not before:
+            break
+    events = await auth_world.client.get("/api/v1/replay/workflows/review:1/events", headers=headers)
+
+    assert seen == [
+        ("ingest-3", "ingest_completed", "cursor"),
+        ("ingest-2", "ingest_completed", "cursor"),
+        ("review:1", "review_accepted", None),
+        ("ingest-1", "ingest_completed", "cursor"),
+    ]
+    assert [event["event_type"] for event in events.json()["events"]] == ["review_accepted"]
+
+
+async def _payloads(service) -> dict[str, dict]:
+    rows = await asyncio.to_thread(
+        lambda: service._ch_client.query("SELECT workflow_id, payload FROM spaider.workflow_events").result_rows
+    )
+    return {workflow: json.loads(payload) for workflow, payload in rows}
+
+
+async def _answered(service, workflow_id: str, kb: str, answer: str) -> None:
+    await service._insert_event_clickhouse({
+        "event_id": workflow_id, "workflow_id": workflow_id, "agent_id": kb, "event_type": "query_answered",
+        "payload": {"answer": answer}, "graph_state_hash": "", "timestamp": "2026-01-01T00:00:00+00:00",
+    })
+
+
+@pytest.mark.asyncio
+async def test_erasing_a_knowledge_base_reaches_clickhouse(auth_world, clickhouse_test, monkeypatch):
+    """Its audit entries stayed there for ever, with the texts of answers."""
+    from app.api.v1 import replay
+
+    gone, kept = (await auth_world.create_kb("gone"))["id"], (await auth_world.create_kb("kept"))["id"]
+    service = await _started_service()
+    monkeypatch.setattr(replay, "_replay_service", service)
+    await _answered(service, "a", gone, "Ana lives in Rome.")
+    await _answered(service, "b", kept, "Ana lives in Rome.")
+    headers = auth_world.headers(auth_world.owner_key)
+
+    monkeypatch.setattr(settings, "clickhouse_port", 1)
+    refused = await auth_world.client.delete(f"/api/v1/agents/{gone}", headers=headers)
+    assert refused.status_code == 503 and "nothing was deleted" in refused.json()["detail"]
+    assert gone in {agent["id"] for agent in (await auth_world.client.get("/api/v1/agents", headers=headers)).json()["agents"]}
+
+    monkeypatch.setattr(settings, "clickhouse_port", clickhouse_port())
+    assert (await auth_world.client.delete(f"/api/v1/agents/{gone}", headers=headers)).status_code == 200
+    assert set(await _payloads(service)) == {"b"}
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_fact_empties_old_answers_that_quote_it(auth_world, clickhouse_test):
+    from app.services.audit_store import AuditStore
+
+    kb = (await auth_world.create_kb("kb"))["id"]
+    service = await _started_service()
+    store = AuditStore(auth_world.driver)
+    for name, answer in (("quotes", 'It says "Ana\'s café is open."'), ("other", "Tom is away.")):
+        await _answered(service, name, kb, answer)
+        await store.record_event(name, kb, "query_answered", {"answer": answer})
+    async with auth_world.driver.session() as session:
+        await session.run(
+            "CREATE (:SpaiderNode {id: 'f1', agent_id: $kb, type: 'FACT', label: 'x', description: $text})",
+            kb=kb, text="ANA's café is open.",
+        )
+
+    response = await auth_world.client.delete(
+        "/api/v1/node/f1", params={"agent_id": kb}, headers=auth_world.headers(auth_world.owner_key)
+    )
+
+    assert response.status_code == 200, response.text
+    assert await _payloads(service) == {"quotes": {}, "other": {"answer": "Tom is away."}}
+    assert [event["payload"] for name in ("quotes", "other") for event in await store.get_workflow_events(name)] == [
+        {}, {"answer": "Tom is away."},
+    ]

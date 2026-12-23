@@ -21,6 +21,7 @@ from app.core.authz import (
     Principal,
     authorize,
     get_principal,
+    org_actions,
     require_org,
 )
 from app.core.tickets import TICKET_TTL_SECONDS, issue_ticket
@@ -95,6 +96,7 @@ async def whoami(auth: Principal = Depends(get_principal)):
         "org_role": auth.org_role,
         "clearance_level": auth.clearance_level,
         "default_kb": auth.default_kb,
+        "org_actions": org_actions(auth),
     }
 
 

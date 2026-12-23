@@ -212,7 +212,7 @@ class TestListWorkflows:
             mock_consumer.getmany = AsyncMock(side_effect=[batch_data, {}, {}, {}])
 
             svc = ReplayService()
-            workflows = await svc.list_workflows(agent_id="agent-x")
+            workflows = await svc.list_workflows(agent_ids=["agent-x"])
 
         assert len(workflows) == 1
         assert workflows[0]["agent_id"] == "agent-x"
@@ -325,6 +325,14 @@ class TestReplayAPI:
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def no_decisions(monkeypatch):
+    """What people decided is read from Neo4j as well. There is none in these tests."""
+    store = AsyncMock(list_workflows=AsyncMock(return_value=[]), get_workflow_events=AsyncMock(return_value=[]))
+    monkeypatch.setattr("app.api.v1.replay._local_store", lambda: store)
+    return store
+
+
 def _ch_result(column_names: list[str], rows: list[list]) -> MagicMock:
     result = MagicMock()
     result.column_names = column_names
@@ -404,11 +412,11 @@ class TestClickHouseAuditStore:
         first = datetime(2026, 6, 10, 11, 0, 0)
         last = datetime(2026, 6, 10, 12, 0, 0)
         svc._ch_client.query.return_value = _ch_result(
-            ["workflow_id", "run_agent_id", "first_event", "last_event", "event_count"],
-            [["wf-1", "agent-a", first, last, 4]],
+            ["workflow_id", "run_agent_id", "first_event", "last_event", "event_count", "last_type", "first_payload"],
+            [["wf-1", "agent-a", first, last, 4, "ingest_completed", '{"source": "cursor"}']],
         )
 
-        workflows = await svc.list_workflows(agent_id="agent-a", limit=10)
+        workflows = await svc.list_workflows(agent_ids=["agent-a"], limit=10)
 
         assert workflows == [{
             "workflow_id": "wf-1",
@@ -416,9 +424,11 @@ class TestClickHouseAuditStore:
             "first_event": first.replace(tzinfo=timezone.utc).isoformat(),
             "last_event": last.replace(tzinfo=timezone.utc).isoformat(),
             "event_count": 4,
+            "last_type": "ingest_completed",
+            "source": "cursor",
         }]
         params = svc._ch_client.query.call_args[1]["parameters"]
-        assert params["agent"] == "agent-a"
+        assert params["agents"] == ["agent-a"]
         assert params["lim"] == 10
 
 
@@ -525,6 +535,28 @@ class TestAuditFallback:
         body = response.json()
         assert response.status_code == 200
         assert (body["source"], body["complete"]) == ("kafka", False)
+
+    @pytest.mark.asyncio
+    async def test_what_people_decided_is_shown_even_if_the_stream_does_not_answer(self, no_decisions):
+        from httpx import ASGITransport, AsyncClient
+
+        from app.api.v1 import replay as replay_module
+        from app.main import app
+
+        no_decisions.list_workflows.return_value = [{
+            "workflow_id": "review:1", "agent_id": "agent-a", "event_count": 1, "last_type": "review_accepted",
+            "first_event": "2026-01-01T00:00:00+00:00", "last_event": "2026-01-01T00:00:00+00:00",
+        }]
+        mock_svc = AsyncMock(list_workflows=AsyncMock(side_effect=AuditStoreUnavailable("down")))
+        replay_module._replay_service = mock_svc
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                body = (await client.get("/api/v1/replay/workflows")).json()
+        finally:
+            replay_module._replay_service = None
+
+        assert [run["last_type"] for run in body["workflows"]] == ["review_accepted"]
+        assert body["complete"] is False
 
 
 class TestAuditDoesNotNeedKafka:

@@ -27,8 +27,20 @@ for their released versions. The release process is documented in
   strategy.
 
 - `GET /api/v1/node/{id}` reads one node.
+- The audit log says in words what happened and where a text came from, and older entries can be loaded
+  (`before` and `next` in `GET /api/v1/replay/workflows`).
+- `GET /api/v1/agents` and `/auth/whoami` say what the caller may do (`actions`, `org_actions`).
+- **Learning** explains each step of a sleep cycle and says when the next one is. **Train** says which model answers,
+  and a model that was active before can be promoted again.
 
 ### Changed
+- The Studio offers only what your role allows, and says who could do the rest. People who may not see all knowledge
+  bases together start with their first one instead of a refusal.
+- The audit log no longer records the text of answers. It outlived the deletion of the facts it was made from, and
+  auditors could read it, who may not see the knowledge itself. Answers that were recorded before are kept until the
+  knowledge base, or a fact they quote, is deleted.
+- Removing a member and going back to the default model ask first.
+- Settings names what the server really uses. The label "Compliant" is gone, because nothing checked it.
 - What an MCP client writes carries the name of that client as its `source`: `claude-code`, `cursor`, or `mcp` if it does
   not say. It was `claude-code-session` for every client. Run `spaider mcp install` again, so that clients which do
   not name themselves are recognized.
@@ -38,6 +50,12 @@ for their released versions. The release process is documented in
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
 ### Fixed
+- With ClickHouse, erasing a knowledge base left its audit and usage rows there, with the text of answers. They are
+  deleted too now. If ClickHouse does not answer, nothing is deleted and the request can be repeated.
+- With Kafka and ClickHouse, the audit log never showed what people decided: reviews, deletions, grants and imports.
+- An auditor of one knowledge base got only those of its runs that were among the newest 200 of the organization.
+- Deleting a node in the Studio failed for everyone whose key has no default knowledge base.
+- **Learning** said "has not slept yet" when the report could not be loaded.
 - Two datasets that were made in the same second had the same id, and one replaced the other or was downloaded instead
   of it.
 - The Python client's `synthesize()`, `traverse()` and `get_node()` did not fit the API, its examples did not run, and its

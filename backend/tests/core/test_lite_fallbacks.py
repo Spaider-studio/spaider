@@ -177,7 +177,7 @@ async def test_audit_store_round_trip(neo4j_test_driver):
     assert len(only) == 1
 
     assert {w["workflow_id"] for w in await store.list_workflows()} == {"w1", "w2"}
-    mine = await store.list_workflows(agent_id="kb-b")
+    mine = await store.list_workflows(agent_ids=["kb-b"])
     assert [(w["workflow_id"], w["event_count"]) for w in mine] == [("w2", 1)]
 
 

@@ -10,6 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
+from app.core.clickhouse import erase_answers
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
 from app.models.responses import DeleteNodeResponse, NodeResponse
@@ -101,6 +102,17 @@ async def delete_node(
             raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found")
         raise HTTPException(status_code=403, detail="Not permitted on this knowledge base.")
     await authorize(auth, node.agent_id, Action.EDIT)
+
+    # Older audit entries quote answers, and an answer may quote the fact.
+    if node.type == "FACT" and (text := (node.description or node.label or "").strip()):
+        try:
+            await erase_answers(node.agent_id, text)
+        except Exception as exc:  # noqa: BLE001 — nothing was deleted so far, so it can simply be tried again
+            logger.error("ClickHouse did not erase answers with node %s: %s", node_id, exc)
+            raise HTTPException(
+                status_code=503, detail="The audit store is unavailable, so nothing was deleted. Try again."
+            )
+        await AuditStore(graph._driver).erase_answers(node.agent_id, text)
 
     # Perform cascade delete. delete_node_cascade returns a DeleteResult
     # object; extract the edge count as an int so it serialises into the

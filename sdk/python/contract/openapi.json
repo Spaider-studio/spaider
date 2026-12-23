@@ -64,6 +64,21 @@
       },
       "Agent": {
         "properties": {
+          "actions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the caller may do with it, such as `kb.edit`. Only in the list of agents.",
+            "title": "Actions"
+          },
           "api_key": {
             "anyOf": [
               {
@@ -2978,12 +2993,25 @@
             "title": "Complete",
             "type": "boolean"
           },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `before` to get older runs. Null at the end.",
+            "title": "Next"
+          },
           "source": {
             "default": "clickhouse",
             "title": "Source",
             "type": "string"
           },
           "total": {
+            "description": "How many runs this answer holds.",
             "title": "Total",
             "type": "integer"
           },
@@ -3019,6 +3047,30 @@
           "last_event": {
             "title": "Last Event",
             "type": "string"
+          },
+          "last_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What happened last, as an event type.",
+            "title": "Last Type"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the text came from, if the run stored one.",
+            "title": "Source"
           },
           "workflow_id": {
             "title": "Workflow Id",
@@ -3354,7 +3406,7 @@
   "paths": {
     "/api/v1/agents": {
       "get": {
-        "description": "List the knowledge bases the caller can read.",
+        "description": "List the knowledge bases the caller can read, and what the caller may do with each.",
         "operationId": "list_agents_api_v1_agents_get",
         "parameters": [
           {
@@ -9824,7 +9876,7 @@
     },
     "/api/v1/replay/workflows": {
       "get": {
-        "description": "List distinct workflow runs available for replay.\n\nRequires the audit permission on the KB. An omitted ``agent_id`` means the\ncaller's default KB or, for a key without one, every KB it can audit.",
+        "description": "List what happened, newest first: ingests, questions, reviews, deletions, grants.\n\nRequires the audit permission on the KB. An omitted ``agent_id`` means the\ncaller's default KB or, for a key without one, every KB it can audit.",
         "operationId": "list_workflows_api_v1_replay_workflows_get",
         "parameters": [
           {
@@ -9855,6 +9907,24 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "`next` of the previous page, for older runs.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page, for older runs.",
+              "title": "Before"
             }
           },
           {

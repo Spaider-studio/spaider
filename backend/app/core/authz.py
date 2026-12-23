@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
+from typing import Iterable, Optional
 
 from fastapi import Header, HTTPException, Request, status
 
@@ -184,6 +184,20 @@ def _org_grants(principal: Principal, action: Action) -> bool:
 def has_org_wide_access(principal: Principal, action: Action) -> bool:
     """Whether the org-level role allows ``action`` on every knowledge base, including ones created later."""
     return _org_grants(principal, action)
+
+
+def org_actions(principal: Principal) -> list[OrgAction]:
+    """What the caller may do in the organization, for a client that shows only what works."""
+    held = OrgAction if principal.insecure else ORG_ROLE_ACTIONS.get(principal.org_role, frozenset())
+    return [action for action in OrgAction if action in held]
+
+
+def kb_actions(principal: Principal, roles: Iterable[str]) -> list[Action]:
+    """What the caller may do with a KB of their organization on which they hold ``roles``."""
+    held = {action for role in roles for action in KB_ROLE_ACTIONS.get(role, frozenset())}
+    return [
+        action for action in Action if principal.insecure or action in held or _org_grants(principal, action)
+    ]
 
 
 async def can(principal: Principal, agent_id: str, action: Action) -> bool:

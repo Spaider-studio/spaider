@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from fastapi.routing import APIRoute
 
-from app.core.authz import KB_ROLE_ACTIONS, Action, KBRole, Principal, authorize, can
+from app.core.authz import KB_ROLE_ACTIONS, Action, KBRole, OrgAction, Principal, authorize, can
 from app.core.security import hash_api_key
 
 
@@ -31,6 +31,35 @@ async def test_each_role_gets_only_its_actions(auth_world, role):
     user = await auth_world.member(kb["id"], role.value)
     granted = {a for a in Action if await can(_p(auth_world, user), kb["id"], a)}
     assert granted == EXPECTED[role]
+
+
+@pytest.mark.parametrize("role", [KBRole.READER, KBRole.CONTRIBUTOR, KBRole.EDITOR, KBRole.STEWARD])
+async def test_a_client_is_told_what_the_caller_may_do(auth_world, role):
+    """So that a page can offer only what works. It must say the same as the check itself."""
+    kb = await auth_world.create_kb()
+    user = await auth_world.member(kb["id"], role.value)
+
+    async def ask(path, key):
+        return (await auth_world.client.get(f"/api/v1{path}", headers=auth_world.headers(key))).json()
+
+    (mine,) = (await ask("/agents", user["api_key"]))["agents"]
+    (owners,) = (await ask("/agents", auth_world.owner_key))["agents"]
+    assert set(mine["actions"]) == EXPECTED[role]
+    assert set(owners["actions"]) == set(Action)
+    assert (await ask("/auth/whoami", user["api_key"]))["org_actions"] == ["org.create_kb"]
+    assert set((await ask("/auth/whoami", auth_world.owner_key))["org_actions"]) == set(OrgAction)
+
+
+async def test_a_role_from_a_group_counts_in_what_a_client_is_told(auth_world):
+    kb = await auth_world.create_kb()
+    user = await auth_world.member(kb["id"], "reader")
+    group = await auth_world.identity.create_group(auth_world.org_id, "team")
+    await auth_world.identity.grant_role(auth_world.org_id, kb["id"], group["id"], "editor")
+    await auth_world.identity.add_to_group(auth_world.org_id, group["id"], user["id"])
+
+    answer = await auth_world.client.get("/api/v1/agents", headers=auth_world.headers(user["api_key"]))
+
+    assert set(answer.json()["agents"][0]["actions"]) == EXPECTED[KBRole.EDITOR]
 
 
 async def test_role_on_one_kb_grants_nothing_on_another(auth_world):

@@ -217,6 +217,9 @@ class Agent(BaseModel):
     memory_mode: Optional[str] = None
     supersede: Optional[bool] = None
     consolidation_interval_hours: Optional[int] = None
+    actions: Optional[list[str]] = Field(
+        default=None, description="What the caller may do with it, such as `kb.edit`. Only in the list of agents."
+    )
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     name: str
     description: Optional[str] = None

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -22,7 +22,7 @@ from app.core.authz import (
     has_org_wide_access,
     resolve_kb,
 )
-from app.services.audit_result import AuditStoreUnavailable
+from app.services.audit_result import AuditResult, AuditStoreUnavailable, Before
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +62,14 @@ class WorkflowSummary(BaseModel):
     first_event: str
     last_event: str
     event_count: int
+    last_type: Optional[str] = Field(default=None, description="What happened last, as an event type.")
+    source: Optional[str] = Field(default=None, description="Where the text came from, if the run stored one.")
 
 
 class WorkflowListResponse(BaseModel):
     workflows: list[WorkflowSummary]
-    total: int
+    total: int = Field(description="How many runs this answer holds.")
+    next: Optional[str] = Field(default=None, description="Pass it as `before` to get older runs. Null at the end.")
     source: str = "clickhouse"
     complete: bool = True
 
@@ -132,6 +135,53 @@ async def get_replay_service():
     return await _get_replay_service()
 
 
+def _local_store():
+    from app.services.audit_store import AuditStore
+    from app.services.graph_service import get_graph_service
+
+    return AuditStore(get_graph_service()._driver)
+
+
+async def _from_every_store(read: Callable[[Any], Awaitable[list]]) -> AuditResult:
+    """What ``read`` finds in the audit log.
+
+    With Kafka, ingests and queries are in ClickHouse, but decisions of people (reviews, deletions,
+    grants, imports) are always written to Neo4j, in the same place as what they decided about.
+    """
+    from app.services.audit_store import AuditStore
+
+    service = await _get_replay_service()
+    if isinstance(service, AuditStore):
+        return AuditResult(await read(service))
+    try:
+        if service is None:
+            raise AuditStoreUnavailable("no connection")
+        streamed = await read(service)
+        source, complete = getattr(streamed, "source", "clickhouse"), getattr(streamed, "complete", True)
+    except AuditStoreUnavailable:
+        streamed, source, complete = [], "neo4j", False
+    local = await read(_local_store())
+    if not complete and not streamed and not local:
+        # An empty list would be a guess that looks like an answer.
+        raise HTTPException(status_code=503, detail=_STORE_UNAVAILABLE)
+    return AuditResult([*streamed, *local], source=source, complete=complete)
+
+
+def _moment(value: str) -> datetime:
+    moment = datetime.fromisoformat(value)
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _parse_before(value: Optional[str]) -> Before:
+    if not value:
+        return None
+    at, _, workflow_id = value.partition("|")
+    try:
+        return _moment(at).astimezone(timezone.utc).isoformat(), workflow_id
+    except ValueError:
+        raise HTTPException(status_code=422, detail="before must be the `next` of an earlier answer.")
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -170,16 +220,18 @@ async def record_event(
 async def list_workflows(
     agent_id: Optional[str] = Query(None, description="Filter by agent ID"),
     limit: int = Query(50, ge=1, le=200),
+    before: Optional[str] = Query(None, description="`next` of the previous page, for older runs."),
     auth: Principal = Depends(get_principal),
 ):
-    """List distinct workflow runs available for replay.
+    """List what happened, newest first: ingests, questions, reviews, deletions, grants.
 
     Requires the audit permission on the KB. An omitted ``agent_id`` means the
     caller's default KB or, for a key without one, every KB it can audit.
     """
-    allowed: Optional[set[str]] = None
+    start = _parse_before(before)
+    allowed: Optional[list[str]] = None
     if agent_id is None and auth.default_kb is None and not auth.insecure:
-        allowed = set(await accessible_kbs(auth, Action.AUDIT))
+        allowed = await accessible_kbs(auth, Action.AUDIT)
         if not allowed and not has_org_wide_access(auth, Action.AUDIT):
             # An empty list would read as "no runs yet" to someone who simply may not look.
             raise HTTPException(
@@ -193,24 +245,24 @@ async def list_workflows(
         agent_id = resolve_kb(auth, agent_id)
     if agent_id is not None:
         await authorize(auth, agent_id, Action.AUDIT)
-
-    svc = await _get_replay_service()
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Replay service unavailable.")
+        allowed = [agent_id]
 
     try:
-        found = await svc.list_workflows(agent_id=agent_id, limit=200 if allowed is not None else limit)
-        workflows = found
-        if allowed is not None:
-            workflows = [run for run in found if run["agent_id"] in allowed][:limit]
-        return WorkflowListResponse(
-            workflows=workflows,
-            total=len(workflows),
-            source=getattr(found, "source", "clickhouse"),
-            complete=getattr(found, "complete", True),
+        # One more than asked for shows whether there is another page.
+        found = await _from_every_store(
+            lambda store: store.list_workflows(agent_ids=allowed, limit=limit + 1, before=start)
         )
-    except AuditStoreUnavailable:
-        raise HTTPException(status_code=503, detail=_STORE_UNAVAILABLE)
+        runs = sorted(found, key=lambda run: (_moment(run["last_event"]), run["workflow_id"]), reverse=True)
+        shown = runs[:limit]
+        return WorkflowListResponse(
+            workflows=shown,
+            total=len(shown),
+            next=f"{shown[-1]['last_event']}|{shown[-1]['workflow_id']}" if len(runs) > limit else None,
+            source=found.source,
+            complete=found.complete,
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Failed to list workflows: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -230,21 +282,19 @@ async def get_workflow_events(
     Events on KBs the caller cannot audit are filtered out, so a foreign or
     guessed ``workflow_id`` yields an empty log.
     """
-    svc = await _get_replay_service()
-    if svc is None:
-        raise HTTPException(status_code=503, detail="Replay service unavailable.")
-
     type_filter = None
     if event_types:
         type_filter = [t.strip() for t in event_types.split(",") if t.strip()]
 
     try:
-        found = await svc.get_workflow_events(
-            workflow_id=workflow_id,
-            start_time=start_time,
-            end_time=end_time,
-            event_types=type_filter,
-            limit=limit,
+        found = await _from_every_store(
+            lambda store: store.get_workflow_events(
+                workflow_id=workflow_id,
+                start_time=start_time,
+                end_time=end_time,
+                event_types=type_filter,
+                limit=limit,
+            )
         )
         allowed = {
             kb for kb in {e.get("agent_id") or "" for e in found}
@@ -255,11 +305,11 @@ async def get_workflow_events(
             workflow_id=workflow_id,
             events=events,
             total=len(events),
-            source=getattr(found, "source", "clickhouse"),
-            complete=getattr(found, "complete", True),
+            source=found.source,
+            complete=found.complete,
         )
-    except AuditStoreUnavailable:
-        raise HTTPException(status_code=503, detail=_STORE_UNAVAILABLE)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Failed to fetch workflow events: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc))

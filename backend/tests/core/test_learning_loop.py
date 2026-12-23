@@ -782,21 +782,21 @@ async def test_low_clearance_query_never_sends_secret_nodes_to_the_llm(auth_worl
     assert any("secret" in node.id for node in high.subgraph.nodes)
 
 
-async def test_answers_from_secret_nodes_are_left_out_of_the_audit_log(auth_world, openai_stub, monkeypatch):
+async def test_the_audit_log_does_not_keep_answers(auth_world, openai_stub, monkeypatch):
+    """They would outlive the facts they were made from, and auditors may not see the knowledge itself."""
     from app.api.v1 import query as query_module
 
     events = []
     monkeypatch.setattr(query_module, "_fire_replay_event", lambda workflow, kb, event, payload, **kw: events.append((event, payload)))
-    kb = await auth_world.create_kb(clearance_level=5)
-    await _seed_node(auth_world, kb["id"], "s", label="Nimbus secret", description="Nimbus code", clearance_level=4)
-    async with auth_world.driver.session() as session:
-        await session.run("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()")
+    kb = await auth_world.create_kb()
+    await _seed_node(auth_world, kb["id"], "s", label="Nimbus", description="Nimbus code")
     response = await auth_world.client.post(
         "/api/v1/query", json={"question": "What is the Nimbus code?", "agent_id": kb["id"]},
         headers=auth_world.headers(auth_world.owner_key),
     )
     assert response.status_code == 200, response.text
-    assert dict(events)["query_answered"]["answer"] is None
+    payload = dict(events)["query_answered"]
+    assert "answer" not in payload and payload["answer_length"] == len(response.json()["answer"])
 
 
 async def test_audit_events_need_a_steward(auth_world):

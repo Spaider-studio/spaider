@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
@@ -589,6 +590,8 @@ async def health() -> dict[str, Any]:
         "app": settings.app_name,
         "version": "0.6.0",
         "environment": settings.environment,
+        # How the API runs: in a container, or directly on the machine (`spaider start` without Docker).
+        "runtime": "container" if any(map(os.path.exists, ("/.dockerenv", "/run/.containerenv"))) else "native",
         "services": {},
     }
 

@@ -28,7 +28,7 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from app.config import settings
 from app.core.clickhouse import BACKLOG_RETRY_SECONDS, WriteBuffer, log_write_failure
 from app.core.throttled_log import warn_throttled
-from app.services.audit_result import AuditResult, AuditStoreUnavailable
+from app.services.audit_result import FINAL_EVENTS, AuditResult, AuditStoreUnavailable, Before, source_of
 
 logger = logging.getLogger(__name__)
 
@@ -499,23 +499,22 @@ class ReplayService:
     async def list_workflows(
         self,
         *,
-        agent_id: Optional[str] = None,
+        agent_ids: Optional[list[str]] = None,
         limit: int = 50,
+        before: Before = None,
     ) -> list[dict]:
         """
         List distinct workflow runs (workflow_id, agent_id, first/last event
-        timestamps, event count). ClickHouse-first; Kafka-scan fallback.
+        timestamps, event count), newest first. ClickHouse-first; Kafka-scan fallback.
         """
         await self._ensure_connected()
         clickhouse_failed = False
         if self._ch_ready:
-            workflows = await self._list_workflows_clickhouse(
-                agent_id=agent_id, limit=limit
-            )
+            workflows = await self._list_workflows_clickhouse(agent_ids=agent_ids, limit=limit, before=before)
             if workflows is not None:
                 return AuditResult(workflows)
             clickhouse_failed = True
-        workflows = await self._list_workflows_kafka(agent_id=agent_id, limit=limit)
+        workflows = await self._list_workflows_kafka(agent_ids=agent_ids, limit=limit, before=before)
         if clickhouse_failed and not workflows:
             raise AuditStoreUnavailable("ClickHouse failed and the Kafka fallback found no workflows.")
         return AuditResult(workflows, source="kafka", complete=False)
@@ -523,8 +522,9 @@ class ReplayService:
     async def _list_workflows_clickhouse(
         self,
         *,
-        agent_id: Optional[str],
+        agent_ids: Optional[list[str]] = None,
         limit: int,
+        before: Before = None,
     ) -> Optional[list[dict]]:
         """Aggregate workflow summaries from the audit table. Returns None on
         failure so the caller falls back to Kafka."""
@@ -533,18 +533,23 @@ class ReplayService:
             # below as a filter on the aggregate and rejects the query.
             "SELECT workflow_id, any(agent_id) AS run_agent_id, "
             "min(timestamp) AS first_event, max(timestamp) AS last_event, "
-            "count() AS event_count "
+            "count() AS event_count, "
+            "argMax(event_type, (timestamp, event_type IN {final:Array(String)})) AS last_type, "
+            "argMin(payload, timestamp) AS first_payload "
             "FROM spaider.workflow_events"
         )
-        params: dict = {"lim": limit}
-        if agent_id:
-            sql += " WHERE agent_id = {agent:String}"
-            params["agent"] = agent_id
-        sql += (
-            " GROUP BY workflow_id"
-            " ORDER BY last_event DESC"
-            " LIMIT {lim:UInt32}"
-        )
+        params: dict = {"lim": limit, "final": list(FINAL_EVENTS)}
+        if agent_ids is not None:
+            sql += " WHERE agent_id IN {agents:Array(String)}"
+            params["agents"] = agent_ids
+        sql += " GROUP BY workflow_id"
+        if before:
+            sql += (
+                " HAVING (last_event, workflow_id)"
+                " < (parseDateTime64BestEffort({before_at:String}, 6, 'UTC'), {before_id:String})"
+            )
+            params["before_at"], params["before_id"] = before
+        sql += " ORDER BY last_event DESC, workflow_id DESC LIMIT {lim:UInt32}"
         try:
             result = await asyncio.get_event_loop().run_in_executor(
                 None, lambda: self._ch_client.query(sql, parameters=params)
@@ -569,14 +574,17 @@ class ReplayService:
                 "first_event": _iso(record.get("first_event")),
                 "last_event": _iso(record.get("last_event")),
                 "event_count": int(record.get("event_count") or 0),
+                "last_type": record.get("last_type"),
+                "source": source_of(record.get("first_payload")),
             })
         return out
 
     async def _list_workflows_kafka(
         self,
         *,
-        agent_id: Optional[str] = None,
+        agent_ids: Optional[list[str]] = None,
         limit: int = 50,
+        before: Before = None,
     ) -> list[dict]:
         """Legacy Kafka topic scan (bounded by topic retention)."""
         topic = settings.kafka_topic_workflow_events
@@ -612,7 +620,7 @@ class ReplayService:
                             continue
 
                         ev_agent = event.get("agent_id", "")
-                        if agent_id and ev_agent != agent_id:
+                        if agent_ids is not None and ev_agent not in agent_ids:
                             continue
 
                         ts = event.get("timestamp", "")
@@ -624,14 +632,18 @@ class ReplayService:
                                 "first_event": ts,
                                 "last_event": ts,
                                 "event_count": 0,
+                                "last_type": event.get("event_type"),
+                                "source": source_of(event.get("payload")),
                             }
 
                         wf = workflows[wf_id]
                         wf["event_count"] += 1
                         if ts < wf["first_event"]:
                             wf["first_event"] = ts
+                            wf["source"] = source_of(event.get("payload"))
                         if ts > wf["last_event"]:
                             wf["last_event"] = ts
+                            wf["last_type"] = event.get("event_type")
 
         except Exception as exc:
             logger.error("Error listing workflows: %s", exc)
@@ -639,7 +651,7 @@ class ReplayService:
         finally:
             await consumer.stop()
 
-        result = sorted(
-            workflows.values(), key=lambda w: w["last_event"], reverse=True
-        )
-        return result[:limit]
+        found = sorted(workflows.values(), key=lambda run: (run["last_event"], run["workflow_id"]), reverse=True)
+        if before:
+            found = [run for run in found if (run["last_event"], run["workflow_id"]) < before]
+        return found[:limit]

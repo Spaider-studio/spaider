@@ -34,3 +34,75 @@ async def test_the_owner_of_an_org_with_no_knowledge_bases_gets_an_empty_list_no
 
     assert response.status_code == 200
     assert response.json()["total"] == 0
+
+
+# ---------------------------------------------------------------------------
+# The list itself
+# ---------------------------------------------------------------------------
+
+
+async def _runs(world, **params):
+    response = await world.client.get(URL, params=params, headers=world.headers(world.owner_key))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _event(world, kb, run, kind, payload=None, second=0):
+    from app.services.audit_store import AuditStore
+
+    await AuditStore(world.driver).record_event(run, kb, kind, payload or {})
+    async with world.driver.session() as session:
+        await session.run(
+            "MATCH (e:AuditEvent {workflow_id: $run, event_type: $kind}) SET e.timestamp = $at",
+            run=run, kind=kind, at=f"2026-01-01T00:00:{second:02d}+00:00",
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_run_says_what_happened_last_and_where_its_text_came_from(auth_world):
+    kb = (await auth_world.create_kb("kb"))["id"]
+    await _event(auth_world, kb, "w1", "ingest_received", {"source": "cursor"}, second=1)
+    await _event(auth_world, kb, "w1", "ingest_completed", second=2)
+
+    (run,) = (await _runs(auth_world, agent_id=kb))["workflows"]
+
+    assert (run["last_type"], run["source"], run["event_count"]) == ("ingest_completed", "cursor", 2)
+
+
+@pytest.mark.asyncio
+async def test_every_run_is_reached_page_by_page_and_only_once(auth_world):
+    """Two of them ended at the same moment, on the border between two pages."""
+    kb = (await auth_world.create_kb("kb"))["id"]
+    for name, second in (("a", 5), ("b", 4), ("c", 4), ("d", 3), ("e", 2)):
+        await _event(auth_world, kb, name, "query_answered", second=second)
+
+    seen, before = [], None
+    for _ in range(3):
+        page = await _runs(auth_world, agent_id=kb, limit=2, **({"before": before} if before else {}))
+        seen.append([run["workflow_id"] for run in page["workflows"]])
+        before = page["next"]
+
+    assert seen == [["a", "c"], ["b", "d"], ["e"]] and before is None
+
+
+@pytest.mark.asyncio
+async def test_an_auditor_of_one_knowledge_base_gets_full_pages_of_it(auth_world):
+    """The newest runs of the whole organization used to be fetched first and filtered afterwards."""
+    mine, other = (await auth_world.create_kb("mine"))["id"], (await auth_world.create_kb("other"))["id"]
+    auditor = await auth_world.member(mine, "auditor")
+    for number in range(3):
+        await _event(auth_world, mine, f"mine-{number}", "query_answered", second=number)
+        await _event(auth_world, other, f"other-{number}", "query_answered", second=30 + number)
+
+    answer = await auth_world.client.get(URL, params={"limit": 2}, headers=auth_world.headers(auditor["api_key"]))
+
+    assert [run["workflow_id"] for run in answer.json()["workflows"]] == ["mine-2", "mine-1"]
+    assert answer.json()["next"]
+
+
+@pytest.mark.asyncio
+async def test_a_made_up_page_is_refused(auth_world):
+    response = await auth_world.client.get(
+        URL, params={"before": "yesterday"}, headers=auth_world.headers(auth_world.owner_key)
+    )
+    assert response.status_code == 422
