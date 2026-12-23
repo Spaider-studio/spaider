@@ -13,7 +13,7 @@ import SynthesizerPage from "./page";
 
 it("sends what was chosen, and offers the path length only where it matters", async () => {
   vi.mocked(getAgents).mockResolvedValue([{ id: "kb-1", name: "Alpha" }] as never);
-  vi.mocked(synthesize).mockResolvedValue({ stats: { total_samples: 3 } } as never);
+  vi.mocked(synthesize).mockResolvedValue({ status: "completed", dataset_id: "20261223T100000Z", dataset_path: "x", stats: { total_samples: 3 } } as never);
   render(<SynthesizerPage />);
   await screen.findAllByRole("option", { name: "Alpha" });
   expect(screen.queryByLabelText(/Min Path Length/)).toBeNull();
@@ -29,4 +29,7 @@ it("sends what was chosen, and offers the path length only where it matters", as
       expect.objectContaining({ agent_id: "kb-1", strategy: "reasoning_chains", output_format: "sharegpt", min_path_length: 3 })
     )
   );
+  // The answer is shown, too.
+  expect(await screen.findByText("Total Examples")).toBeTruthy();
+  expect(screen.getByText(/^20261223/)).toBeTruthy();
 });
