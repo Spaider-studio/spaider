@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from typing import Optional
 
@@ -319,6 +320,12 @@ async def traverse(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+def _sse(text: str) -> str:
+    """One server-sent event. An empty line would end it, and lose what follows."""
+    lines = re.split(r"\r\n|\r|\n", text)
+    return "".join(f"data: {line}\n" for line in lines) + "\n"
+
+
 @router.post("/stream")
 async def stream_query(
     request: QueryRequest,
@@ -333,6 +340,9 @@ async def stream_query(
     SSE format:
         data: <token>\\n\\n
         data: [DONE]\\n\\n
+
+    A line break inside a token starts another `data:` line of the same event, as the
+    standard has it. Join these lines with a line break.
     """
     await authorize(auth, request.agent_id, Action.READ)
     query_service = _get_query_service()
@@ -350,10 +360,10 @@ async def stream_query(
                 if isinstance(token, dict):
                     yield f"event: meta\ndata: {json.dumps(token)}\n\n"
                 else:
-                    yield f"data: {token}\n\n"
+                    yield _sse(token)
         except Exception as exc:
             logger.exception("Streaming query error: %s", exc)
-            yield f"data: [ERROR] {exc}\n\n"
+            yield _sse(f"[ERROR] {exc}")
         finally:
             yield "data: [DONE]\n\n"
 

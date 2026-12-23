@@ -6,6 +6,7 @@ import { Search, AlertCircle, X, Zap, ThumbsUp, ThumbsDown, Brain } from "lucide
 import { useGraph } from "@/hooks/useGraph";
 import { useMemoryMode } from "@/context/MemoryModeContext";
 import { queryNL } from "@/lib/api";
+import { eventReader } from "@/lib/sse";
 import type { GraphNode, GraphEdge } from "@/lib/types";
 
 const BASE_URL = "/api/v1";
@@ -119,23 +120,18 @@ export default function QueryPanel() {
       const reader = res.body?.getReader();
       if (!reader) throw new Error("No response body");
       const decoder = new TextDecoder();
-      let buffer = "";
+      const read = eventReader();
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (line.startsWith("event: meta")) {
-            const meta = JSON.parse(line.split("data: ")[1] ?? "{}");
+        for (const { event, data: token } of read(decoder.decode(value, { stream: true }))) {
+          if (event === "meta") {
+            const meta = JSON.parse(token || "{}");
             setQueryId(meta.query_id ?? null);
             setCitations(meta.citations ?? []);
             continue;
           }
-          if (!line.startsWith("data: ")) continue;
-          const token = line.slice(6);
           if (token === "[DONE]") break;
           if (token.startsWith("[ERROR]")) { setError(token.slice(8)); break; }
           setAnswer((prev) => prev + token);
@@ -303,7 +299,7 @@ export default function QueryPanel() {
           )}
 
           {/* Answer box */}
-          <div className="bg-[#12121A] border border-[#2A2A35] rounded-lg p-3 text-sm text-gray-200 leading-relaxed min-h-[2.5rem]">
+          <div className="bg-[#12121A] border border-[#2A2A35] rounded-lg p-3 text-sm text-gray-200 leading-relaxed min-h-[2.5rem] whitespace-pre-wrap [overflow-wrap:anywhere]">
             {answer}
             {loading && (
               <span className="inline-block w-1.5 h-4 bg-accent-blue ml-0.5 animate-pulse align-middle" />
