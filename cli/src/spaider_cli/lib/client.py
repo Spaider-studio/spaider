@@ -70,8 +70,17 @@ def request(method: str, path: str, **options: Any) -> Any:
         raise typer.Exit(code=1)
 
 
-def healthy() -> bool:
-    root = config.api_base().rsplit("/api/", 1)[0]
+def accepts(key: str, base: str | None = None) -> bool:
+    """Whether the server knows this key."""
+    try:
+        call("GET", "/auth/whoami", key=key, base=base, timeout=10)
+    except ApiError:
+        return False
+    return True
+
+
+def healthy(base: str | None = None) -> bool:
+    root = (base or config.api_base()).rsplit("/api/", 1)[0]
     try:
         return httpx.get(root + "/health", timeout=5).status_code == 200
     except httpx.HTTPError:

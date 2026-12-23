@@ -20,8 +20,11 @@ COMMAND = sys.argv[1:] or ["spaider"]
 STUB = """
 import uvicorn
 from tests.stubs.openai_stub import OpenAIStub
-uvicorn.run(OpenAIStub().app, host="127.0.0.1", port=9912, log_level="warning")
+app = OpenAIStub().app
+app.get("/api/tags")(lambda: {"models": []})
+uvicorn.run(app, host="127.0.0.1", port=9912, log_level="warning")
 """
+MODEL = "http://127.0.0.1:9912"
 STATEMENT = "Priya Nair is the CEO of Zephyr."
 
 
@@ -48,24 +51,33 @@ def main() -> None:
     os.environ["COLUMNS"] = "200"
     for name in ("SPAIDER_CONFIG", "SPAIDER_API_KEY", "SPAIDER_API_BASE", "SPAIDER_AGENT_ID"):
         os.environ.pop(name, None)
-    from spaider_cli.lib import api, config, native
+    from spaider_cli.lib import client, config, llm, native
 
     stub = None
     try:
         spaider("up", "--native")
         stub = subprocess.Popen([str(native._python()), "-c", STUB], cwd=ROOT / "backend")
-        native.write_settings({
-            "LLM_PROVIDER": "openai", "LLM_MODEL": "gpt-4o", "LLM_API_KEY": "stub",
-            "LLM_BASE_URL": "http://127.0.0.1:9912/v1", "EMBEDDING_PROVIDER": "openai",
-            "EMBEDDING_MODEL": "text-embedding-3-small", "EMBEDDING_API_KEY": "stub",
-            "EMBEDDING_BASE_URL": "http://127.0.0.1:9912/v1", "EMBEDDING_DIMENSIONS": "1536",
-        })
-        check("settings changed" in spaider("up", "--native"), "new settings restart the API")
+        for _ in range(50):
+            if llm.validate_ollama_local(MODEL).ok:
+                break
+            time.sleep(0.2)
+        # Most people who try this have a SpAIder in Docker, and its key.
+        config.save(api_key="sk-from-docker", agent_id="kb-from-docker")
+        setup = ("init", "--native", "--provider", "ollama", "--llm-base-url", MODEL, "--skip-mcp")
+        check("settings changed" in spaider(*setup, "--review", "everyone"), "new settings restart the API")
+        check(client.accepts(config.load()["api_key"]), "the new owner's key is in use")
+        kept = [json.loads(path.read_text())["api_key"] for path in config.config_path().parent.glob("*.backup-*")]
+        check(kept == ["sk-from-docker"], "the earlier key is kept")
+        spaider(*setup)
+        check(len(list(config.config_path().parent.glob("*.backup-*"))) == 1, "running it again changes nothing")
 
-        owner = api.bootstrap(native.settings()["SPAIDER_BOOTSTRAP_TOKEN"], "Smoke", "smoke")
-        config.save(api_key=owner["api_key"])
-        config.save(agent_id=api.create_agent("smoke").id)
-        spaider("review", "mode", "everyone")
+        # The stand-in answers like OpenAI, not like Ollama.
+        native.write_settings({
+            "LLM_PROVIDER": "openai", "LLM_MODEL": "gpt-4o", "LLM_API_KEY": "stub", "LLM_BASE_URL": f"{MODEL}/v1",
+            "EMBEDDING_PROVIDER": "openai", "EMBEDDING_MODEL": "text-embedding-3-small", "EMBEDDING_API_KEY": "stub",
+            "EMBEDDING_BASE_URL": f"{MODEL}/v1", "EMBEDDING_DIMENSIONS": "1536",
+        })
+        spaider("up", "--native")
         spaider("ingest", STATEMENT)
         check(STATEMENT not in spaider("recall", "CEO of Zephyr"), "a statement waits for approval")
         [proposal] = json.loads(spaider("review", "list", "--json"))
@@ -74,6 +86,7 @@ def main() -> None:
 
         spaider("down")
         check(not native.running(), "everything has stopped")
+        check("Already stopped" in spaider("down"), "stopping it again does not reach for Docker")
         spaider("up", "--native")
         check(STATEMENT in spaider("recall", "CEO of Zephyr"), "it is still there after a restart")
         spaider("review", "undo", proposal["id"])
