@@ -9,19 +9,24 @@ module resolves that at ingest:
   1. For each new RELATION edge, find CANDIDATE prior edges structurally: same
      relation type, sharing exactly one endpoint (so "same attribute, changed
      value" is possible). This is a narrow, cheap Cypher filter.
-  2. An LLM JUDGE decides which candidates the new fact actually replaces. This is
+  2. An LLM JUDGE says which candidates the new fact seems to replace. This is
      the semantic step that a purely structural rule cannot do: SpAIder's
      predicates are coarse (both "X is CEO" and "Y works here" extract as
      HAS_ROLE), so structure alone would wrongly supersede every employee. The
      judge only marks a fact stale when it is the SAME single-valued attribute
      with a changed value, never a coexisting multi-valued fact.
-  3. Mark the superseded edge, and retire the sentence everywhere else it was
-     stored (see ``retirement``), so it does not leak back into retrieval.
+  3. If the wording leaves no doubt (see ``leaves_no_doubt``), mark the edge as
+     superseded and retire the sentence everywhere else it was stored (see
+     ``retirement``). The replacement is recorded, so a person can take it back.
 
-Retiring a fact removes it from view, so it needs the same right as editing it.
-A new fact whose author lacks that right leaves the old one in place, marks it
-disputed, and opens a review for someone who can decide (see ``review_service``). Facts above the
-author's clearance are not considered, and never reach the judge.
+Small models take "supports Polish" for an update of "supports English", and a
+fact that is wrongly retired is gone without anyone noticing. So the judge only
+suggests. Whatever the wording does not settle stays, is marked as disputed, and
+waits for a person (see ``review_service``).
+
+Retiring a fact also needs the same right as editing it. Without that right it
+is a dispute as well. Facts above the author's clearance are not considered, and
+never reach the judge.
 
 Per-agent (SystemAgent.supersede; default settings.default_supersession). A
 per-fact state-vs-event gate means events skip supersession entirely; a
@@ -47,6 +52,31 @@ from app.services.retirement import Statement, retire_statement
 
 logger = logging.getLogger(__name__)
 
+# What a thing has one of at a time, in the words that name it. Everything else
+# may be a list, so a person decides.
+_ONE_AT_A_TIME = {
+    "leader": r"ceo|cto|cfo|coo|chief executive(?: officer)?|vorstandsvorsitzende[rn]?",
+    "seat": r"headquarter(?:s|ed)?|hq|hauptsitz|firmensitz",
+    "owner": r"owner|owned by|eigentümer(?:in)?|inhaber(?:in)?",
+    "status": r"status",
+    "version": r"version",
+    "deadline": r"deadline|due date|frist|stichtag",
+}
+# Those that follow the thing itself: "Zephyr is headquartered in", but not
+# "Priya is the CEO", where the thing is Zephyr.
+_AFTER_THE_THING = {**_ONE_AT_A_TIME, "owner": "owned by", "leader": None}
+_SAYS_IT_CHANGED = re.compile(
+    r"\b(?:now|no longer|not any ?more|anymore|moved (?:to|from)|replace[sd]|succeed(?:s|ed)|t(?:ook|akes) over|"
+    r"(?:switched|changed|migrated) (?:to|from)|became|instead of|from now on|as of|used to|formerly|"
+    r"jetzt|nun|nicht mehr|ab sofort|umgezogen|ersetzt|abgelöst|gewechselt|statt|früher)\b",
+    re.IGNORECASE,
+)
+_ADDS_TO_A_LIST = re.compile(
+    r"\b(?:also|too|as well|additionally|another|supports|supported|speaks|offers|an? (?:\w+ )?office|offices|"
+    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|büros?|niederlassung(?:en)?)\b",
+    re.IGNORECASE,
+)
+
 
 # Only strictly older edges are candidates. Edges written together share a
 # timestamp, so two facts from one document can never supersede each other, and
@@ -71,6 +101,7 @@ RETURN r.id AS edge_id, a.label AS subj, coalesce(r.relation, 'RELATED') AS rel,
        b.label AS obj, coalesce(r.properties, '{}') AS props,
        r.author_id AS written_by, coalesce(r.episode_ids, []) AS episode_ids,
        new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
+       [x IN [a, b] WHERE x.id IN [$src, $tgt] | x.label] AS shared,
        CASE WHEN coalesce(a.clearance_level, 1) > coalesce(b.clearance_level, 1)
             THEN coalesce(a.clearance_level, 1) ELSE coalesce(b.clearance_level, 1) END AS clearance
 LIMIT $max
@@ -80,7 +111,7 @@ _RETIRE_EDGES = """
 UNWIND $ids AS edge_id
 MATCH ()-[r:RELATION {id: edge_id, agent_id: $aid}]->()
 SET r.superseded = true, r.superseded_by = $new_id,
-    r.valid_to = coalesce(r.valid_to, $now), r.expired_at = $now
+    r.valid_to = coalesce(r.valid_to, $now), r.expired_at = $now, r.texts_retired = true
 """
 
 _DISPUTE_EDGES = """
@@ -99,6 +130,47 @@ def edge_text(props, subj: str, obj: str, rel: str) -> str:
             props = {}
     props = props or {}
     return (props.get("source_text") or props.get("description") or f"{subj} {rel} {obj}").strip()
+
+
+def _attributes(text: str, thing: str) -> set[str]:
+    """Which of ``_ONE_AT_A_TIME`` the text states about ``thing``."""
+    if not thing:
+        return set()
+    name, found = re.escape(thing), set()
+    for attribute, words in _ONE_AT_A_TIME.items():
+        shapes = [
+            # "the CEO of Zephyr", "Status von Projekt Umbra"
+            rf"\b(?:{words})\s+(?:of|for|von|der|des|vom|für)\s+(?:the\s+|der\s+|des\s+|dem\s+|das\s+)?{name}\b",
+            # "Zephyr's CEO", "Umbra status"
+            rf"\b{name}(?:['’]s|['’]|s)?\s+(?:current\s+)?(?:{words})\b",
+        ]
+        after = _AFTER_THE_THING[attribute]
+        if after:
+            # "Zephyr is headquartered in"
+            shapes.append(rf"\b{name}\s+(?:is|was|has|ist|hat)\s+(?:\w+\s+){{0,2}}(?:{after})\b")
+        if any(re.search(shape, text, re.IGNORECASE) for shape in shapes):
+            found.add(attribute)
+    return found
+
+
+def leaves_no_doubt(new: str, old: str, shared: list[str]) -> bool:
+    """Whether the wording alone shows that ``new`` replaces ``old``, given that a model thinks so.
+
+    Either the new sentence says that something changed, or both state the same
+    attribute of an entity they share, and it is one that has a single value.
+    """
+    if _ADDS_TO_A_LIST.search(new):
+        return False
+    if _SAYS_IT_CHANGED.search(new):
+        return True
+    return any(_attributes(new, thing) & _attributes(old, thing) for thing in shared)
+
+
+_PLAIN_STATEMENT = re.compile(
+    rf"\b(?:is|are|ist|lautet)\b.*\b(?:{'|'.join(_ONE_AT_A_TIME.values())})\b"
+    rf"|\b(?:{'|'.join(_ONE_AT_A_TIME.values())})\b.*\b(?:is|are|ist|lautet)\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def _parse_superseded_ids(content: str, valid: set[str]) -> set[str]:
@@ -144,7 +216,10 @@ async def _is_state_update(new_text: str) -> bool:
     real corpora, which are mostly EVENTS. An event (a merge, review, decision,
     hire, message, bug) never invalidates a prior fact, so it never even looks
     for supersession candidates. Conservative: unclear/parse-fail -> not a state.
+    "The owner of X is Y" needs no model to be recognised, and small ones miss it.
     """
+    if _PLAIN_STATEMENT.search(new_text):
+        return True
     prompt = (
         "Does this sentence assert a CURRENT, SINGLE-VALUED STATE or ATTRIBUTE — "
         "something with exactly one value at a time that a later fact could change "
@@ -152,7 +227,9 @@ async def _is_state_update(new_text: str) -> bool:
         "current employer/title, a current status/version/owner)?\n"
         "Answer NO if it instead describes an EVENT or action that happened at a "
         "time (a merge, review, deployment, decision, hire, message, bug report, "
-        "config change) or a multi-valued fact. Past-tense actions are events.\n\n"
+        "config change) or a multi-valued fact, where a second value adds to the first "
+        "(languages someone speaks, formats or platforms a product supports, offices "
+        "a company has, members, customers). Past-tense actions are events.\n\n"
         f"Sentence: {new_text}\n\n"
         'Reply ONLY: {"is_state": true} or {"is_state": false}.'
     )
@@ -183,7 +260,9 @@ async def _judge(new_text: str, candidates: list[dict]) -> set[str]:
         "found, a config change). Later events NEVER supersede earlier ones, even "
         "about the same person, repo, or thing.\n"
         "  - a MULTI-VALUED relation where several values coexist (products a company "
-        "makes, PRs a person merged, people on a team, skills, customers, tickets).\n"
+        "makes, PRs a person merged, people on a team, skills, customers, tickets, "
+        "languages someone speaks, formats or platforms something supports, offices "
+        "and branches).\n"
         "  - merely about the same entity without stating the same single-valued "
         "attribute.\n\n"
         "If you cannot name the single-valued attribute that changed, return nothing.\n\n"
@@ -192,6 +271,16 @@ async def _judge(new_text: str, candidates: list[dict]) -> set[str]:
         "-> outdated (current CEO changed).\n"
         '  NEW "Zephyr is now headquartered in Berlin" vs "Zephyr is headquartered in '
         'Lisbon" -> outdated (current HQ changed).\n'
+        '  NEW "The owner of the search service is Team Kite" vs "The owner of the '
+        'search service is Team Wren" -> outdated (current owner changed).\n'
+        '  NEW "The status of Project Alder is on hold" vs "The status of Project Alder '
+        'is active" -> outdated (current status changed).\n'
+        '  NEW "Zephyr supports SAML" vs "Zephyr supports LDAP" -> NOT outdated (it '
+        "can support both).\n"
+        '  NEW "Mara speaks Danish" vs "Mara speaks Italian" -> NOT outdated (people '
+        "speak several languages).\n"
+        '  NEW "Zephyr has an office in Oslo" vs "Zephyr has an office in Rome" -> NOT '
+        "outdated (a company can have several offices).\n"
         '  NEW "Sara merged PR#216" vs "Sara merged PR#205" -> NOT outdated (two '
         "separate events).\n"
         '  NEW "Zephyr makes Beam" vs "Zephyr makes Lumen" -> NOT outdated (multiple '
@@ -214,10 +303,12 @@ async def retire(
     author: Optional[Author],
     *,
     decision: Optional[str] = None,
+    at: Optional[str] = None,
 ) -> None:
     """Take ``outdated`` statements out of circulation in favour of ``new_id``.
 
-    ``decision`` is the proposal a person approved, if one did.
+    ``decision`` is the proposal that undoes it, and ``at`` when the relations
+    stopped being current, if that was not now.
     """
     edge_ids = [item["edge_id"] for item in outdated if item["edge_id"]]
     log = ChangeLog(agent_id, new_id, RETIRE, decision)
@@ -243,7 +334,8 @@ async def retire(
                     if item["edge_id"]:
                         await log.touch(session, "edge", [item["edge_id"]], item["text"])
                 result = await session.run(
-                    _RETIRE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, now=datetime.now(timezone.utc).isoformat()
+                    _RETIRE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id,
+                    now=at or datetime.now(timezone.utc).isoformat(),
                 )
                 await result.consume()
         finally:
@@ -252,33 +344,41 @@ async def retire(
     logger.info("supersession: new edge %s superseded %d prior fact(s)", new_id, len(outdated))
 
 
-async def _dispute(driver, agent_id: str, new_id: str, disputed: list[dict], author: Author) -> None:
+async def _dispute(
+    driver, agent_id: str, new_id: str, disputed: list[dict], author: Optional[Author], *, unsure: bool
+) -> None:
+    """Leave the contradiction to a person. ``unsure`` if the author could have retired all of these."""
     from app.services.review_service import open_dispute
 
     edge_ids = [item["edge_id"] for item in disputed]
+    author_id = author.id if author else None
     async with driver.session() as session:
         await session.run(
-            _DISPUTE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, author=author.id,
+            _DISPUTE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, author=author_id,
             now=datetime.now(timezone.utc).isoformat(),
         )
     clearance = max(int(item["clearance"]) for item in disputed)
-    await open_dispute(driver, agent_id, new_id, edge_ids, author, clearance)
+    await open_dispute(driver, agent_id, new_id, edge_ids, author, clearance, unsure=unsure)
     # Ids only: the audit log is read by people who may not read the knowledge.
     await AuditStore(driver).record_event(
         workflow_id=f"dispute:{new_id}",
         agent_id=agent_id,
         event_type="fact_disputed",
-        payload={"actor_id": author.id, "new_edge_id": new_id, "disputed_edge_ids": edge_ids},
+        payload={"actor_id": author_id, "new_edge_id": new_id, "disputed_edge_ids": edge_ids},
     )
-    logger.info("supersession: %s disputes %d fact(s) it may not retire", author.id, len(edge_ids))
+    logger.info("supersession: %s leaves %d fact(s) for a person to decide", new_id, len(edge_ids))
 
 
-async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
+async def resolve_supersession(driver, agent_id: str, resolved_payload, *, approved: bool = False) -> int:
     """Mark prior facts that the newly written edges supersede. Returns the count.
 
-    The payload's origin says on whose authority. Fire-safe: any failure is
-    logged and swallowed so ingest always succeeds.
+    The payload's origin says on whose authority. ``approved`` if a person
+    accepted this payload: undoing that also takes back what it replaced, so it
+    needs no record of its own. Fire-safe: any failure is logged and swallowed so
+    ingest always succeeds.
     """
+    from app.services.review_service import record_replacement
+
     origin = getattr(resolved_payload, "_origin", None)
     author: Optional[Author] = origin.author if origin else None
     # Per-agent gate: supersede is a memory-behaviour choice (archive keeps the
@@ -374,12 +474,18 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload) -> int:
                 return 0
             superseded_ids = await _limited(_judge(new_text, candidates))
             outdated = [c for c in candidates if c["edge_id"] in superseded_ids]
-            retired = [c for c in outdated if may_change(author, c["written_by"])]
-            disputed = [c for c in outdated if not may_change(author, c["written_by"])]
+            allowed = [c for c in outdated if may_change(author, c["written_by"])]
+            retired = [c for c in allowed if leaves_no_doubt(new_text, c["text"], c["shared"])]
+            disputed = [c for c in outdated if c not in retired]
             if disputed:
-                await _dispute(driver, agent_id, edge.id, disputed, author)
+                await _dispute(
+                    driver, agent_id, edge.id, disputed, author, unsure=all(c in allowed for c in disputed)
+                )
             if retired:
-                await retire(driver, agent_id, edge.id, retired, author)
+                decision = None if approved else await record_replacement(
+                    driver, agent_id, edge.id, new_text, retired, author
+                )
+                await retire(driver, agent_id, edge.id, retired, author, decision=decision)
             return len(retired)
         except Exception as exc:  # noqa: BLE001
             logger.warning("supersession pass failed for edge %s: %s", getattr(edge, "id", "?"), exc)

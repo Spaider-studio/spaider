@@ -56,6 +56,10 @@ def _resolve(prefix: str) -> str:
     return matches[0]
 
 
+def _against(dispute: dict) -> str:
+    return "replaced" if dispute["status"] in ("automatic", "accepted") else "contradicts"
+
+
 def _bullets(lines: list[str], style: str = "") -> None:
     for line in lines:
         body = escape(line).replace("\n", "\n    ")
@@ -66,7 +70,8 @@ def _bullets(lines: list[str], style: str = "") -> None:
 def list_reviews(
     agent: Optional[str] = _AGENT,
     status: str = typer.Option(
-        "open", "--status", help="open, accepted, rejected, reverted, kept_both, outdated or all."
+        "open", "--status",
+        help="open, automatic (replaced without asking), accepted, rejected, reverted, kept_both, outdated or all.",
     ),
     raw: bool = _JSON,
 ) -> None:
@@ -88,7 +93,7 @@ def list_reviews(
             console.print("  [dim](text deleted)[/]")
         _bullets(item["statements"])
         if item["kind"] == "dispute":
-            console.print("  [yellow]contradicts[/]")
+            console.print(f"  [yellow]{_against(item)}[/]")
             _bullets(item["against"])
         more = item["statement_count"] - len(item["statements"])
         if item["truncated"]:
@@ -96,6 +101,8 @@ def list_reviews(
             console.print(f"  [dim]{rest}shortened: spaider review show {item['id']}[/]")
     if status == "open":
         console.print("\n[dim]Next: spaider review show ID, then accept or reject.[/]")
+    if status == "automatic":
+        console.print("\n[dim]Wrong? spaider review undo ID[/]")
 
 
 @app.command("show")
@@ -111,7 +118,7 @@ def show(proposal: str = _ID, raw: bool = _JSON) -> None:
     console.print("\nNew:")
     _bullets(item["statements"], "green")
     if item["kind"] == "dispute":
-        console.print("\nContradicts:")
+        console.print(f"\n{_against(item).capitalize()}:")
         _bullets(item["against"], "red")
     if item.get("rejected_before"):
         console.print(f"\n[yellow]The same text was rejected {item['rejected_before']} time(s) before.[/]")
@@ -126,6 +133,9 @@ def show(proposal: str = _ID, raw: bool = _JSON) -> None:
         via = f" via {escape(item['via'])}" if item["via"] else ""
         reason = f": {escape(item['reason'])}" if item["reason"] else ""
         console.print(f"\nDecided by {escape(_who(item, 'decided_by'))}{via}, {_age(item['decided_at'])}{reason}")
+    if item["status"] == "automatic":
+        console.print(f"\nReplaced automatically, {_age(item['decided_at'])}.")
+        console.print(f"\n[dim]spaider review undo {item['id']}     bring the old one back[/]")
     if item["status"] != "open":
         return
     identifier = item["id"]
@@ -155,6 +165,8 @@ def _report(item: dict) -> None:
     if result.get("replaced"):
         console.print("No longer current:")
         _bullets(result["replaced"])
+    for dispute in result.get("disputes") or []:
+        console.print(f"[yellow]It may contradict something else. Decide with: spaider review show {dispute}[/]")
     if result.get("restored"):
         console.print("Current again:")
         _bullets(result["restored"])
@@ -197,7 +209,7 @@ def keep_both(proposal: str = _ID) -> None:
 
 @app.command("undo")
 def undo(proposal: str = _ID) -> None:
-    """Take a decision back, with everything it changed."""
+    """Take a decision back, or an automatic replacement, with everything it changed."""
     _decide(proposal, "revert", via="cli")
 
 

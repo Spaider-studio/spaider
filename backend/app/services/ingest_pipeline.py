@@ -314,7 +314,9 @@ class IngestPipeline:
 
     async def _supersede_then_bump(self, prepared: Prepared) -> None:
         try:
-            await resolve_supersession(self._graph._driver, prepared.agent_id, prepared.payload)
+            await resolve_supersession(
+                self._graph._driver, prepared.agent_id, prepared.payload, approved=bool(prepared.proposal_id)
+            )
         finally:
             # A superseded fact must also stop being served from the cache.
             await _bump(prepared.agent_id)

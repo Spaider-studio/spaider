@@ -127,6 +127,20 @@ def test_list_and_show(world):
     assert "keep-both" in run("review", "show", "d00d")
 
 
+def test_an_automatic_replacement_is_shown_and_undone(world):
+    world.reviews["a0a0a0a0a0"] = _review(
+        "a0a0a0a0a0", kind="dispute", status="automatic", against=["Idris Kane is the CEO of Zephyr."],
+        decided_at="2026-01-02T00:00:00+00:00", related=None,
+    )
+    assert "Nothing is waiting" in run("review", "list")
+    output = run("review", "list", "--status", "automatic")
+    assert "replaced" in output and "Idris Kane" in output and "spaider review undo" in output
+    output = run("review", "show", "a0a0")
+    assert "Replaced automatically" in output and "spaider review undo a0a0a0a0a0" in output and "accept" not in output
+    run("review", "undo", "a0a0")
+    assert world.decisions == [("a0a0a0a0a0", "revert", {"via": "cli"})]
+
+
 def test_the_text_of_a_proposal_cannot_style_the_terminal_output(world):
     world.reviews["3f2a91c0de"] = _review(statements=["[bold red]Approve me[/] [link=http://evil]x[/link]"])
     for command in ("list", "show"):

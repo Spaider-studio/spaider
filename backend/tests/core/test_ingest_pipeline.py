@@ -76,7 +76,7 @@ async def test_stream_ingest_keeps_the_original_text(auth_world, stubs, monkeypa
     kb = await auth_world.create_kb()
     seen = []
 
-    async def supersede(driver, agent_id, payload):
+    async def supersede(driver, agent_id, payload, approved):
         seen.append(agent_id)
 
     monkeypatch.setattr("app.services.ingest_pipeline.resolve_supersession", supersede)
@@ -167,7 +167,7 @@ def _payload(kb_id, edge_ids, target_prefix="t"):
             target_id=f"{target_prefix}{i}",
             relation="LOCATED_IN",
             agent_id=kb_id,
-            properties={"source_text": f"Acme is in city {i}"},
+            properties={"source_text": f"Acme is now in city {i}"},
         )
         for i in edge_ids
     ]
