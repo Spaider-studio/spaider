@@ -77,7 +77,6 @@ RETURN r.id AS edge_id, a.label AS subj, coalesce(r.relation, 'RELATED') AS rel,
        b.label AS obj, coalesce(r.properties, '{}') AS props,
        r.author_id AS written_by, coalesce(r.episode_ids, []) AS episode_ids,
        new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
-       [x IN [a, b] WHERE x.id IN $about | x.label] AS shared,
        CASE WHEN coalesce(a.clearance_level, 1) > coalesce(b.clearance_level, 1)
             THEN coalesce(a.clearance_level, 1) ELSE coalesce(b.clearance_level, 1) END AS clearance
 ORDER BY size([word IN $words WHERE toLower(r.properties) CONTAINS word]) DESC, r.recorded_at DESC
@@ -112,7 +111,7 @@ WITH * WHERE NOT EXISTS {{
 MATCH (f)-[m:RELATION {{relation: 'MENTIONS'}}]->()
 RETURN min(m.id) AS edge_id, f.description AS text, f.author_id AS written_by,
        CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
-       new_at, coalesce(new.episode_ids, []) AS new_episode_ids, [e IN shared | e.label] AS shared,
+       new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
        reduce(top = coalesce(f.clearance_level, 1), e IN shared |
               CASE WHEN coalesce(e.clearance_level, 1) > top THEN e.clearance_level ELSE top END) AS clearance
 """
@@ -130,7 +129,7 @@ WITH new, new_at, f, min(m.id) AS edge_id, max(coalesce(m.recorded_at, m.created
 WHERE at < new_at
 RETURN edge_id, f.description AS text, f.author_id AS written_by,
        CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
-       new_at, coalesce(new.episode_ids, []) AS new_episode_ids, [] AS shared,
+       new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
        coalesce(f.clearance_level, 1) AS clearance
 ORDER BY size([word IN $words WHERE toLower(f.description) CONTAINS word]) DESC, at DESC LIMIT $pool
 """
@@ -222,6 +221,32 @@ async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]
         key=lambda item: (same_subject(item["text"]), len(_words(item["text"]) & _words(new.text))), reverse=True
     )
     return found[: settings.supersession_max_candidates]
+
+
+async def _as_written(driver, agent_id: str, items: list[dict]) -> dict[str, str]:
+    """The texts that ``items`` and the new statement came from, by episode."""
+    episodes = {episode for item in items for episode in (*item["episode_ids"], *item["new_episode_ids"])}
+    async with driver.session() as session:
+        result = await session.run(
+            "MATCH (e:Episode) WHERE e.id IN $ids AND e.agent_id = $aid RETURN e.id AS id, e.content AS text",
+            ids=list(episodes), aid=agent_id,
+        )
+        return {row["id"]: row["text"] for row in await result.data()}
+
+
+def _is_settled(quote: str, item: dict, texts: dict[str, str]) -> bool:
+    """Whether the wording alone shows that the statement ``quote`` replaces ``item``.
+
+    A relation carries the sentence as the model quoted it, and that may lack the
+    "interim" or the "was". So what the author wrote counts, unless it is a longer
+    text, in which the quote is the only hint at which sentence is meant.
+    """
+    def wording(quoted: str, episodes: list[str]) -> str:
+        whole = [texts[episode] for episode in episodes if is_comparable(texts.get(episode))]
+        return next((text for text in whole if states(text)), whole[0] if whole else quoted)
+
+    new, old = wording(quote, item["new_episode_ids"]), wording(item["text"], item["episode_ids"])
+    return leaves_no_doubt(new, old) and (states(new) is not None or leaves_no_doubt(quote, old))
 
 
 def _parse_superseded_ids(content: str, valid: set[str]) -> set[str]:
@@ -534,7 +559,8 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
             superseded_ids = await _limited(_judge(new.text, candidates))
             outdated = [c for c in candidates if c["edge_id"] in superseded_ids]
             allowed = [c for c in outdated if may_change(author, c["written_by"])]
-            retired = [c for c in allowed if leaves_no_doubt(new.text, c["text"], c["shared"])]
+            texts = await _as_written(driver, agent_id, allowed) if allowed else {}
+            retired = [c for c in allowed if _is_settled(new.text, c, texts)]
             disputed = [c for c in outdated if c not in retired]
             if disputed:
                 await _dispute(

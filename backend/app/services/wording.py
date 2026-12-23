@@ -29,11 +29,6 @@ _ONE_AT_A_TIME = {
     "version": r"version",
     "deadline": r"deadline|due date|frist|stichtag",
 }
-# Those that follow the thing itself: "Zephyr is headquartered in", but not
-# "Priya is the CEO", where the thing is Zephyr.
-_AFTER_THE_THING = {
-    **_ONE_AT_A_TIME, "owner": "owned by", **dict.fromkeys(("ceo", "cto", "cfo", "coo")),
-}
 _ANY = "|".join(_ONE_AT_A_TIME.values())
 
 _SAYS_IT_CHANGED = re.compile(
@@ -82,13 +77,15 @@ _WHAT = (
 _OF = r"(?P<of>of|for|von|vom|der|des|für)"
 _IS = r"(?:is|are|ist|sind|lautet|liegt)"
 _CHANGED = r"(?:moved|switched|changed|migrated|relocated|transferred)"
+_PEOPLE = {"ceo", "cto", "cfo", "coo", "owner"}
+_DONE_BY_PEOPLE = {"moved", "switched", "migrated", "relocated"}
 _BE = r"(?:(?:has|have|had|was|were|is|hat|been) ){0,2}"
 _FROM = r"(?:(?:from|von|vom) [^,;:]+? )?"
 _TO_GERMAN = r"(?:nach|auf|zu|zum|in)"
 _DONE_GERMAN = r"(?:verlegt|verschoben|geändert|gewechselt)"
 _ADVERBS = r"(?P<adverb>(?:now|currently|no longer|not|jetzt|nun|aktuell|derzeit|nicht mehr|nicht) )"
 _BECOMES = (
-    rf"(?:{_IS} {_VALUE}|{_BE}{_CHANGED} {_FROM}to (?P<to>[^;:?]+)"
+    rf"(?:{_IS} {_VALUE}|{_BE}(?P<verb>{_CHANGED}) {_FROM}to (?P<to>[^;:?]+)"
     rf"|(?:wurde|hat) {_FROM}{_TO_GERMAN} (?P<nach>[^;:?]+?) {_DONE_GERMAN})"
 )
 _SHAPES = [
@@ -151,10 +148,25 @@ _AFTER_THE_NAME = re.compile(
 )
 
 
-_SOMEONE = re.compile(rf"^(?:{_ARTICLE} (?!.*\b(?:of|for|who|that|von|für)\b)\S|[A-ZÄÖÜ@])")
+# "Team Falcon's sister team" and "Ana Roth's brother" are someone else.
+_NOT_THEIRS = r"(?!.*(?:['’]s\b|s['’](?:\s|$)))"
+_SOMEONE = re.compile(rf"^{_NOT_THEIRS}(?:{_ARTICLE} (?!.*\b(?:of|for|who|that|von|für)\b)\S|[A-ZÄÖÜ@])")
+# One word may be "Danish" or "Swedish", so the name has to be a full one.
+_FULL_NAME = re.compile(
+    rf"^{_NOT_THEIRS}[A-ZÄÖÜ]\S*(?: (?:van|de|den|der|del|della|di|da|dos|la|le|el|al|bin|ten|ter))* [A-ZÄÖÜ]"
+)
 _DATE_OR_NUMBER = re.compile(r"[A-ZÄÖÜ0-9]")
+# "Updated weekly" and "unknown to Piet" are no status.
+_STATUS = re.compile(
+    r"^(?:(?!unknown|unclear|unbekannt|unklar)[\w-]+|on (?:hold|track|ice)|off track|at risk|"
+    r"in (?:progress|review|development|testing|planning|arbeit|prüfung|bearbeitung|planung|entwicklung)|"
+    r"under (?:review|development)|to do|auf eis|im verzug)$",
+    re.IGNORECASE,
+)
 _VALUES = {
-    **dict.fromkeys(("ceo", "cto", "cfo", "coo", "owner"), _SOMEONE),
+    **dict.fromkeys(("ceo", "cto", "cfo", "coo"), _FULL_NAME),
+    "owner": _SOMEONE,
+    "status": _STATUS,
     "seat": re.compile(rf"^(?:(?:in|at|im|am) )?(?:{_ARTICLE} )?[A-ZÄÖÜ0-9]"),
     "deadline": _DATE_OR_NUMBER,
     "version": _DATE_OR_NUMBER,
@@ -172,6 +184,7 @@ class Stated:
     which: str = ""  # "european" of "the European headquarters"
     condition: str = ""  # "in staging"
     negated: bool = False
+    about_them: bool = False  # "The CEO of Zephyr moved to Oslo" does not say who it is
 
     @property
     def plain(self) -> bool:
@@ -180,8 +193,11 @@ class Stated:
     @property
     def answers(self) -> bool:
         """Whether the value can be one. "The owner is on vacation" says something else."""
-        shape = _VALUES.get(self.attribute)
-        return shape is None or bool(shape.search(self.value) and not _PRONOUN.match(self.value))
+        return (
+            not self.about_them
+            and bool(_VALUES[self.attribute].search(self.value))
+            and not _PRONOUN.match(self.value)
+        )
 
     def about_the_same(self, other: "Stated") -> bool:
         """Whether both may be about one thing. "Umbra" may be "Project Umbra"."""
@@ -246,6 +262,7 @@ def states(text: str) -> Optional[Stated]:
             which=" ".join(_SAME_AS_WITHOUT.sub("", found["which"]).lower().split()),
             condition=" ".join(filter(None, [lead, condition and condition[0]])).lower(),
             negated=negated,
+            about_them=attribute in _PEOPLE and (found.get("verb") or "").lower() in _DONE_BY_PEOPLE,
         )
     return None
 
@@ -261,6 +278,14 @@ def named_thing(text: str) -> Optional[str]:
 _PLAIN_STATEMENT = re.compile(
     rf"\b(?:is|are|ist|lautet)\b.*\b(?:{_ANY})\b|\b(?:{_ANY})\b.*\b(?:is|are|ist|lautet)\b", re.IGNORECASE | re.DOTALL,
 )
+# "The owner of the billing service now works from home", "Zephyr's CEO moved to Oslo"
+_SAYS_MORE_ABOUT = re.compile(
+    rf"^(?:{_ARTICLE} )?(?:[\w-]+ ){{0,3}}?(?:{_ANY}) {_OF} "
+    rf"|^(?:{_WORD} ){{0,6}}?{_WORD}['’]s? (?:[\w-]+ ){{0,3}}?(?:{_ANY})\b",
+    re.IGNORECASE,
+)
+# Longer than any sentence worth reading, and matching takes ever longer.
+_LONGEST_SENTENCE = 500
 
 
 def states_the_present(text: str) -> bool:
@@ -269,38 +294,19 @@ def states_the_present(text: str) -> bool:
     "Vexa moved its headquarters to Oslo" is told as an event, and models take
     it for one, but it leaves a new state behind.
     """
+    if len(text) > _LONGEST_SENTENCE:
+        return False
     if _PLAIN_STATEMENT.search(text):
         return True
-    return states(text) is not None and not _UNSURE.search(text) and not _LONG_AGO.search(text)
+    stated = states(text)
+    return bool(stated) and not (stated.about_them or _UNSURE.search(text) or _LONG_AGO.search(text))
 
 
-def _attributes(text: str, thing: str) -> set[str]:
-    """Which of ``_ONE_AT_A_TIME`` the text states about ``thing``."""
-    if not thing:
-        return set()
-    name, found = re.escape(thing), set()
-    for attribute, words in _ONE_AT_A_TIME.items():
-        shapes = [
-            # "the CEO of Zephyr", "Status von Projekt Umbra"
-            rf"\b(?:{words})\s+(?:of|for|von|der|des|vom|für)\s+(?:the\s+|der\s+|des\s+|dem\s+|das\s+)?{name}\b",
-            # "Zephyr's CEO", "Umbra status"
-            rf"\b{name}(?:['’]s|['’]|s)?\s+(?:current\s+)?(?:{words})\b",
-        ]
-        after = _AFTER_THE_THING[attribute]
-        if after:
-            # "Zephyr is headquartered in"
-            shapes.append(rf"\b{name}\s+(?:is|was|has|ist|hat)\s+(?:\w+\s+){{0,2}}(?:{after})\b")
-        if any(re.search(shape, text, re.IGNORECASE) for shape in shapes):
-            found.add(attribute)
-    return found
-
-
-def leaves_no_doubt(new: str, old: str, shared: list[str]) -> bool:
+def leaves_no_doubt(new: str, old: str) -> bool:
     """Whether the wording alone shows that ``new`` replaces ``old``, given that a model thinks so.
 
     Either both state the same attribute of the same thing, and it is one that
     has a single value, or the new sentence says that something changed.
-    ``shared`` are the entities that both mention.
     """
     now, before = states(new), states(old)
     # The customer portal is no list of customers.
@@ -310,8 +316,10 @@ def leaves_no_doubt(new: str, old: str, shared: list[str]) -> bool:
     changed = bool(_SAYS_IT_CHANGED.search(new))
     if now and before:
         return now.rules_out(before) and (now.thing == before.thing or changed and now.about_the_same(before))
+    if not changed or now is None and _SAYS_MORE_ABOUT.search(new.strip()):
+        return False
     # Only one of the two can be read, so what it adds cannot be compared.
-    for one, other in ((now, old), (before, new)):
-        if one and not (one.plain and one.answers and (not one.negated or one.value.lower() in other.lower())):
-            return False
-    return changed or any(_attributes(new, thing) & _attributes(old, thing) for thing in shared)
+    return all(
+        one is None or one.plain and one.answers and (not one.negated or one.value.lower() in other.lower())
+        for one, other in ((now, old), (before, new))
+    )

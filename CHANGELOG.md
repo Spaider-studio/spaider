@@ -70,8 +70,9 @@ them once, see [Upgrading from 0.5](docs/operations.md#upgrading-from-05).
   is read from the sentence, and added to the graph if the model left it out. See
   [what is still missed](docs/review.md#disputes). Of many older facts, the ones worded most alike are compared first.
 - "Vexa moved its headquarters to Oslo" was taken for a past event, so it never replaced the old place.
-- Without asking, a wrong model could replace a CEO by a CTO, the version in production by the one in staging, or a
-  fact by a sentence with "if" or "maybe" in it. A person decides these now.
+- Without asking, a wrong model could replace a CEO by a CTO or an interim one, the version in production by the one in
+  staging, or a fact by a sentence with "if" or "maybe" in it. A person decides these now. The rules read the sentence
+  as it was written, no longer as the model quoted it.
 - An entity whose name read like a stored fact could be merged into that fact, and was deleted with it.
 - `/recall` and semantic search could return nothing for a small knowledge base next to a much larger one.
 - An exported knowledge base came back changed: retired facts were current again, and clearance levels, dates,
