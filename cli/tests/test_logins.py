@@ -105,7 +105,7 @@ def test_an_owner_whose_key_is_unknown_is_not_replaced(server):
     config.save(api_key="sk-docker")
     server.keys = {"sk-of-someone"}
     result = _init()
-    assert result.exit_code == 1 and "already has an owner" in result.output.replace("\n", " ")
+    assert result.exit_code == 1 and "already has an owner" in " ".join(result.output.split())
     assert "spaider login" in result.output and config.api_key() == "sk-docker" and _kept() == []
 
 
