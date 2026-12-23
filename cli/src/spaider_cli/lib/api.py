@@ -53,10 +53,10 @@ def _client(timeout: float = 10.0) -> httpx.Client:
     return httpx.Client(base_url=api_base(), timeout=timeout, headers=client_headers())
 
 
-def bootstrap(token: str, org_name: str, owner_name: str) -> dict[str, Any]:
+def bootstrap(token: str, org_name: str, owner_name: str, base: str | None = None) -> dict[str, Any]:
     """Create the first organization and owner. Works once per install."""
     try:
-        with httpx.Client(base_url=api_base(), timeout=30.0) as client:
+        with httpx.Client(base_url=base or api_base(), timeout=30.0) as client:
             response = client.post(
                 "/auth/bootstrap",
                 json={"org_name": org_name, "owner_name": owner_name},

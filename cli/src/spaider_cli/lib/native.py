@@ -278,6 +278,17 @@ def _wait(ready: Callable[[], bool], alive: Callable[[], Optional[int]], seconds
     raise NativeError(f"{name} did not start. Its log, {path}, ends with:\n" + "\n".join(tail))
 
 
+def _set_password(password: str, environment: dict[str, str]) -> None:
+    # Everyone on the machine can read the arguments of a process, so this one
+    # reads them from a file that only its owner can.
+    quoted = password.replace("\\", "\\\\").replace('"', '\\"')
+    with tempfile.NamedTemporaryFile("w", dir=home(), encoding="utf-8") as arguments:
+        arguments.write(f'"{quoted}"')
+        arguments.flush()
+        command = [str(_neo4j() / "bin" / "neo4j-admin"), "dbms", "set-initial-password", f"@{arguments.name}"]
+        _run(command, "Setting the Neo4j password", env=environment)
+
+
 def _start_neo4j(log: Log) -> None:
     if _neo4j_pid():
         return
@@ -287,9 +298,7 @@ def _start_neo4j(log: Log) -> None:
     log("Starting Neo4j")
     environment = _neo4j_env()
     if not (home() / "data" / "neo4j" / "databases").exists():
-        password = settings()["NEO4J_PASSWORD"]
-        command = [str(_neo4j() / "bin" / "neo4j-admin"), "dbms", "set-initial-password", password]
-        _run(command, "Setting the Neo4j password", env=environment)
+        _set_password(settings()["NEO4J_PASSWORD"], environment)
     _run([str(_neo4j() / "bin" / "neo4j"), "start"], "Starting Neo4j", env=environment)
     _wait(lambda: _listening(BOLT_PORT) and _listening(HTTP_PORT), _neo4j_pid, 120, "neo4j")
 

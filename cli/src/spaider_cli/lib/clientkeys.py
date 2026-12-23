@@ -11,8 +11,6 @@ import json
 import os
 from pathlib import Path
 
-import httpx
-
 from spaider_cli.lib import client as http_client
 from spaider_cli.lib import config
 
@@ -38,16 +36,6 @@ def _save(data: dict[str, dict[str, str]]) -> None:
     os.chmod(path, 0o600)
 
 
-def _works(key: str) -> bool:
-    try:
-        response = httpx.request(
-            "GET", config.api_base() + "/auth/whoami", headers=http_client.headers(key), timeout=10
-        )
-    except httpx.HTTPError:
-        return False
-    return response.status_code == 200
-
-
 def key_for(kb: str, client: str, *, rotate: bool = False) -> tuple[str, str]:
     """``(key, how)`` for ``client`` on knowledge base ``kb``; ``how`` is ``created``, ``reused`` or ``rotated``.
 
@@ -57,7 +45,7 @@ def key_for(kb: str, client: str, *, rotate: bool = False) -> tuple[str, str]:
     slot = f"{config.api_base()}|{kb}"
     data = _load()
     stored = (data.get(slot) or {}).get(client)
-    if stored and _works(stored):
+    if stored and http_client.accepts(stored):
         if not rotate:
             return stored, "reused"
         fresh = http_client.request("POST", "/auth/rotate", key=stored)["api_key"]

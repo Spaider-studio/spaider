@@ -8,7 +8,9 @@ import pytest
 def isolate_config(tmp_path, monkeypatch):
     monkeypatch.setenv("SPAIDER_CONFIG", str(tmp_path / "isolated-config.json"))
     monkeypatch.setattr(
-        "spaider_cli.lib.api.bootstrap", lambda token, org, owner: {"api_key": "sk-bootstrapped"}, raising=True
+        "spaider_cli.lib.api.bootstrap",
+        lambda token, org, owner, base=None: {"api_key": "sk-bootstrapped"},
+        raising=True,
     )
 
 

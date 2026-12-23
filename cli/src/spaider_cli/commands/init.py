@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import typer
 from rich.console import Console
@@ -33,7 +34,7 @@ from spaider_cli.commands import ops
 from spaider_cli.commands.review import Mode as ReviewMode
 from spaider_cli.lib import api as api_client
 from spaider_cli.lib import client as http_client
-from spaider_cli.lib import clientkeys
+from spaider_cli.lib import clientkeys, logins
 from spaider_cli.lib import config as config_lib
 from spaider_cli.lib import docker as docker_lib
 from spaider_cli.lib import env as env_lib
@@ -43,6 +44,7 @@ from spaider_cli.lib import native as native_lib
 
 console = Console()
 err_console = Console(stderr=True)
+_LOCAL = ("localhost", "127.0.0.1", "::1")
 
 
 def run(
@@ -82,7 +84,10 @@ def run(
         help="Override the auto-generated agent name (default: dev-${USER}).",
     ),
     without_docker: bool = typer.Option(
-        False, "--native", help="Run Neo4j and the API directly, without Docker. Linux and macOS."
+        False,
+        "--native",
+        help="Run Neo4j and the API directly, without Docker. Linux and macOS. Starts empty: "
+        "a SpAIder in Docker keeps its own data, and its key is kept as well.",
     ),
     review: ReviewMode | None = typer.Option(
         None, "--review", help="Whose new statements wait for your approval. Change it later: spaider review mode."
@@ -130,13 +135,8 @@ def run(
         bootstrap_token = _start_with_docker(repo, provider_overrides, skip_docker)
         started = not skip_docker
 
-    if started and not config_lib.api_key():
-        try:
-            owner = api_client.bootstrap(bootstrap_token, "SpAIder", _default_agent_name())
-            config_lib.save(api_key=owner["api_key"])
-            console.print("  [green]✓[/] Owner key saved to your SpAIder config")
-        except api_client.SpaiderApiError as exc:
-            err_console.print(f"  [yellow]![/] Could not create the owner: {exc}. Run [bold]spaider login[/].")
+    if started:
+        _log_in(bootstrap_token, without_docker)
 
     # 6. Agent + MCP
     resolved_agent = agent_name or _default_agent_name()
@@ -171,6 +171,42 @@ def run(
     console.print(f"  [green]✓[/] {report.skill_path}")
 
     _print_success_summary(agent_name=resolved_agent, agent_key=agent_key, mcp_done=True, studio=studio)
+
+
+def _log_in(bootstrap_token: str, native: bool) -> None:
+    """Have a key that the SpAIder just started accepts. A key for another one is kept."""
+    key, base = config_lib.api_key(), config_lib.api_base()
+    here = config_lib.DEFAULT_API_BASE if native or urlsplit(base).hostname not in _LOCAL else base
+    if key and base == here and http_client.accepts(key):
+        return
+    # These win over anything saved, so saving a key would change nothing.
+    for name, wrong in (("SPAIDER_API_BASE", base != here), ("SPAIDER_API_KEY", bool(key))):
+        if wrong and os.environ.get(name):
+            err_console.print(f"  [red]✗[/] {name} is set and belongs to another SpAIder. Unset it and run this again.")
+            raise typer.Exit(code=1)
+    if logins.switch(here):
+        console.print("  [green]✓[/] Using the key you had for this SpAIder before")
+        return
+    try:
+        owner = api_client.bootstrap(bootstrap_token, "SpAIder", _default_agent_name(), here)
+    except api_client.SpaiderApiError as exc:
+        if key and str(exc) == "already-bootstrapped":
+            err_console.print(
+                f"  [red]✗[/] This SpAIder does not know the key in {config_lib.config_path()}, and it already has "
+                "an owner. Log in with the owner's key and run this again: [bold]spaider login[/]"
+            )
+            raise typer.Exit(code=1)
+        err_console.print(f"  [yellow]![/] Could not create the owner: {exc}. Run [bold]spaider login[/].")
+        return
+    kept = logins.set_aside()
+    config_lib.save(api_key=owner["api_key"], agent_id=None, **({"api_base": here} if base != here else {}))
+    console.print("  [green]✓[/] Owner key saved to your SpAIder config")
+    if kept:
+        back = "spaider up" if base == here else f"spaider login --url {base}"
+        console.print(
+            f"  [yellow]![/] This is a new, empty SpAIder. The key of your other one is kept in {kept}.\n"
+            f"    To use that one again: [bold]{back}[/]. To move its data here: spaider export, then spaider import."
+        )
 
 
 def _require_docker() -> None:

@@ -157,6 +157,47 @@ def test_down_stops_what_is_running(monkeypatch):
     assert calls == ["native", "docker"]
 
 
+def test_a_stopped_one_is_not_mistaken_for_docker(monkeypatch):
+    native.write_settings()
+    (native.home() / "installed.json").write_text("{}")
+    (native.home() / "logs").mkdir(exist_ok=True)
+    (native.home() / "logs/api.log").write_text("the last words")
+    docker, tails = [], []
+    monkeypatch.setattr(stack, "compose", lambda *a, **k: docker.append(a) or subprocess.CompletedProcess([], 0))
+    monkeypatch.setattr(native, "running", lambda: False)
+    monkeypatch.setattr("spaider_cli.lib.client.healthy", lambda base=None: False)
+    result = runner.invoke(app, ["down"])
+    assert result.exit_code == 0 and "Already stopped" in result.output and docker == []
+    monkeypatch.setattr(subprocess, "run", lambda c, **k: tails.append(c) or subprocess.CompletedProcess(c, 0))
+    assert runner.invoke(app, ["logs", "api"]).exit_code == 0
+    assert tails[0][-1].endswith("logs/api.log") and docker == []
+
+    # Something answers, and it is not this one: that is the stack in Docker.
+    monkeypatch.setattr("spaider_cli.lib.client.healthy", lambda base=None: True)
+    assert runner.invoke(app, ["down"]).exit_code == 0 and len(docker) == 1
+    # So is a directory someone names.
+    monkeypatch.setattr("spaider_cli.lib.client.healthy", lambda base=None: False)
+    assert runner.invoke(app, ["down", "--dir", "."]).exit_code == 0 and len(docker) == 2
+
+
+def test_the_password_is_not_in_the_arguments_of_a_process(monkeypatch):
+    native.write_settings({"NEO4J_PASSWORD": 'a "quoted" \\ password #1'})
+    seen = {}
+
+    def run(command, what, **options):
+        if "set-initial-password" in command:
+            path = Path(command[-1].removeprefix("@"))
+            seen.update(command=command, text=path.read_text(), mode=stat.S_IMODE(path.stat().st_mode), path=path)
+        return "/java"
+
+    monkeypatch.setattr(native, "_run", run)
+    monkeypatch.setattr(native, "_listening", lambda port: bool(seen))
+    native._start_neo4j(lambda line: None)
+    password = native.settings()["NEO4J_PASSWORD"]
+    assert password not in " ".join(seen["command"]) and seen["mode"] == 0o600 and not seen["path"].exists()
+    assert seen["text"] == '"' + password.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def test_changed_settings_restart_the_api_and_nothing_else(monkeypatch):
     native.write_settings({"LLM_MODEL": "one"})
     (native.home() / "run").mkdir()

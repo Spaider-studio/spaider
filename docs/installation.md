@@ -39,6 +39,7 @@ spaider logs
 - Neo4j 5.23 comes from `dist.neo4j.org` and is checked against a fixed checksum. Java comes from a Python package, so nothing is installed system-wide.
 - Both listen on this machine only. They need the ports 7474, 7687 and 8000.
 - Inside a checkout the API runs from that code, otherwise from the release that belongs to the CLI.
+- If you already use SpAIder with Docker, stop it first (`spaider down`), because both need the same ports. The one without Docker starts empty and has its own owner and key. `spaider init --native` keeps the key you had in `~/.spaider/config.backup-1.json`, and `spaider up` or `spaider up --native` switches to the right one. Your editor holds a key too: run `spaider mcp install` after a switch. To take your data along, use `spaider export` before and `spaider import` after.
 - There is no Studio and no automatic start with the machine. For a server that a whole team uses, take Docker.
 
 ## Wire it into your coding agent
