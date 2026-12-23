@@ -10,10 +10,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
+from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
 from app.models.responses import DeleteNodeResponse
 from app.services.audit_store import AuditStore
-from app.services.retirement import Erased, erase_fact, remaining_mentions
+from app.services.retirement import Erased, erase_fact, reembed, remaining_mentions
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,18 @@ def _get_graph_service():
     from app.services.graph_service import get_graph_service
 
     return get_graph_service()
+
+
+async def _reembed(driver, kb: str, entity_ids: list[str]) -> None:
+    from app.services.embedding_service import EmbeddingService
+
+    try:
+        await reembed(driver, kb, entity_ids, EmbeddingService().embed_batch)
+    except Exception as exc:  # noqa: BLE001 — search by name still finds them
+        logger.warning(
+            "%d entities in %s have no vector now (%s). Repair with: python -m app.scripts.reembed_agent --agent-id %s",
+            len(entity_ids), kb, type(exc).__name__, kb,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -44,9 +57,10 @@ async def delete_node(
     Permanently delete a node and all its relationships.
 
     Deleting a FACT also deletes the raw episode it came from, the relations and
-    copies extracted from it, and saved answers that cited it. Deleting an entity
-    removes the entity only: ``remaining_mentions`` counts the stored texts that
-    still name it.
+    descriptions extracted from it, and saved answers built on them. An entity
+    whose description cannot be traced to a text loses it. Deleting an entity
+    removes the entity only. ``remaining_mentions`` counts the stored texts that
+    still contain the fact's wording or the entity's name.
 
     Requires the editor role on the KB that owns the node. Every deletion is
     written to the audit log, without the deleted text.
@@ -92,6 +106,8 @@ async def delete_node(
         await bump_cache_generation(node.agent_id)
     except Exception as exc:  # noqa: BLE001 — the delete already happened
         logger.error("Cache generation not bumped after deleting %s: %s", node_id, type(exc).__name__)
+    if erased.changed:
+        spawn(_reembed(graph._driver, node.agent_id, erased.changed), name=f"reembed:{node.agent_id}")
     try:
         remaining = await remaining_mentions(
             graph._driver, node.agent_id, erased.text if is_fact else node.label, auth.clearance_level

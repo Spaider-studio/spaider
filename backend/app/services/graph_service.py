@@ -31,6 +31,7 @@ from app.models.schemas import (
     GraphPayload,
     Node,
 )
+from app.services.text_origin import TextOrigin, origin_params
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,8 @@ _VERSIONING_PRELUDE: str = """
             type:         existing.type,
             description:  existing.description,
             properties:   existing.properties,
+            description_from: existing.description_from,
+            properties_from:  existing.properties_from,
             embedding:    existing.embedding,
             created_at:   existing.created_at,
             updated_at:   existing.updated_at,
@@ -131,14 +134,18 @@ _NODE_WRITE_TAIL: str = """
         n.created_at  = $now,
         n.updated_at  = $now,
         n.properties  = row.properties,
+        n.properties_from = row.properties_from,
         n.author_id   = row.author_id,
         n.episode_id  = row.episode_id
     ON MATCH SET
         n.updated_at  = $now,
-        n.properties  = row.properties
+        n.properties  = row.properties,
+        n.properties_from = row.properties_from
     WITH n, row,
         CASE WHEN n.created_at = $now THEN 1 ELSE 0 END AS was_created
     SET n.embedding   = CASE WHEN row.embedding IS NOT NULL THEN row.embedding ELSE n.embedding END
+    SET n.description_from = CASE WHEN row.description IS NULL THEN n.description_from ELSE row.description_from END
+    SET n.source_text_from = CASE WHEN row.source_text IS NULL THEN n.source_text_from ELSE row.source_text_from END
     SET n.description = COALESCE(row.description, n.description)
     SET n.source_text = COALESCE(row.source_text, n.source_text)
     SET n.aliases_text = COALESCE(row.aliases_text, n.aliases_text)
@@ -194,6 +201,7 @@ def _write_rows(payload: "GraphPayload", agent_id: str) -> tuple[list[dict], lis
             "properties": json.dumps(_flatten_properties(node.properties or {})),
             "embedding": node.embedding,
             **origin,
+            **origin_params(node, origin["episode_id"]),
         })
     edges = [
         {
@@ -933,14 +941,17 @@ class GraphService:
     async def set_node_description(self, node_id: str, description: str, agent_id: Optional[str] = None) -> bool:
         """Overwrite a node's description. Used by the summariser specialist.
 
-        Returns True if a node matched, False otherwise.
+        It condenses the node's quote, or without one its description, so the
+        result comes from the same episode. Returns True if a node matched.
         """
         now = datetime.now(timezone.utc).isoformat()
         async with self._driver.session() as session:
             result = await session.run(
                 "MATCH (n:SpaiderNode {id: $node_id}) "
                 "WHERE $agent_id IS NULL OR n.agent_id = $agent_id "
-                "SET n.description = $description, n.updated_at = $now "
+                "SET n.description_from = CASE WHEN n.source_text IS NULL "
+                "    THEN n.description_from ELSE n.source_text_from END, "
+                "    n.description = $description, n.updated_at = $now "
                 "RETURN count(n) AS updated",
                 node_id=node_id, description=description, now=now, agent_id=agent_id,
             )
@@ -1105,7 +1116,8 @@ class GraphService:
                 WHERE n.agent_id = $agent_id AND coalesce(n.type, '') <> 'FACT' AND NOT n:SystemAgent
                 WITH DISTINCT n
                 RETURN n.id AS id, n.label AS label, n.type AS type, n.description AS description,
-                       n.properties AS properties, n.agent_id AS agent_id, n.clearance_level AS clearance_level
+                       n.properties AS properties, n.agent_id AS agent_id, n.clearance_level AS clearance_level,
+                       n.description_from AS description_from, n.properties_from AS properties_from
                 """,
                 searches=searches,
                 k=per_label * 8,
@@ -1113,8 +1125,9 @@ class GraphService:
             )
             records = await result.data()
         nodes = [self._record_to_node(record) for record in records]
-        for node in nodes:
+        for node, record in zip(nodes, records):
             node.embedding = None
+            node._text_origin = TextOrigin.read(record)
         return nodes
 
     @staticmethod

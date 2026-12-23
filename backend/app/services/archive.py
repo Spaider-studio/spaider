@@ -25,6 +25,7 @@ from app.core.hashing import hash_embed
 from app.models.schemas import Agent, Node
 from app.services.entity_resolver import build_embed_text
 from app.services.graph_service import node_text_fields
+from app.services.text_origin import renamed
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +246,7 @@ class Importer:
                 props[key] = [self._id(item) for item in value if isinstance(item, str)]
         if isinstance(data.get("properties"), dict):
             props["properties"] = json.dumps(data["properties"])
+        props.update(renamed(props, self._id))
         props["agent_id"] = self._kb
         return props
 
