@@ -18,11 +18,10 @@ interface Props {
    */
   selectedNodeId?: string | null;
   /**
-   * When true the render cap was applied and a warning banner is shown.
-   * Passed from the parent rather than read from the store so the component
-   * stays testable and free of store coupling.
+   * How many nodes there are if only a part of them is shown, and null if all
+   * are. Passed from the parent so the component stays free of store coupling.
    */
-  isCapped?: boolean;
+  total?: number | null;
 }
 
 function nodeBaseColor(type: string): string {
@@ -59,7 +58,7 @@ export default function GraphCanvas3D({
   onNodeRightClick,
   highlightedIds = new Set(),
   selectedNodeId,
-  isCapped = false,
+  total = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<any>(null);
@@ -157,6 +156,8 @@ export default function GraphCanvas3D({
     if (!containerRef.current || mountedRef.current) return;
     mountedRef.current = true;
     const container = containerRef.current;
+    let left = false;
+    let sizes: ResizeObserver | null = null;
 
     (async () => {
       const [{ default: _FG3D }, THREE, { UnrealBloomPass }] =
@@ -166,7 +167,8 @@ export default function GraphCanvas3D({
           import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
         ]);
 
-      if (!container) return;
+      // The page may be gone before the library is there.
+      if (left) return;
 
       const ForceGraph3D = _FG3D as any;
       const graph = ForceGraph3D()(container)
@@ -276,9 +278,14 @@ export default function GraphCanvas3D({
         }
       });
       ro.observe(container);
+      sizes = ro;
     })();
 
     return () => {
+      left = true;
+      sizes?.disconnect();
+      // Without this it keeps drawing, on every page and once more for each visit.
+      graphRef.current?._destructor();
       mountedRef.current = false;
       graphRef.current = null;
     };
@@ -350,12 +357,12 @@ export default function GraphCanvas3D({
             "radial-gradient(ellipse at 50% 40%, #0d0820 0%, #050508 65%)",
         }}
       />
-      {isCapped && (
+      {total !== null && (
         // Anchored bottom-centre, z-40 (below the top toolbar / agent dropdown
         // at z-[60]) and click-through, so it never overlaps or blocks the
         // controls the way the old top-centre banner did.
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 bg-amber-500/10 border border-amber-500/50 text-amber-400 px-4 py-2 rounded-md backdrop-blur-md text-xs whitespace-nowrap pointer-events-none select-none opacity-90">
-          ⚠️ Showing top 2,000 nodes to preserve performance. Use search to filter.
+          Showing {nodes.length.toLocaleString()} of {total.toLocaleString()} nodes. The cluster view covers all of them.
         </div>
       )}
     </div>

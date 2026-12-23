@@ -28,12 +28,20 @@ import ServiceConnectivityPanel from "@/components/shared/ServiceConnectivityPan
 export default function SettingsPage() {
   const { toast } = useToast();
   const [version, setVersion] = useState("…");
+  const [streaming, setStreaming] = useState("…");
 
   useEffect(() => {
     fetch("/api/health")
       .then((res) => res.json())
-      .then((health) => setVersion(health.version ?? "unknown"))
-      .catch(() => setVersion("unknown"));
+      .then((health) => {
+        setVersion(health.version ?? "unknown");
+        const kafka = health.services?.kafka;
+        setStreaming(!kafka ? "unknown" : kafka === "disabled" ? "In the API, without Kafka" : "Apache Kafka");
+      })
+      .catch(() => {
+        setVersion("unknown");
+        setStreaming("unknown");
+      });
   }, []);
 
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -93,7 +101,7 @@ export default function SettingsPage() {
                   { label: "Application", value: "SpAIder" },
                   { label: "Version", value: version },
                   { label: "Backend", value: "FastAPI + Neo4j" },
-                  { label: "Streaming", value: "Apache Kafka" },
+                  { label: "Streaming", value: streaming },
                 ].map((item) => (
                   <div key={item.label} className="flex flex-col gap-0.5">
                     <span className="text-xs text-[#8B93A3]">{item.label}</span>
@@ -213,11 +221,9 @@ export default function SettingsPage() {
             <Section title="Keyboard Shortcuts" icon={<ChevronRight className="w-4 h-4" />}>
               <div className="flex flex-col gap-0">
                 {[
-                  { key: "⌘K", description: "Open command palette" },
-                  { key: "⌘/", description: "Focus search" },
-                  { key: "Esc", description: "Clear selection / close panels" },
+                  { key: "⌘K / Ctrl+K", description: "Open command palette" },
+                  { key: "Esc", description: "Close the command palette or a dialog" },
                   { key: "Enter", description: "Submit query" },
-                  { key: "⌘R", description: "Refresh graph" },
                 ].map((s, i, arr) => (
                   <div
                     key={s.key}

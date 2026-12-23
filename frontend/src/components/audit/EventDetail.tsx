@@ -98,9 +98,7 @@ export default function EventDetail({ event }: EventDetailProps) {
       </div>
 
       <p className="mt-4 text-[10px] text-[#8B93A3] leading-relaxed">
-        Events are persisted to ClickHouse, so the audit trail survives Kafka
-        retention. Re-running a query against the graph state at event time
-        (true replay) is on the roadmap.
+        Events are kept in the audit store. Re-running a query against the graph as it was at the time is not possible yet.
       </p>
     </div>
   );

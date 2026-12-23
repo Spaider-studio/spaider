@@ -180,7 +180,8 @@ function AddMember({
 }
 
 function Members({ agentId }: { agentId: string }) {
-  const [members, setMembers] = useState<Member[]>([]);
+  // null until the list is there: "nobody" would be wrong while it loads or is refused.
+  const [members, setMembers] = useState<Member[] | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -204,12 +205,12 @@ function Members({ agentId }: { agentId: string }) {
   return (
     <>
       <RoleGuide />
-      <AddMember agentId={agentId} memberIds={new Set(members.map((member) => member.id))} onAdded={load} />
+      <AddMember agentId={agentId} memberIds={new Set((members ?? []).map((member) => member.id))} onAdded={load} />
       <h2 className="mb-1 text-sm font-medium">Who has access</h2>
       <ErrorNote message={error} />
-      {members.length === 0 && <Empty>Nobody has a role on this knowledge base yet.</Empty>}
+      {members?.length === 0 && <Empty>Nobody has a role on this knowledge base yet.</Empty>}
       <ul className="divide-y divide-white/10">
-        {members.map((member) => (
+        {members?.map((member) => (
           <li key={member.id} className="flex items-center justify-between gap-3 py-2 text-sm">
             <span className="min-w-0 truncate">
               {member.name || member.id}{" "}

@@ -8,6 +8,7 @@ import {
   getGraphStats,
   getMultiverseGraph,
 } from "@/lib/api";
+import { countKnowledge } from "@/lib/graphCounts";
 import type {
   Agent,
   GraphCluster,
@@ -54,9 +55,9 @@ function applyRenderCap(
   rawNodes: GraphNode[],
   rawEdges: GraphEdge[],
   cap: number,
-): { nodes: GraphNode[]; edges: GraphEdge[]; isTruncated: boolean } {
+): { nodes: GraphNode[]; edges: GraphEdge[] } {
   if (rawNodes.length <= cap) {
-    return { nodes: rawNodes, edges: withBothEnds(rawEdges, rawNodes), isTruncated: false };
+    return { nodes: rawNodes, edges: withBothEnds(rawEdges, rawNodes) };
   }
 
   // Build a degree map: count every edge endpoint appearance
@@ -74,7 +75,7 @@ function applyRenderCap(
   );
   const nodes = sorted.slice(0, cap);
 
-  return { nodes, edges: withBothEnds(rawEdges, nodes), isTruncated: true };
+  return { nodes, edges: withBothEnds(rawEdges, nodes) };
 }
 
 /** One edge to a node that is not there crashes the force-graph renderer, and with it the page. */
@@ -179,12 +180,14 @@ export const useGraph = create<GraphState>((set, get) => ({
       // Nodes are sorted by degree so the most-connected nodes are always
       // visible when the graph is trimmed.  Edges whose endpoints were pruned
       // are dropped to prevent dangling edge IDs crashing the renderer.
-      const rawServerCount = graphData.node_count ?? graphData.nodes.length;
-      const { nodes, edges, isTruncated } = applyRenderCap(
+      const total = graphData.total_nodes ?? countKnowledge(graphData.nodes as GraphNode[], []).nodes;
+      const { nodes, edges } = applyRenderCap(
         graphData.nodes as GraphNode[],
         graphData.edges as GraphEdge[],
         MAX_RENDER_NODES,
       );
+
+      if (get().agentId !== id) return; // another one was chosen in the meantime
 
       // Single set() → single re-render → single canvas update → no double layout
       set({
@@ -192,15 +195,17 @@ export const useGraph = create<GraphState>((set, get) => ({
         edges,
         clusters: clusterData?.clusters ?? [],
         clusterEdges: clusterData?.cluster_edges ?? [],
-        totalNodeCount: clusterData?.total_nodes ?? rawServerCount,
-        isTruncated,
-        serverNodeCount: rawServerCount,
+        totalNodeCount: clusterData?.total_nodes ?? total,
+        // The server sends a part of a large graph, and says how large it is.
+        isTruncated: total > countKnowledge(nodes, []).nodes,
+        serverNodeCount: total,
         isLoading: false,
         ...(resetSelection
           ? { selectedNode: null, highlightedIds: new Set<string>() }
           : {}),
       });
     } catch (e) {
+      if (get().agentId !== id) return; // about a knowledge base nobody looks at any more
       set({
         error: e instanceof Error ? e.message : "Failed to load graph",
         isLoading: false,
@@ -213,7 +218,7 @@ export const useGraph = create<GraphState>((set, get) => ({
     if (id === null) return; // no per-agent stats in multiverse mode
     try {
       const stats = await getGraphStats(id);
-      set({ stats });
+      if (get().agentId === id) set({ stats });
     } catch {
       // Non-critical
     }
@@ -240,6 +245,7 @@ export const useGraph = create<GraphState>((set, get) => ({
       highlightedIds: new Set(),
       isTruncated: false,
       serverNodeCount: 0,
+      error: null,
     });
   },
 

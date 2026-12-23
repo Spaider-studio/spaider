@@ -29,6 +29,8 @@ interface Props {
   selectedSwarm: SelectedSwarm | null;
   totalNodes: number;
   totalEdges: number;
+  /** The list is loading or was refused, so an empty one says nothing. */
+  unavailable?: boolean;
   onSelectAgent: (agentId: string | null) => void;
   onSelectSwarm: (swarm: SelectedSwarm | null) => void;
 }
@@ -43,6 +45,7 @@ export default function AgentSidebar({
   selectedSwarm,
   totalNodes,
   totalEdges,
+  unavailable = false,
   onSelectAgent,
   onSelectSwarm,
 }: Props) {
@@ -136,7 +139,7 @@ export default function AgentSidebar({
           <div className="flex-1 overflow-y-auto">
             {/* ── Agent list ── */}
             <div className="py-1">
-              {agents.length === 0 ? (
+              {agents.length === 0 && unavailable ? null : agents.length === 0 ? (
                 <div className="px-3 py-6 text-center text-white/55 text-xs">
                   No agents yet.
                   <br />

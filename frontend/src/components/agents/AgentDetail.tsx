@@ -146,8 +146,18 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
   // ── Export: fetched so the API key can be sent as a header ───────────────
   async function handleExport() {
     const params = new URLSearchParams({ include_embeddings: String(includeEmbeddings) });
-    const response = await authFetch(`${BACKEND_URL}/agents/${agent.id}/export?${params}`);
-    if (!response.ok) return;
+    let response: Response;
+    try {
+      response = await authFetch(`${BACKEND_URL}/agents/${agent.id}/export?${params}`);
+    } catch {
+      toast("Export failed: the API could not be reached.", "error");
+      return;
+    }
+    if (!response.ok) {
+      const { detail } = await response.json().catch(() => ({ detail: undefined }));
+      toast(`Export failed: ${detail ?? `HTTP ${response.status}`}`, "error");
+      return;
+    }
     const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement("a");
     anchor.href = url;

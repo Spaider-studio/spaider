@@ -11,6 +11,7 @@ import SwarmDashboard from "./SwarmDashboard";
 import { getMultiverseGraph } from "@/lib/api";
 import { useGraph } from "@/hooks/useGraph";
 import type { GraphNode, GraphEdge } from "@/lib/types";
+import { countKnowledge } from "@/lib/graphCounts";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
@@ -41,6 +42,7 @@ export default function NeuralMultiverse() {
 
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [edges, setEdges] = useState<GraphEdge[]>([]);
+  const [total, setTotal] = useState(0);
 
   // Single-agent micro focus
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export default function NeuralMultiverse() {
       const payload = await getMultiverseGraph(2000);
       setNodes(payload.nodes as GraphNode[]);
       setEdges(payload.edges as GraphEdge[]);
+      setTotal(payload.total_nodes ?? 0);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load graph");
     } finally {
@@ -134,8 +137,7 @@ export default function NeuralMultiverse() {
     setHoveredNode((prev) => (prev?.id === node.id ? null : node));
   }
 
-  const dataNodes = nodes.filter((n) => n.type !== "agent_core");
-  const dataEdges = edges.filter((e) => e.relation !== "BELONGS_TO_AGENT");
+  const count = countKnowledge(nodes, edges);
 
   // Resolve swarm banner names from loaded agents
   const swarmSourceCluster = selectedSwarm
@@ -156,8 +158,9 @@ export default function NeuralMultiverse() {
             agents={agents}
             selectedAgentId={selectedAgentId}
             selectedSwarm={selectedSwarm}
-            totalNodes={dataNodes.length}
-            totalEdges={dataEdges.length}
+            totalNodes={count.nodes}
+            totalEdges={count.edges}
+            unavailable={loading || error !== null}
             onSelectAgent={handleSelectAgent}
             onSelectSwarm={handleSelectSwarm}
           />
@@ -205,7 +208,7 @@ export default function NeuralMultiverse() {
 
         {/* Error banner */}
         {error && !loading && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-red-500/10 border border-red-500/30 text-red-300 text-xs px-4 py-2 rounded-lg backdrop-blur-sm">
+          <div role="alert" className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-red-500/10 border border-red-500/30 text-red-300 text-xs px-4 py-2 rounded-lg backdrop-blur-sm">
             {error}
           </div>
         )}
@@ -348,7 +351,8 @@ export default function NeuralMultiverse() {
 
         {/* Bottom-left: status */}
         <div className="absolute bottom-3 left-3 z-10 text-white/55 text-[10px] font-mono pointer-events-none">
-          Neural Multiverse · {nodes.length} nodes · {edges.length} edges · refreshed{" "}
+          Neural Multiverse · {count.nodes.toLocaleString()}
+          {total > count.nodes && ` of ${total.toLocaleString()}`} nodes · {count.edges.toLocaleString()} edges · refreshed{" "}
           {lastRefresh.toLocaleTimeString()}
         </div>
       </div>

@@ -66,6 +66,7 @@ export function useIngest() {
 
     setStatus("done");
     setStatusMessage(`Done — ${nodes.length} entities, ${edges.length} relationships`);
+    void useGraph.getState().fetchStats();
     setTimeout(() => useGraph.getState().clearHighlights(), 5000);
   }
 

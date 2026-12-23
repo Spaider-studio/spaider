@@ -103,4 +103,41 @@ describe("the graph", () => {
     expect(useGraph.getState().nodes).toHaveLength(2);
     expect(useGraph.getState().edges.map((edge) => edge.id)).toEqual(["ok"]);
   });
+
+  it("says that it is a part, if the server has more than it sent", async () => {
+    useGraph.setState({ agentId: "kb-1" });
+    vi.mocked(getGraphClusters).mockResolvedValue({ total_nodes: 5000, clusters: [], cluster_edges: [] } as never);
+    vi.mocked(getGraph).mockResolvedValue({ nodes: [{ id: "a", label: "a", type: "FACT" }], edges: [], node_count: 1, total_nodes: 5000 } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState()).toMatchObject({ isTruncated: true, serverNodeCount: 5000 });
+  });
+
+  it("does not count the dots of knowledge bases as missing knowledge", async () => {
+    vi.mocked(getMultiverseGraph).mockResolvedValue({
+      nodes: [{ id: "a", label: "a", type: "FACT" }, { id: "kb-1", label: "Alpha", type: "agent_core" }], edges: [], node_count: 2, total_nodes: 1,
+    } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState().isTruncated).toBe(false);
+  });
+
+  it("keeps the graph of the knowledge base that was chosen last, however slow the first one is", async () => {
+    let first: (value: unknown) => void = () => {};
+    vi.mocked(getGraphClusters).mockResolvedValue(null as never);
+    vi.mocked(getGraph).mockImplementation((id) =>
+      id === "kb-1" ? (new Promise((resolve) => (first = resolve)) as never) : Promise.resolve({ nodes: [{ id: "beta", label: "b", type: "FACT" }], edges: [] } as never)
+    );
+    useGraph.getState().setAgentId("kb-1");
+    const slow = useGraph.getState().fetchAll();
+    useGraph.getState().setAgentId("kb-2");
+    await useGraph.getState().fetchAll();
+    first({ nodes: [{ id: "alpha", label: "a", type: "FACT" }], edges: [] });
+    await slow;
+
+    expect(useGraph.getState().nodes.map((node) => node.id)).toEqual(["beta"]);
+    expect(useGraph.getState().isLoading).toBe(false);
+  });
 });

@@ -465,6 +465,8 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
       if (!containerRef.current || mountedRef.current) return;
       mountedRef.current = true;
       const container = containerRef.current;
+      let left = false;
+      let sizes: ResizeObserver | null = null;
 
       (async () => {
         const [{ default: _FG3D }, THREE, { UnrealBloomPass }] =
@@ -474,7 +476,7 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
             import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
           ]);
 
-        if (!container) return;
+        if (left) return;
 
         const ForceGraph3D = _FG3D as any;
         const graph = ForceGraph3D()(container)
@@ -540,9 +542,14 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
             .height(container.clientHeight);
         });
         ro.observe(container);
+        sizes = ro;
       })();
 
       return () => {
+        left = true;
+        sizes?.disconnect();
+        // Without this it keeps drawing after the page is left.
+        graphRef.current?._destructor();
         mountedRef.current = false;
         graphRef.current = null;
       };

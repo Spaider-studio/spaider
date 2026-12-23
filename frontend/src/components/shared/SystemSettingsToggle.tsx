@@ -16,6 +16,7 @@ export default function SystemSettingsToggle() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [toggling, setToggling] = useState(false);
   const [fetchError, setFetchError] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   // Load initial state on mount
   useEffect(() => {
@@ -28,12 +29,14 @@ export default function SystemSettingsToggle() {
     if (enabled === null || toggling) return;
     const next = !enabled;
     setToggling(true);
+    setSaveError("");
     try {
       const confirmed = await setReflectionEnabled(next);
       // Only update UI on confirmed server response (pessimistic update)
       setEnabled(confirmed.auto_reflection);
-    } catch {
-      // Leave the switch in its prior position on failure
+    } catch (e) {
+      // The switch stays where it was, so say why.
+      setSaveError(e instanceof Error ? e.message : "It could not be saved.");
     } finally {
       setToggling(false);
     }
@@ -107,12 +110,18 @@ export default function SystemSettingsToggle() {
               ? "Scheduled consolidation is active — pruning orphans, fusing duplicates, and decaying unused synapses."
               : "Hippocampus is dormant. Enable to begin scheduled memory consolidation."}
           </p>
+          {saveError && (
+            <p role="alert" className="text-[11px] text-red-400">
+              Not changed: {saveError}
+            </p>
+          )}
         </div>
       </div>
 
       {/* Right: animated pill toggle */}
       <button
         role="switch"
+        aria-label="Autonomous Reflection Engine"
         aria-checked={enabled ?? false}
         onClick={handleToggle}
         disabled={toggling}

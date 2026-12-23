@@ -74,6 +74,7 @@ export default function GraphCanvas2D({
     if (!container) return;
 
     let mounted = true;
+    let drawn: ReturnType<typeof createRoot> | null = null;
 
     import("react-force-graph-2d").then((mod) => {
       if (!mounted || !container) return;
@@ -83,6 +84,7 @@ export default function GraphCanvas2D({
       const elem = document.createElement("div");
       container.appendChild(elem);
       const root = createRoot(elem);
+      drawn = root;
 
       root.render(
         <ForceGraph2D
@@ -116,7 +118,12 @@ export default function GraphCanvas2D({
       );
     });
 
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      // Not while React is still rendering this component.
+      const root = drawn;
+      if (root) setTimeout(() => root.unmount(), 0);
+    };
   }, [nodes, edges, highlightedIds]); // eslint-disable-line
 
   return <div ref={containerRef} className="w-full h-full" />;

@@ -61,6 +61,8 @@ export interface GraphPayload {
   /** Pagination envelope echoed from the server. */
   limit?: number;
   offset?: number;
+  /** How many nodes there are without the limit, not counting the knowledge bases. */
+  total_nodes?: number;
 }
 
 /**

@@ -48,7 +48,7 @@ export default function AuditPage() {
               Audit Log
             </h1>
             <p className="text-xs text-[#8B93A3]">
-              Durable event log of every ingest and query — ClickHouse-backed
+              Durable event log of every ingest and query
             </p>
           </div>
           {selectedRun && (
