@@ -123,7 +123,14 @@ spaider recall "exam" --agent ID_OF_STUDIES
 
 In the Studio, choose the knowledge base at the top.
 
-**Should one area read another after all?** `spaider grant request SOURCE TARGET` lets one knowledge base read another. A steward of the one that is read has to approve it, and can end it at any time.
+**Should one area read another after all?** Ask for it, with the ids from `spaider agent list`. A steward of the one that is read has to approve, and can end it at any time:
+
+```bash
+spaider grant request ID_OF_STUDIES ID_OF_WORK    # work wants to read studies
+spaider grant approve ID_OF_THE_GRANT
+spaider recall "exam" --agent ID_OF_WORK --federated
+spaider grant revoke ID_OF_THE_GRANT
+```
 
 ## What to expect
 
