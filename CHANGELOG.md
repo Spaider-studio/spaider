@@ -15,7 +15,10 @@ for their released versions. The release process is documented in
 
 A person can review what agents want to remember, and SpAIder starts without Docker. Outdated and deleted facts
 stay gone: with **Supersede updates** switched on, a retired fact could still be read through several other paths,
-and a writer without edit rights could retire facts they were not allowed to change. No data migration.
+and a writer without edit rights could retire facts they were not allowed to change.
+
+No data migration. If **Supersede updates** was on in 0.5, facts it replaced can still be recalled until you settle
+them once, see [Upgrading from 0.5](docs/operations.md#upgrading-from-05).
 
 ### Added
 - Reviews inside one knowledge base. With `spaider review mode contributors` (or `everyone`), a new statement
@@ -27,13 +30,17 @@ and a writer without edit rights could retire facts they were not allowed to cha
   pull request and acts on `/spaider approve <id>` from people with write access.
 - `spaider init --native` and `spaider up --native` run Neo4j and the API without Docker on Linux and macOS.
 - `spaider import FILE`, with `--into` and `--merge`.
+- `python -m app.scripts.retire_superseded` lists the facts that 0.5 replaced but still told, and settles them.
+- `spaider review list --status automatic` shows what was replaced without a person, and `spaider review undo`
+  takes it back.
 - `spaider init --review contributors` switches reviews on during setup.
 
 ### Security
 - A `contributor` could retire anyone's fact, including one above their clearance, by ingesting a sentence that
   contradicted it. Retiring now needs the same right as editing. A contributor can still retire facts they wrote;
-  otherwise the old fact stays and the contradiction waits as a dispute, see above. The rule also holds for queued, streamed, batch and Kafka ingest
-  and for the sleep cycle, and facts above the writer's clearance are no longer shown to the judge model.
+  otherwise the old fact stays and the contradiction waits as a dispute, see above. The rule also holds for
+  queued, streamed, batch and Kafka ingest and for the sleep cycle, and facts above the writer's clearance are no
+  longer shown to the judge model.
 - A `contributor` could overwrite any fact, relation or skill by sending its id to `POST /ingest/graph`. Those
   updates are now dropped unless the writer may edit or wrote the item.
 - An ingest response could contain the properties of an existing entity above the caller's clearance.
@@ -45,12 +52,19 @@ and a writer without edit rights could retire facts they were not allowed to cha
   `spaider.list_recent`, by `/graph`, the multiverse view, swarm search and the training exports, and reached
   the answering model through the "Relationships" section and the copy of the sentence kept on each entity.
 - One outdated sentence hid the whole document it came from. Now only that sentence is cut.
-- Clearing an outdated description ignored other facts that still supported it, and left a second copy behind.
+- Descriptions of entities are written by a model in its own words, so a deleted or replaced fact could live on
+  in one. Each now records the text it came from and is removed with it. A description from before 0.6 is removed
+  with any fact that mentions the entity.
+- With **Supersede updates** on, a true fact could disappear because the model took a second value for an update,
+  such as a second language or office. A fact is now replaced without a person only if the wording leaves no
+  doubt. Otherwise both stay and a dispute is opened. The model also gets examples for owners, statuses and lists.
 - Saved answers and compaction summaries built on a retired fact are dropped or rebuilt.
 - Proposing a retired fact in a Knowledge PR made it current again in the target.
 - Deleting a fact left its raw episode, the relations extracted from it, saved answers that cited it, cached
-  answers, and its text in the audit log. All are now removed. `DELETE /node/{id}` reports `deleted_episodes` and
-  `remaining_mentions`, the number of other stored texts that still contain the text or name.
+  answers, descriptions made from it, and its text in the audit log. All are now removed. `DELETE /node/{id}`
+  reports `deleted_episodes` and `remaining_mentions`, the number of other stored texts, entities and relations
+  that still contain the text or name. Names of entities stay.
+- An entity whose name read like a stored fact could be merged into that fact, and was deleted with it.
 - `/recall` and semantic search could return nothing for a small knowledge base next to a much larger one.
 - An exported knowledge base came back changed: retired facts were current again, and clearance levels, dates,
   authors, raw notes and settings were lost. The file now holds all of them. Importing only adds, never changes

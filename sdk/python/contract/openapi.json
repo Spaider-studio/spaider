@@ -8838,7 +8838,7 @@
     },
     "/api/v1/node/{node_id}": {
       "delete": {
-        "description": "Permanently delete a node and all its relationships.\n\nDeleting a FACT also deletes the raw episode it came from, the relations and\ncopies extracted from it, and saved answers that cited it. Deleting an entity\nremoves the entity only: ``remaining_mentions`` counts the stored texts that\nstill name it.\n\nRequires the editor role on the KB that owns the node. Every deletion is\nwritten to the audit log, without the deleted text.",
+        "description": "Permanently delete a node and all its relationships.\n\nDeleting a FACT also deletes the raw episode it came from, the relations and\ndescriptions extracted from it, and saved answers built on them. An entity\nwhose description cannot be traced to a text loses it. Deleting an entity\nremoves the entity only. ``remaining_mentions`` counts the stored texts that\nstill contain the fact's wording or the entity's name.\n\nRequires the editor role on the KB that owns the node. Every deletion is\nwritten to the audit log, without the deleted text.",
         "operationId": "delete_node_api_v1_node__node_id__delete",
         "parameters": [
           {
@@ -9783,13 +9783,13 @@
             }
           },
           {
-            "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, or 'all'.",
+            "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, automatic, or 'all'.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
               "default": "open",
-              "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, or 'all'.",
+              "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, automatic, or 'all'.",
               "title": "Status",
               "type": "string"
             }

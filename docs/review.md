@@ -42,7 +42,24 @@ spaider review accept 3f2a --replaces "We deploy with Heroku."
 
 ## Disputes
 
-If **Supersede updates** is on for the knowledge base (off by default; a switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`), a language model compares new facts with old ones. When a new fact contradicts one its author may not change, both stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
+If **Supersede updates** is on for the knowledge base (off by default; a switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`), a language model compares new facts with old ones and suggests what is outdated. An old fact is replaced without asking only when all of this holds:
+
+- The author of the new fact may change the old one.
+- The wording leaves no doubt: the new sentence says that something changed ("now", "no longer", "moved to", "replaces"), or both state the same single-valued attribute of the same thing: its CEO (or another chief officer), headquarters, owner, status, version or deadline.
+- The new sentence does not sound like an addition ("also", "supports", "speaks", "has an office in").
+
+Otherwise both facts stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
+
+What was replaced without asking is kept, and can be taken back:
+
+```bash
+spaider review list --status automatic
+spaider review undo 3f2a
+```
+
+The wording rules know English and German. In other languages, almost every replacement becomes a dispute.
+
+**What the model still misses.** The rules catch replacements the model was wrong to suggest. They can't help with an update it does not suggest: then both facts stay current. Small models such as `gpt-4o-mini` miss some, mostly for owners and statuses. Two facts are also only compared if they share an entity. To be certain, name the old fact yourself with `--replaces`.
 
 ## Who may decide
 
