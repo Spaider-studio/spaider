@@ -193,3 +193,9 @@
 .status-pulse {
   animation: pulseRing 2s infinite;
 }
+
+/* Controls that a role may not use sit in a disabled fieldset. They have to look like it. */
+fieldset:disabled :is(button, select, input, textarea) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

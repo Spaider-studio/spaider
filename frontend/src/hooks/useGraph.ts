@@ -107,6 +107,8 @@ interface GraphState {
   /** The knowledge bases the caller can see, loaded once and shared. */
   agents: Agent[];
   agentsError: string | null;
+  /** Whether the list has been loaded, so that an empty one means that there are none. */
+  agentsLoaded: boolean;
   stats: GraphStats | null;
   viewMode: GraphViewMode;
   /**
@@ -159,6 +161,7 @@ export const useGraph = create<GraphState>((set, get) => ({
   agentId: null,
   agents: [],
   agentsError: null,
+  agentsLoaded: false,
   stats: null,
   viewMode: "auto",
   isTruncated: false,
@@ -251,11 +254,11 @@ export const useGraph = create<GraphState>((set, get) => ({
   },
 
   loadAgents: async (force = false) => {
-    if (!force && get().agents.length > 0) return;
+    if (!force && get().agentsLoaded) return;
     if (!pendingAgents || force) {
       pendingAgents = getAgents()
         .then((found) => {
-          set({ agents: found, agentsError: null });
+          set({ agents: found, agentsError: null, agentsLoaded: true });
           // A choice that no longer exists must not stay selected.
           const chosen = get().agentId;
           if (chosen !== null && !found.some((agent) => agent.id === chosen)) get().setAgentId(null);

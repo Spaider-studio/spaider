@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import KbPage from "@/components/shared/KbPage";
 import SecretOnce from "@/components/shared/SecretOnce";
 import { Button, Empty, ErrorNote, reason } from "@/components/shared/ui";
@@ -15,6 +16,7 @@ import {
   type Principal,
 } from "@/lib/api";
 import { CLEARANCE_LEVELS, ROLES, roleLabel } from "@/lib/access";
+import { useKbMay, useOrgMay } from "@/hooks/useAccess";
 
 const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
 
@@ -47,7 +49,9 @@ function AddMember({
   memberIds: Set<string>;
   onAdded: () => void;
 }) {
-  const [mode, setMode] = useState<"person" | "new" | "app">("person");
+  const [chosenMode, setMode] = useState<"person" | "new" | "app">("person");
+  const mayListPeople = useOrgMay("org.manage_principals");
+  const mode = mayListPeople ? chosenMode : "app";
   const [people, setPeople] = useState<Principal[] | null>(null);
   const [personId, setPersonId] = useState("");
   const [name, setName] = useState("");
@@ -59,13 +63,14 @@ function AddMember({
 
   useEffect(() => {
     // Only organization admins may list everyone; others can still create app keys.
+    if (!mayListPeople) return;
     listPrincipals()
       .then(setPeople)
       .catch(() => {
         setPeople(null);
         setMode("app");
       });
-  }, []);
+  }, [mayListPeople]);
 
   const candidates = (people ?? []).filter(
     (person) => person.kind === "user" && !person.disabled && !memberIds.has(person.id)
@@ -180,15 +185,18 @@ function AddMember({
 }
 
 function Members({ agentId }: { agentId: string }) {
+  const maySee = useKbMay("kb.manage", agentId);
+  const [removing, setRemoving] = useState<Member | null>(null);
   // null until the list is there: "nobody" would be wrong while it loads or is refused.
   const [members, setMembers] = useState<Member[] | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
+    if (!maySee) return;
     listMembers(agentId)
       .then(setMembers)
       .catch((e) => setError(reason(e)));
-  }, [agentId]);
+  }, [agentId, maySee]);
 
   useEffect(load, [load]);
 
@@ -200,6 +208,18 @@ function Members({ agentId }: { agentId: string }) {
     } catch (e) {
       setError(reason(e));
     }
+  }
+
+  // Only a steward gets the list, so nobody else is shown a form that will be refused.
+  if (maySee === false) {
+    return (
+      <>
+        <RoleGuide />
+        <p role="note" className="text-sm text-zinc-400">
+          Only stewards of this knowledge base can see and change who has access.
+        </p>
+      </>
+    );
   }
 
   return (
@@ -232,11 +252,27 @@ function Members({ agentId }: { agentId: string }) {
                   </option>
                 ))}
               </select>
-              <Button onClick={() => act(removeMember(agentId, member.id))}>Remove</Button>
+              <Button onClick={() => setRemoving(member)}>Remove</Button>
             </span>
           </li>
         ))}
       </ul>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={`Remove ${removing?.name || "this member"}?`}
+        description={
+          removing?.kind === "service_account"
+            ? "Its key stops working for this knowledge base at once. What it wrote stays."
+            : "They can no longer open this knowledge base. What they wrote stays, and you can add them again."
+        }
+        confirmLabel="Remove"
+        variant="destructive"
+        onConfirm={() => {
+          if (removing) void act(removeMember(agentId, removing.id));
+          setRemoving(null);
+        }}
+      />
     </>
   );
 }

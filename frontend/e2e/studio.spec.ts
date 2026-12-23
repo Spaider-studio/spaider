@@ -84,16 +84,18 @@ test("nothing keeps drawing after the graph pages are left", async ({ page }) =>
   expect(await framesInTwoSeconds()).toBeLessThan(10);
 });
 
-test("a page that may not be opened says so, instead of claiming that there is nothing", async ({ page }) => {
+test("someone who may not see everything starts with their own knowledge base", async ({ page }) => {
   await login(page, "reader");
-  await expect(page.getByText("The graph could not be loaded")).toBeVisible();
-  await expect(page.getByText("No graph data")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "rig-alpha" })).toBeVisible();
+  await expect(page.getByText("The graph could not be loaded")).toHaveCount(0);
+  await expect(page.locator('a[href="/multiverse"]')).toHaveCount(0);
+  await expect(page.getByText(/You can read here, but not add knowledge/)).toBeVisible();
 
+  // Reached by its address, a page says why it stays empty instead of claiming that there is nothing.
   await page.goto("/multiverse");
-  await expect(page.getByRole("alert").filter({ hasText: /permitted/i })).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("Only administrators");
   await expect(page.getByText("No agents yet.")).toHaveCount(0);
-
   await page.goto("/members");
-  await expect(page.getByRole("alert").filter({ hasText: /permitted/i }).first()).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("Only stewards of this knowledge base");
   await expect(page.getByText("Nobody has a role on this knowledge base yet.")).toHaveCount(0);
 });

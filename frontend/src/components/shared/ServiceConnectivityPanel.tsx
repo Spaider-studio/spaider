@@ -5,6 +5,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { RefreshCw, CheckCircle2, XCircle, Circle, Wifi, Activity } from "lucide-react";
 import { getServiceHealth, getSwarmHealth } from "@/lib/api";
 import type { ServiceHealthResponse, SwarmHealthResponse } from "@/lib/api";
+import { useOrgMay } from "@/hooks/useAccess";
+
+const NO_WORKERS: SwarmHealthResponse = { active_agents: [], total: 0 };
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -51,10 +54,9 @@ export default function ServiceConnectivityPanel() {
   const [healthError, setHealthError] = useState<string | null>(null);
 
   // ── Swarm Pulse (from /swarm/health) ────────────────────────────────────
-  const [swarmHealth, setSwarmHealth] = useState<SwarmHealthResponse>({
-    active_agents: [],
-    total: 0,
-  });
+  // Which workers are online is for administrators.
+  const maySeeWorkers = useOrgMay("org.admin");
+  const [swarmHealth, setSwarmHealth] = useState<SwarmHealthResponse>(NO_WORKERS);
 
   // ── Shared UI state ──────────────────────────────────────────────────────
   const [checking,     setChecking]     = useState(false);
@@ -79,7 +81,7 @@ export default function ServiceConnectivityPanel() {
       // cancelled mid-flight, both requests are aborted atomically.
       const [healthData, swarmData] = await Promise.all([
         getServiceHealth(controller.signal),
-        getSwarmHealth(controller.signal),
+        maySeeWorkers ? getSwarmHealth(controller.signal) : NO_WORKERS,
       ]);
 
       // Guard against a race where the component unmounted while awaiting.
@@ -98,7 +100,7 @@ export default function ServiceConnectivityPanel() {
     } finally {
       if (!controller.signal.aborted) setChecking(false);
     }
-  }, []);
+  }, [maySeeWorkers]);
 
   useEffect(() => {
     runCheck();
@@ -197,7 +199,7 @@ export default function ServiceConnectivityPanel() {
       </SectionBlock>
 
       {/* ── Section 2: Swarm Intelligence (animated worker dots) ──────── */}
-      <SwarmSection swarmHealth={swarmHealth} />
+      {maySeeWorkers && <SwarmSection swarmHealth={swarmHealth} />}
 
       {/* ── Timestamp ─────────────────────────────────────────────────── */}
       {lastChecked && (

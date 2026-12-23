@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useOrgMay } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
 import GraphCanvas3D from "@/components/studio/GraphCanvas3D";
 import GraphCanvas2D from "@/components/studio/GraphCanvas2D";
@@ -41,17 +42,20 @@ function AgentDropdown({
   agents,
   agentId,
   onChange,
+  overview,
 }: {
   agents: Agent[];
   agentId: string | null;
   onChange: (id: string | null) => void;
+  /** Whether all of them can be shown together. */
+  overview: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const current = agents.find((a) => a.id === agentId);
   // Treat a stale / unknown non-null agentId as multiverse so the dropdown
   // never shows a raw UUID that doesn't match any real agent.
   const resolvedId = current ? agentId : null;
-  const label = resolvedId === null ? "🌌 Multiverse" : current!.name;
+  const label = resolvedId === null ? (overview ? "🌌 Multiverse" : "Choose an agent") : current!.name;
 
   return (
     <div className="relative">
@@ -74,7 +78,7 @@ function AgentDropdown({
       {open && (
         <div className="absolute top-full mt-1 right-0 w-52 max-h-[60vh] overflow-y-auto bg-[#0d0d14] border border-white/10 rounded-xl shadow-2xl z-[60] backdrop-blur-md">
           {/* Multiverse option */}
-          <button
+          {overview && <button
             onClick={() => { onChange(null); setOpen(false); }}
             className={cn(
               "w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors",
@@ -83,7 +87,7 @@ function AgentDropdown({
           >
             <Globe2 className="w-3.5 h-3.5 text-cyan-400" />
             <span>🌌 All Agents / Multiverse</span>
-          </button>
+          </button>}
 
           <div className="border-t border-white/5 my-1" />
 
@@ -233,10 +237,18 @@ export default function StudioPage() {
 
   // Choosing a knowledge base only records the choice; this page is the one that
   // shows a graph, so it loads one, now and whenever the choice changes.
+  // All of them at once is for administrators. Everyone else starts with their first one.
+  const overview = useOrgMay("org.admin");
+  const ready = agentId !== null || overview === true;
   useEffect(() => {
+    if (!ready) return;
     fetchAll();
     fetchStats();
-  }, [agentId, fetchAll, fetchStats]);
+  }, [agentId, ready, fetchAll, fetchStats]);
+
+  useEffect(() => {
+    if (overview === false && agentId === null && agents.length > 0) setAgentId(agents[0].id);
+  }, [overview, agentId, agents, setAgentId]);
 
   useEffect(() => {
     void loadAgents();
@@ -418,7 +430,7 @@ export default function StudioPage() {
           <div className="flex-1" />
 
           {/* Agent selector */}
-          <AgentDropdown agents={agents} agentId={agentId} onChange={setAgentId} />
+          <AgentDropdown agents={agents} agentId={agentId} onChange={setAgentId} overview={overview === true} />
 
           {/* LOD mode toggle (hidden in multiverse — cross-agent view has its own aggregation) */}
           {agentId !== null && (
@@ -456,7 +468,7 @@ export default function StudioPage() {
             <div className="p-4"><SwarmDashboard /></div>
             <div className="p-4"><FilterBar types={types} filters={filters} onChange={setFilters} /></div>
             <div className="p-4"><GraphStats /></div>
-            <div className="p-4"><LivePheromoneStream /></div>
+            {overview && <div className="p-4"><LivePheromoneStream /></div>}
           </div>
         </div>
 

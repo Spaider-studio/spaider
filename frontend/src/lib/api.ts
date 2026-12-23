@@ -18,6 +18,14 @@ import type {
 // Relative URL — Next.js rewrite proxies /api/* → backend
 const BASE_URL = "/api/v1";
 
+/** An answer that is not a success. ``status`` tells "not there" from "went wrong". */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {}
@@ -39,7 +47,7 @@ async function request<T>(
     } catch {
       // ignore parse errors
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
 
   return res.json() as Promise<T>;
@@ -58,16 +66,6 @@ export async function ingestText(
   });
 }
 
-export async function ingestSync(
-  text: string,
-  agentId: string,
-  source?: string
-): Promise<IngestResponse> {
-  return request<IngestResponse>("/ingest/sync", {
-    method: "POST",
-    body: JSON.stringify({ text, agent_id: agentId, source }),
-  });
-}
 
 export async function ingestFile(
   file: File,
@@ -211,17 +209,11 @@ export async function queryCypher(
 // ---- Nodes -----------------------------------------------------------------
 
 export async function deleteNode(
-  nodeId: string
+  nodeId: string,
+  agentId: string | null
 ): Promise<{ success: boolean; deleted_node_id: string; deleted_edges: number }> {
-  return request<{ success: boolean; deleted_node_id: string; deleted_edges: number }>(
-    `/node/${nodeId}`,
-    {
-      method: "DELETE",
-      headers: {
-        "X-Agent-Permission": "admin"
-      }
-    }
-  );
+  const owner = agentId ? `?${new URLSearchParams({ agent_id: agentId })}` : "";
+  return request(`/node/${encodeURIComponent(nodeId)}${owner}`, { method: "DELETE" });
 }
 
 // ---- Agents ----------------------------------------------------------------
@@ -451,6 +443,8 @@ export interface WhoAmI {
   org_role: string;
   clearance_level: number;
   default_kb?: string | null;
+  /** What the person may do in the organization. */
+  org_actions?: string[];
 }
 
 export function whoAmI(): Promise<WhoAmI> {
@@ -522,8 +516,14 @@ export interface SleepReport {
   tokens?: Record<string, number>;
 }
 
-export function getSleepReport(agentId: string): Promise<SleepReport> {
-  return request<SleepReport>(`/agents/${agentId}/sleep/report`);
+/** Null if the knowledge base has never slept. */
+export async function getSleepReport(agentId: string): Promise<SleepReport | null> {
+  try {
+    return await request<SleepReport>(`/agents/${agentId}/sleep/report`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export function runSleep(agentId: string): Promise<SleepReport> {
@@ -537,6 +537,7 @@ export interface ModelVersion {
   status: string;
   created_at: string;
   fine_tuned_model?: string;
+  promoted_at?: string;
   eval_result?: string;
   error?: string;
 }
@@ -662,20 +663,6 @@ export async function exportDpo(agentId: string): Promise<{ blob: Blob; filename
 
 // ---- Swarm -----------------------------------------------------------------
 
-export async function swarmQuery(
-  question: string,
-  sourceAgentId: string,
-  targetAgentId: string
-): Promise<QueryResponse> {
-  return request<QueryResponse>("/swarm/query", {
-    method: "POST",
-    body: JSON.stringify({
-      question,
-      source_agent_id: sourceAgentId,
-      target_agent_id: targetAgentId,
-    }),
-  });
-}
 
 export interface SwarmIntelligenceResponse {
   answer: string;
@@ -701,11 +688,14 @@ type WorkflowSummaryResponse = {
   first_event: string;
   last_event: string;
   event_count: number;
+  last_type?: string | null;
+  source?: string | null;
 };
 
 type WorkflowListResponse = {
   workflows: WorkflowSummaryResponse[];
   total: number;
+  next?: string | null;
   source?: string;
   complete?: boolean;
 };
@@ -727,50 +717,34 @@ type WorkflowEventsResponse = {
   complete?: boolean;
 };
 
-// The backend's actual event types pass through verbatim; anything the UI
-// doesn't know yet (e.g. manually recorded events) renders as "other" instead
-// of being heuristically mis-bucketed (the old mapper turned "query_failed"
-// into a plain "query").
-const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set([
-  "ingest_received", "ingest_queued", "graph_mutation",
-  "ingest_completed", "ingest_failed",
-  "query_received", "query_answered", "query_failed",
-]);
-
-function mapReplayEventType(eventType: string): ReplayEvent["type"] {
-  const t = (eventType || "").toLowerCase();
-  return (KNOWN_EVENT_TYPES.has(t) ? t : "other") as ReplayEvent["type"];
-}
-
 /** `complete` is false when the audit store could not answer and this is only what Kafka still holds. */
-export type WorkflowRunList = { runs: WorkflowRun[]; complete: boolean };
+export type WorkflowRunList = {
+  runs: WorkflowRun[];
+  complete: boolean;
+  /** Pass it as `before` to get older runs. Null at the end. */
+  next: string | null;
+};
 
-export async function getWorkflowRuns(
-  agentId?: string,
-  workflowId?: string
-): Promise<WorkflowRunList> {
+export async function getWorkflowRuns(agentId?: string, before?: string): Promise<WorkflowRunList> {
   const params = new URLSearchParams();
   if (agentId) params.set("agent_id", agentId);
-  // Backend supports filtering by agent_id + limit; workflow_id filter is applied client-side.
+  if (before) params.set("before", before);
   const query = params.toString();
-  const res = await request<WorkflowListResponse>(
-    `/replay/workflows${query ? `?${query}` : ""}`
-  );
-
-  const runs = res.workflows.map((wf) => ({
-    id: wf.workflow_id,
-    workflow_id: wf.workflow_id,
-    agent_id: wf.agent_id,
-    status: "completed" as const,
-    started_at: wf.first_event,
-    finished_at: wf.last_event,
-    event_count: wf.event_count,
-  }));
-
-  const complete = res.complete !== false;
-  if (!workflowId) return { runs, complete };
-  const q = workflowId.toLowerCase();
-  return { runs: runs.filter((r) => r.workflow_id.toLowerCase().includes(q)), complete };
+  const res = await request<WorkflowListResponse>(`/replay/workflows${query ? `?${query}` : ""}`);
+  return {
+    runs: res.workflows.map((run) => ({
+      id: run.workflow_id,
+      workflow_id: run.workflow_id,
+      agent_id: run.agent_id,
+      started_at: run.first_event,
+      finished_at: run.last_event,
+      event_count: run.event_count,
+      last_type: run.last_type,
+      source: run.source,
+    })),
+    complete: res.complete !== false,
+    next: res.next ?? null,
+  };
 }
 
 export type ReplayEventList = { events: ReplayEvent[]; complete: boolean };
@@ -784,7 +758,7 @@ export async function getReplayEvents(runId: string): Promise<ReplayEventList> {
     events: res.events.map((ev) => ({
       id: ev.event_id,
       timestamp: ev.timestamp,
-      type: mapReplayEventType(ev.event_type),
+      type: ev.event_type,
       agent_id: ev.agent_id,
       metadata: ev.payload ?? {},
     })),

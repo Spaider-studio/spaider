@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { clearApiKey, setApiKey } from "@/lib/auth";
+import { useMe } from "@/hooks/useAccess";
+import { useGraph } from "@/hooks/useGraph";
 import { whoAmI } from "@/lib/api";
 
 export default function LoginPage() {
@@ -18,6 +20,8 @@ export default function LoginPage() {
     setApiKey(key.trim());
     try {
       await whoAmI();
+      useMe.getState().forget();
+      useGraph.setState({ agents: [], agentsLoaded: false, agentId: null });
       router.replace("/studio");
     } catch {
       clearApiKey();

@@ -2,17 +2,8 @@
 
 import type { ReplayEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import {
-  MessageSquare,
-  Search,
-  Inbox,
-  Layers,
-  CheckCircle2,
-  FileOutput,
-  AlertTriangle,
-  Database,
-  CircleDot,
-} from "lucide-react";
+import { AlertTriangle, CircleDot, Database, Search, UserCheck, type LucideIcon } from "lucide-react";
+import { eventKind, eventLabel, type EventKind } from "@/lib/auditEvents";
 
 interface ReplayTimelineProps {
   events: ReplayEvent[];
@@ -21,20 +12,12 @@ interface ReplayTimelineProps {
   onSelectEvent: (event: ReplayEvent) => void;
 }
 
-// One entry per event type the backend actually emits (see ReplayEventType).
-const EVENT_CONFIG: Record<
-  string,
-  { icon: typeof MessageSquare; color: string; label: string }
-> = {
-  ingest_received: { icon: Inbox, color: "#10B981", label: "Ingest Received" },
-  ingest_queued: { icon: Layers, color: "#10B981", label: "Ingest Queued" },
-  graph_mutation: { icon: Database, color: "#F59E0B", label: "Graph Mutation" },
-  ingest_completed: { icon: CheckCircle2, color: "#10B981", label: "Ingest Completed" },
-  ingest_failed: { icon: AlertTriangle, color: "#EF4444", label: "Ingest Failed" },
-  query_received: { icon: Search, color: "#3B82F6", label: "Query Received" },
-  query_answered: { icon: FileOutput, color: "#06B6D4", label: "Query Answered" },
-  query_failed: { icon: AlertTriangle, color: "#EF4444", label: "Query Failed" },
-  other: { icon: CircleDot, color: "#6B7280", label: "Event" },
+const KIND_STYLE: Record<EventKind, { icon: LucideIcon; color: string }> = {
+  write: { icon: Database, color: "#10B981" },
+  ask: { icon: Search, color: "#60A5FA" },
+  decide: { icon: UserCheck, color: "#F59E0B" },
+  failed: { icon: AlertTriangle, color: "#F87171" },
+  other: { icon: CircleDot, color: "#A1A1AA" },
 };
 
 export default function ReplayTimeline({
@@ -55,7 +38,7 @@ export default function ReplayTimeline({
     return (
       <div className="flex items-center justify-center h-full">
         <p className="text-xs text-[#8B93A3]">
-          Select a workflow run to view its timeline.
+          Choose an entry to see what happened.
         </p>
       </div>
     );
@@ -79,8 +62,7 @@ export default function ReplayTimeline({
 
         <div className="flex flex-col gap-1">
           {events.map((event, idx) => {
-            const config = EVENT_CONFIG[event.type] || EVENT_CONFIG.other;
-            const Icon = config.icon;
+            const { icon: Icon, color } = KIND_STYLE[eventKind(event.type)];
             const active = selectedEvent?.id === event.id;
 
             return (
@@ -102,9 +84,9 @@ export default function ReplayTimeline({
                       ? "border-current bg-current/10"
                       : "border-[#2A2A35] bg-[#12121A] group-hover:border-current/50"
                   )}
-                  style={{ color: config.color }}
+                  style={{ color: color }}
                 >
-                  <Icon className="w-3.5 h-3.5" style={{ color: config.color }} />
+                  <Icon className="w-3.5 h-3.5" style={{ color: color }} />
                 </div>
 
                 {/* Content */}
@@ -112,9 +94,9 @@ export default function ReplayTimeline({
                   <div className="flex items-center gap-2 mb-0.5">
                     <span
                       className="text-xs font-medium"
-                      style={{ color: config.color }}
+                      style={{ color: color }}
                     >
-                      {config.label}
+                      {eventLabel(event.type)}
                     </span>
                     <span className="text-[10px] text-[#8B93A3]">
                       {formatTimestamp(event.timestamp)}

@@ -7,6 +7,7 @@ import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { deleteNode } from "@/lib/api";
 import { formatDate, truncate } from "@/lib/utils";
 import { useGraph } from "@/hooks/useGraph";
+import { NeedsKbRight } from "@/components/shared/NeedsRight";
 import { useToast } from "@/components/shared/Toast";
 import type { GraphNode } from "@/lib/types";
 
@@ -19,7 +20,7 @@ export default function NodeDetailPanel({ node }: Props) {
   const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [propsExpanded, setPropsExpanded] = useState(true);
-  const { removeNode, setSelectedNode, edges } = useGraph();
+  const { removeNode, setSelectedNode, edges, agentId } = useGraph();
   const { toast } = useToast();
 
   const connectedEdges = edges.filter(
@@ -29,7 +30,7 @@ export default function NodeDetailPanel({ node }: Props) {
   async function handleDelete() {
     setDeleting(true);
     try {
-      const result = await deleteNode(node.id);
+      const result = await deleteNode(node.id, node.agent_id ?? agentId);
       removeNode(node.id);
       setSelectedNode(null);
       setConfirmOpen(false);
@@ -195,15 +196,17 @@ export default function NodeDetailPanel({ node }: Props) {
 
         {/* GDPR Delete */}
         <div className="pt-2 border-t border-[#2A2A35]">
-          <button
-            onClick={() => setConfirmOpen(true)}
-            className="w-full flex items-center justify-center gap-2 text-sm font-medium px-3 py-2.5 rounded-lg bg-[#EF4444]/10 hover:bg-[#EF4444]/20 text-[#EF4444] hover:text-[#FCA5A5] border border-[#EF4444]/20 transition-all"
-          >
-            <Trash2 className="w-4 h-4" />
-            GDPR Killswitch — Permanent Delete
-          </button>
+          <NeedsKbRight right="kb.edit" agentId={node.agent_id ?? agentId}>
+            <button
+              onClick={() => setConfirmOpen(true)}
+              className="w-full flex items-center justify-center gap-2 text-sm font-medium px-3 py-2.5 rounded-lg bg-[#EF4444]/10 hover:bg-[#EF4444]/20 text-[#EF4444] hover:text-[#FCA5A5] border border-[#EF4444]/20 transition-all disabled:opacity-40"
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete for good
+            </button>
+          </NeedsKbRight>
           <p className="text-[10px] text-[#8B93A3] text-center mt-1.5">
-            Cascading hard delete of node + {connectedEdges.length} edge(s) · audit log created
+            Deletes it with {connectedEdges.length} {connectedEdges.length === 1 ? "relation" : "relations"}. The audit log records that, without the text.
           </p>
         </div>
       </div>

@@ -14,6 +14,7 @@ import {
   WifiOff,
   Globe2,
   History, UserCog, Share2, Moon, GraduationCap, ClipboardCheck } from "lucide-react";
+import { useOrgMay } from "@/hooks/useAccess";
 import { useKeepCounting } from "@/hooks/useWaitingReviews";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +48,8 @@ export default function Sidebar() {
   const [connected, setConnected] = useState<boolean | null>(null);
   const pathname = usePathname();
   const waiting = useKeepCounting();
+  // The overview of everything is for administrators, so nobody else is sent to a refusal.
+  const overview = useOrgMay("org.admin");
 
   useEffect(() => {
     async function checkHealth() {
@@ -108,7 +111,7 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 px-2 py-3 flex flex-col gap-1">
-        {NAV_ITEMS.map(({ href, label, icon: Icon, color }) => {
+        {NAV_ITEMS.filter(({ href }) => href !== "/multiverse" || overview).map(({ href, label, icon: Icon, color }) => {
           const count = href === "/reviews" ? waiting : 0;
           const active =
             pathname === href || (href !== "/" && pathname.startsWith(href));

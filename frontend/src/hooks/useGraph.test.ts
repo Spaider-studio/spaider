@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.mocked(getGraphClusters).mockReset();
   vi.mocked(getGraphStats).mockReset();
   vi.mocked(getMultiverseGraph).mockReset();
-  useGraph.setState({ agentId: null, agents: [], agentsError: null, nodes: [], stats: null });
+  useGraph.setState({ agentId: null, agents: [], agentsError: null, agentsLoaded: false, nodes: [], stats: null });
 });
 
 describe("choosing a knowledge base", () => {

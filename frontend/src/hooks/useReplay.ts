@@ -12,10 +12,13 @@ interface UseReplayReturn {
   selectedEvent: ReplayEvent | null;
   loadingRuns: boolean;
   loadingEvents: boolean;
+  /** There are older runs that are not loaded yet. */
+  more: boolean;
+  fetchMore: () => Promise<void>;
   /** The audit store did not answer, so the list holds only what Kafka still has. */
   partial: boolean;
   error: string | null;
-  fetchRuns: (agentId?: string, workflowId?: string) => Promise<void>;
+  fetchRuns: (agentId?: string) => Promise<void>;
   selectRun: (run: WorkflowRun) => Promise<void>;
   selectEvent: (event: ReplayEvent | null) => void;
   clearSelection: () => void;
@@ -29,32 +32,50 @@ export function useReplay(): UseReplayReturn {
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [partial, setPartial] = useState(false);
+  const [next, setNext] = useState<{ agentId?: string; before: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Whichever answer arrives last must not win: only the newest request counts.
   const startRunsRequest = useLatestRequest();
   const startEventsRequest = useLatestRequest();
 
   const fetchRuns = useCallback(
-    async (agentId?: string, workflowId?: string) => {
+    async (agentId?: string) => {
       const current = startRunsRequest();
       setLoadingRuns(true);
       setError(null);
       try {
-        const data = await getWorkflowRuns(agentId, workflowId);
+        const data = await getWorkflowRuns(agentId);
         if (!current()) return;
         setRuns(data.runs);
         setPartial(!data.complete);
+        setNext(data.next ? { agentId, before: data.next } : null);
       } catch (err) {
         if (!current()) return;
         setError((err as Error).message || "Failed to fetch workflow runs");
         setRuns([]);
         setPartial(false);
+        setNext(null);
       } finally {
         if (current()) setLoadingRuns(false);
       }
     },
     [startRunsRequest]
   );
+
+  const fetchMore = useCallback(async () => {
+    if (!next) return;
+    const current = startRunsRequest();
+    setError(null);
+    try {
+      const data = await getWorkflowRuns(next.agentId, next.before);
+      if (!current()) return;
+      // A run that went on in the meantime is at the top already.
+      setRuns((runs) => [...runs, ...data.runs.filter((run) => !runs.some((one) => one.id === run.id))]);
+      setNext(data.next ? { ...next, before: data.next } : null);
+    } catch (err) {
+      if (current()) setError((err as Error).message || "Failed to fetch older runs");
+    }
+  }, [next, startRunsRequest]);
 
   const selectRun = useCallback(
     async (run: WorkflowRun) => {
@@ -97,6 +118,8 @@ export function useReplay(): UseReplayReturn {
     loadingRuns,
     loadingEvents,
     partial,
+    more: next !== null,
+    fetchMore,
     error,
     fetchRuns,
     selectRun,

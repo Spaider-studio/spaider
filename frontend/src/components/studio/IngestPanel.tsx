@@ -6,7 +6,9 @@ import {
   X, FileText, Activity, Image as ImageIcon, Info,
 } from "lucide-react";
 import NextLink from "next/link";
+import { useKbMay } from "@/hooks/useAccess";
 import { useIngest } from "@/hooks/useIngest";
+import { WHY_NOT } from "@/lib/access";
 import { getConnectorStatus, type ConnectorStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -59,6 +61,8 @@ interface Props {
 
 export default function IngestPanel({ agentId }: Props) {
   const isMultiverse = agentId === null;
+  const mayWrite = useKbMay("kb.write", agentId);
+  const locked = isMultiverse || mayWrite === false;
 
   // ── Ingest hook ────────────────────────────────────────────────────────────
   const {
@@ -120,7 +124,7 @@ export default function IngestPanel({ agentId }: Props) {
   // ── Handlers ───────────────────────────────────────────────────────────────
 
   async function handleTextIngest() {
-    if (!text.trim() || isMultiverse) return;
+    if (!text.trim() || locked) return;
     await ingestText(text, source || undefined);
     setText("");
     setSource("");
@@ -142,13 +146,13 @@ export default function IngestPanel({ agentId }: Props) {
   }
 
   async function handleFilesIngest() {
-    if (!stagedFiles.length || isMultiverse) return;
+    if (!stagedFiles.length || locked) return;
     await ingestFiles(stagedFiles);
     setStagedFiles([]);
   }
 
   async function handleUrlIngest() {
-    if (!urlInput.trim() || isMultiverse) return;
+    if (!urlInput.trim() || locked) return;
     await ingestUrl(urlInput);
     setUrlInput("");
   }
@@ -169,7 +173,7 @@ export default function IngestPanel({ agentId }: Props) {
   }
 
   async function handleImageIngest() {
-    if (!stagedImage || isMultiverse) return;
+    if (!stagedImage || locked) return;
     await ingestImage(stagedImage);
     setStagedImage(null);
     setImagePreview(null);
@@ -238,11 +242,16 @@ export default function IngestPanel({ agentId }: Props) {
           Select a specific agent to ingest knowledge. You cannot write into the Multiverse.
         </div>
       )}
+      {!isMultiverse && mayWrite === false && (
+        <p role="note" className="text-xs text-white/55">
+          {WHY_NOT["kb.write"]}
+        </p>
+      )}
 
       {/* ── Tab bar ── */}
       <div className={cn(
         "flex rounded-lg bg-white/5 border border-white/8 p-0.5 gap-0.5",
-        isMultiverse && "opacity-40 pointer-events-none",
+        locked && "opacity-40 pointer-events-none",
       )}>
         {(["text", "files", "image", "url"] as Tab[]).map((t) => (
           <button
@@ -266,7 +275,7 @@ export default function IngestPanel({ agentId }: Props) {
 
       {/* ── Text tab ── */}
       {tab === "text" && (
-        <div className={cn("flex flex-col gap-2", isMultiverse && "opacity-40 pointer-events-none")}>
+        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
           <div
             className={cn(
               "relative rounded-lg border transition-colors border-white/10"
@@ -277,7 +286,7 @@ export default function IngestPanel({ agentId }: Props) {
               placeholder="Paste text, articles, conversation logs…"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              disabled={loading || isMultiverse}
+              disabled={loading || locked}
             />
           </div>
           <input
@@ -285,11 +294,11 @@ export default function IngestPanel({ agentId }: Props) {
             placeholder="Source label (optional)"
             value={source}
             onChange={(e) => setSource(e.target.value)}
-            disabled={loading || isMultiverse}
+            disabled={loading || locked}
           />
           <button
             onClick={handleTextIngest}
-            disabled={loading || !text.trim() || isMultiverse}
+            disabled={loading || !text.trim() || locked}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -300,7 +309,7 @@ export default function IngestPanel({ agentId }: Props) {
 
       {/* ── Files tab ── */}
       {tab === "files" && (
-        <div className={cn("flex flex-col gap-2", isMultiverse && "opacity-40 pointer-events-none")}>
+        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
           {/* Drop zone */}
           <div
             className={cn(
@@ -356,7 +365,7 @@ export default function IngestPanel({ agentId }: Props) {
 
           <button
             onClick={handleFilesIngest}
-            disabled={loading || !stagedFiles.length || isMultiverse}
+            disabled={loading || !stagedFiles.length || locked}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading
@@ -371,7 +380,7 @@ export default function IngestPanel({ agentId }: Props) {
 
       {/* ── Image tab ── */}
       {tab === "image" && (
-        <div className={cn("flex flex-col gap-2", isMultiverse && "opacity-40 pointer-events-none")}>
+        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
           <div
             className={cn(
               "relative rounded-lg border-2 border-dashed transition-all cursor-pointer overflow-hidden",
@@ -423,7 +432,7 @@ export default function IngestPanel({ agentId }: Props) {
 
           <button
             onClick={handleImageIngest}
-            disabled={loading || !stagedImage || isMultiverse}
+            disabled={loading || !stagedImage || locked}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
@@ -434,20 +443,20 @@ export default function IngestPanel({ agentId }: Props) {
 
       {/* ── URL tab ── */}
       {tab === "url" && (
-        <div className={cn("flex flex-col gap-2", isMultiverse && "opacity-40 pointer-events-none")}>
+        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
           <textarea
             className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/70 placeholder-white/20 focus:outline-none focus:border-violet-500/50 resize-none font-mono min-h-[80px] transition-colors"
             placeholder={"https://example.com/article\nhttps://docs.site.com/page"}
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
-            disabled={loading || isMultiverse}
+            disabled={loading || locked}
           />
           <p className="text-[10px] text-white/55 -mt-1">
             One URL per line · incremental sync via ETag
           </p>
           <button
             onClick={handleUrlIngest}
-            disabled={loading || !urlInput.trim() || isMultiverse}
+            disabled={loading || !urlInput.trim() || locked}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link className="w-4 h-4" />}

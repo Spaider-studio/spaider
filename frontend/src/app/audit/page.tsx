@@ -9,6 +9,7 @@ import ReplayTimeline from "@/components/audit/ReplayTimeline";
 import EventDetail from "@/components/audit/EventDetail";
 import { useGraph } from "@/hooks/useGraph";
 import { useReplay } from "@/hooks/useReplay";
+import { eventLabel } from "@/lib/auditEvents";
 
 export default function AuditPage() {
   const {
@@ -19,6 +20,8 @@ export default function AuditPage() {
     loadingRuns,
     loadingEvents,
     partial,
+    more,
+    fetchMore,
     error,
     fetchRuns,
     selectRun,
@@ -48,16 +51,16 @@ export default function AuditPage() {
               Audit Log
             </h1>
             <p className="text-xs text-[#8B93A3]">
-              Durable event log of every ingest and query
+              Every ingest, question and decision, and who made it
             </p>
           </div>
           {selectedRun && (
             <div className="ml-auto flex items-center gap-2">
               <span className="text-[10px] text-[#8B93A3] px-2 py-1 bg-white/[0.03] rounded-lg border border-[#2A2A35]">
-                {selectedRun.workflow_id}
+                {eventLabel(selectedRun.last_type ?? "")}
               </span>
-              <span className="text-[10px] text-[#A1A1AA]">
-                {events.length} events
+              <span className="text-[10px] text-[#A1A1AA]" title={selectedRun.workflow_id}>
+                {events.length} {events.length === 1 ? "event" : "events"}
               </span>
             </div>
           )}
@@ -90,6 +93,7 @@ export default function AuditPage() {
               selectedRun={selectedRun}
               loading={loadingRuns}
               failed={Boolean(error) && runs.length === 0}
+              onMore={more ? fetchMore : undefined}
               onSelectRun={selectRun}
             />
           </div>

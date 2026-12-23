@@ -17,7 +17,7 @@ import type { WorkflowRun } from "@/lib/types";
 import WorkflowSelector from "./WorkflowSelector";
 
 function run(id: string, kb: string): WorkflowRun {
-  return { id, workflow_id: id, agent_id: kb, status: "completed", started_at: "2026-01-01T00:00:00Z", event_count: 3 };
+  return { id, workflow_id: id, agent_id: kb, started_at: "2026-01-01T00:00:00Z", event_count: 3 };
 }
 
 const props = { selectedRun: null, loading: false, onSelectRun: vi.fn() };
@@ -54,24 +54,47 @@ describe("WorkflowSelector", () => {
   });
 
   it("filters the list by what is typed", () => {
-    render(<WorkflowSelector {...props} runs={[run("alpha-run", "kb-1"), run("beta-run", "kb-2")]} />);
+    const runs = [{ ...run("1", "kb-1"), last_type: "node_deleted" }, { ...run("2", "kb-2"), last_type: "review_accepted" }];
+    render(<WorkflowSelector {...props} runs={runs} />);
 
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "beta" } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "approved" } });
 
-    expect(screen.queryByText("alpha-run")).toBeNull();
-    expect(screen.getByText("beta-run")).toBeTruthy();
+    expect(screen.queryByText("Entry deleted")).toBeNull();
+    expect(screen.getByText("Statement approved")).toBeTruthy();
+  });
+
+  it("says what happened, not an id", () => {
+    const runs = [
+      { ...run("6f0b1f5e-1", "kb-1"), last_type: "ingest_completed", source: "cursor" },
+      { ...run("6f0b1f5e-2", "kb-1"), last_type: "something_new" },
+    ];
+    const { container } = render(<WorkflowSelector {...props} runs={runs} />);
+
+    expect(screen.getByText("Knowledge stored · cursor")).toBeTruthy();
+    expect(screen.getByText("Something new")).toBeTruthy();
+    expect(container.textContent).not.toContain("6f0b1f5e");
+  });
+
+  it("offers older entries only if there are any", () => {
+    const more = vi.fn();
+    const { rerender } = render(<WorkflowSelector {...props} runs={[run("a", "kb-1")]} onMore={more} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load older entries" }));
+    expect(more).toHaveBeenCalled();
+
+    rerender(<WorkflowSelector {...props} runs={[run("a", "kb-1")]} />);
+    expect(screen.queryByRole("button", { name: "Load older entries" })).toBeNull();
   });
 
   it("says there are no runs yet only when that is true", () => {
     render(<WorkflowSelector {...props} runs={[]} />);
 
-    expect(screen.getByText(/No workflow runs yet/)).toBeTruthy();
+    expect(screen.getByText(/Nothing happened yet/)).toBeTruthy();
   });
 
   it("does not claim there are no runs when loading them failed", () => {
     render(<WorkflowSelector {...props} runs={[]} failed />);
 
-    expect(screen.queryByText(/No workflow runs yet/)).toBeNull();
+    expect(screen.queryByText(/Nothing happened yet/)).toBeNull();
     expect(screen.getByText(/could not be loaded/)).toBeTruthy();
   });
 });

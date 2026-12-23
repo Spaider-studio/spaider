@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import KbPage from "@/components/shared/KbPage";
+import { Controls } from "@/components/shared/NeedsRight";
 import { Button, Empty, ErrorNote, reason } from "@/components/shared/ui";
 import {
   approveGrant,
@@ -15,6 +16,7 @@ import {
   type Grant,
   type KnowledgePR,
 } from "@/lib/api";
+import { useKbMay } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
 import { CLEARANCE_LEVELS } from "@/lib/access";
 
@@ -52,7 +54,21 @@ function Sharing({ agentId }: { agentId: string }) {
   useEffect(load, [load]);
 
   const nameOf = (id: string) => names[id] ?? id;
+  const steward = useKbMay("kb.manage", agentId);
+  const stewardOf = (id: string) => {
+    const agent = agents.find((one) => one.id === id);
+    return agent ? (agent.actions?.includes("kb.manage") ?? true) : false;
+  };
   const sourceId = source === OTHER ? custom.trim() : source;
+
+  async function show(id: string) {
+    setError("");
+    try {
+      setOpen(await getKpr(id));
+    } catch (e) {
+      setError(reason(e));
+    }
+  }
 
   async function act(action: Promise<unknown>) {
     setError("");
@@ -74,6 +90,7 @@ function Sharing({ agentId }: { agentId: string }) {
       <section>
         <h2 className="mb-2 text-sm font-medium text-zinc-300">Grants</h2>
         <ErrorNote message={error} />
+        <Controls allowed={steward} right="kb.manage" note="Only stewards of this knowledge base can ask for access.">
         <form
           className="mb-3 flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
@@ -118,6 +135,7 @@ function Sharing({ agentId }: { agentId: string }) {
             Request access
           </Button>
         </form>
+        </Controls>
         {grants.length === 0 && <Empty>No grants involve this knowledge base.</Empty>}
         <ul className="divide-y divide-white/10">
           {grants.map((grant) => (
@@ -130,13 +148,14 @@ function Sharing({ agentId }: { agentId: string }) {
                 </span>
               </span>
               <span className="flex shrink-0 gap-1">
-                {grant.status === "requested" && (
+                {grant.status === "requested" && stewardOf(grant.source_kb) && (
                   <>
                     <Button onClick={() => act(approveGrant(grant.id))}>Approve</Button>
                     <Button onClick={() => act(denyGrant(grant.id))}>Deny</Button>
                   </>
                 )}
-                {(grant.status === "requested" || grant.status === "approved") && (
+                {(grant.status === "requested" || grant.status === "approved") &&
+                  (stewardOf(grant.source_kb) || stewardOf(grant.target_kb)) && (
                   <Button onClick={() => act(revokeGrant(grant.id))}>Revoke</Button>
                 )}
               </span>
@@ -155,17 +174,20 @@ function Sharing({ agentId }: { agentId: string }) {
         <ul className="divide-y divide-white/10">
           {kprs.map((kpr) => (
             <li key={kpr.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <button className="min-w-0 truncate text-left hover:underline" onClick={() => getKpr(kpr.id).then(setOpen)}>
+              <button className="min-w-0 truncate text-left hover:underline" onClick={() => show(kpr.id)}>
                 {kpr.title} <span className="text-zinc-400">{kpr.status}</span>
               </button>
               <span className="flex shrink-0 gap-1">
-                {kpr.status === "open" && (
+                {kpr.status === "open" && steward === false && (
+                  <span className="text-xs text-zinc-400">waiting for a steward</span>
+                )}
+                {kpr.status === "open" && steward && (
                   <>
                     <Button onClick={() => act(decideKpr(kpr.id, "approve"))}>Approve</Button>
                     <Button onClick={() => act(decideKpr(kpr.id, "reject"))}>Reject</Button>
                   </>
                 )}
-                {kpr.status === "applied" && <Button onClick={() => act(decideKpr(kpr.id, "revert"))}>Revert</Button>}
+                {kpr.status === "applied" && steward && <Button onClick={() => act(decideKpr(kpr.id, "revert"))}>Revert</Button>}
               </span>
             </li>
           ))}

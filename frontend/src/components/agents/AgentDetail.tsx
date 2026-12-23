@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { importAgentGraph } from "@/lib/api";
 import type { Agent, AgentImportResponse } from "@/lib/types";
+import { useKbMay, useOrgMay } from "@/hooks/useAccess";
+import { NeedsKbRight } from "@/components/shared/NeedsRight";
 import { useToast } from "@/components/shared/Toast";
 import HibernationCadence from "@/components/shared/HibernationCadence";
 import AgentCard from "./AgentCard";
@@ -205,6 +207,9 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
   }
 
   const busy = importing;
+  const mayManage = useKbMay("kb.manage", agent.id);
+  // A file names the knowledge base it belongs to, so the API leaves importing to administrators.
+  const mayImport = useOrgMay("org.admin");
 
   return (
     <div className="flex flex-col">
@@ -227,8 +232,12 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
           <div className="flex items-center gap-3 flex-wrap">
 
             {/* Autonomous consolidation cadence + manual trigger */}
-            <HibernationCadence agentId={agent.id} initial={agent.consolidation_interval_hours} />
+            <NeedsKbRight right="kb.edit" agentId={agent.id} note="">
+              <HibernationCadence agentId={agent.id} initial={agent.consolidation_interval_hours} />
+            </NeedsKbRight>
 
+            {mayManage && (
+              <>
             {/* Divider */}
             <span className="w-px h-4 bg-[#2A2A35]" />
 
@@ -276,8 +285,11 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               <Download className="w-3 h-3" />
               Export Brain
             </button>
+              </>
+            )}
 
             {/* Import Brain button */}
+            {mayImport && (
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={busy}
@@ -295,6 +307,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               )}
               {importing ? "Importing…" : "Import Brain"}
             </button>
+            )}
 
             {/* Hidden file input */}
             <input

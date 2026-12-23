@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { synthesize, downloadDataset, exportChatML, exportDpo, generateAgenticDataset, getAgents } from "@/lib/api";
-import type { SynthesizeResult, Agent } from "@/lib/types";
+import { useEffect, useState } from "react";
+import { synthesize, downloadDataset, exportChatML, exportDpo, generateAgenticDataset } from "@/lib/api";
+import type { SynthesizeResult } from "@/lib/types";
+import { useOrgMay } from "@/hooks/useAccess";
+import { useGraph } from "@/hooks/useGraph";
 import {
   Database,
   Download,
@@ -32,7 +34,10 @@ const STRATEGY_ICONS: Record<string, React.ReactNode> = {
 
 export default function SynthesizerPage() {
   const { toast } = useToast();
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const agents = useGraph((state) => state.agents);
+  const loadAgents = useGraph((state) => state.loadAgents);
+  // Everything at once is for administrators.
+  const everything = useOrgMay("org.admin");
   const [result, setResult] = useState<SynthesizeResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -58,8 +63,10 @@ export default function SynthesizerPage() {
   });
 
   useEffect(() => {
-    getAgents().then(setAgents).catch(() => {});
-  }, []);
+    void loadAgents();
+  }, [loadAgents]);
+
+  const mayGenerate = (id: string) => agents.find((agent) => agent.id === id)?.actions?.includes("kb.edit") ?? true;
 
   async function handleSynthesize(e: React.FormEvent) {
     e.preventDefault();
@@ -211,8 +218,9 @@ export default function SynthesizerPage() {
                   >
                     <option value="">Select agent…</option>
                     {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
+                      <option key={a.id} value={a.id} disabled={!mayGenerate(a.id)}>
                         {a.name}
+                        {!mayGenerate(a.id) && " (editors and stewards only)"}
                       </option>
                     ))}
                   </select>
@@ -323,9 +331,7 @@ export default function SynthesizerPage() {
               <p className="text-xs text-[#8B93A3] mb-5 leading-relaxed">
                 Uses a strong Teacher LLM to synthesise realistic 5-turn{" "}
                 <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">tool_call</code>{" "}
-                trajectories. Samples random sub-graphs across{" "}
-                <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">SHARES_KNOWLEDGE_WITH</code>{" "}
-                bridges. Trains small models to autonomously call{" "}
+                trajectories from random facts of the chosen agent. Trains small models to autonomously call{" "}
                 <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">query_spaider</code>.
               </p>
 
@@ -340,7 +346,7 @@ export default function SynthesizerPage() {
                     onChange={(e) => setAgenticAgentId(e.target.value)}
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-violet-500/40 transition-colors"
                   >
-                    <option value="">🌌 All Agents — Multiverse</option>
+                    <option value="">{everything ? "🌌 All Agents — Multiverse" : "Select agent…"}</option>
                     {agents.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}
@@ -387,7 +393,7 @@ export default function SynthesizerPage() {
 
               <button
                 onClick={handleGenerateAgentic}
-                disabled={agenticLoading}
+                disabled={agenticLoading || (!everything && !agenticAgentId)}
                 className="w-full flex items-center justify-center gap-2 py-2.5 bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 hover:border-violet-500/50 text-violet-300 hover:text-violet-100 text-sm font-medium rounded-lg transition-all disabled:opacity-50"
               >
                 {agenticLoading ? (
@@ -464,10 +470,10 @@ export default function SynthesizerPage() {
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-cyan-400/40 transition-colors"
                   >
                     {/* DPO traverses one agent's usage signal — no multiverse export */}
-                    {exportFormat === "chatml" && (
+                    {exportFormat === "chatml" && everything && (
                       <option value="">🌌 All Agents — Multiverse Export</option>
                     )}
-                    {exportFormat === "dpo" && !exportAgentId && (
+                    {(exportFormat === "dpo" || !everything) && !exportAgentId && (
                       <option value="">Select an agent…</option>
                     )}
                     {agents.map((a) => (
@@ -480,7 +486,7 @@ export default function SynthesizerPage() {
 
                 <button
                   onClick={handleExportTrainingData}
-                  disabled={exporting || (exportFormat === "dpo" && !exportAgentId)}
+                  disabled={exporting || ((exportFormat === "dpo" || !everything) && !exportAgentId)}
                   className="flex items-center gap-2 px-5 py-2 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 hover:border-cyan-400/50 text-cyan-300 hover:text-cyan-100 text-sm font-medium rounded-lg transition-all disabled:opacity-50 whitespace-nowrap"
                 >
                   {exporting ? (

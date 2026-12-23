@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReplayEvent } from "@/lib/types";
+import { eventLabel } from "@/lib/auditEvents";
 import { FileText, Hash, Clock, Bot } from "lucide-react";
 
 interface EventDetailProps {
@@ -22,6 +23,8 @@ const FIELD_LABELS: Record<string, string> = {
   sample_node_ids: "Sample node IDs",
   latency_ms: "Latency (ms)",
   source: "Source",
+  actor_id: "By (id)",
+  trace_summary: "What it means",
   error: "Error",
 };
 
@@ -39,7 +42,7 @@ export default function EventDetail({ event }: EventDetailProps) {
     return (
       <div className="flex items-center justify-center h-full">
         <p className="text-xs text-[#8B93A3]">
-          Select an event to inspect its recorded payload.
+          Choose an event for its details.
         </p>
       </div>
     );
@@ -55,7 +58,7 @@ export default function EventDetail({ event }: EventDetailProps) {
         <div className="flex items-center gap-2 mb-3">
           <FileText className="w-4 h-4 text-[#F59E0B]" />
           <h2 className="text-sm font-semibold text-[#E4E4E7]">
-            {event.type}
+            {eventLabel(event.type)}
           </h2>
         </div>
         <div className="flex flex-col gap-2 text-[11px] text-[#A1A1AA]">

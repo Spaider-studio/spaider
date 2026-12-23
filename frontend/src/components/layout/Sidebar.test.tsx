@@ -10,13 +10,16 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => ({ countReviews: vi.fn() }));
+vi.mock("@/lib/api", () => ({ countReviews: vi.fn(), whoAmI: vi.fn() }));
 
 import { useWaitingReviews } from "@/hooks/useWaitingReviews";
-import { countReviews } from "@/lib/api";
+import { useMe } from "@/hooks/useAccess";
+import { countReviews, whoAmI } from "@/lib/api";
 import Sidebar from "./Sidebar";
 
 beforeEach(() => {
+  useMe.getState().forget();
+  vi.mocked(whoAmI).mockResolvedValue({ org_actions: [] } as never);
   vi.mocked(countReviews).mockReset().mockResolvedValue({ waiting: 0, knowledge_bases: [] });
   useWaitingReviews.setState({ waiting: 0, knowledge_bases: [] });
 });
@@ -61,6 +64,20 @@ describe("Sidebar review counter", () => {
       visible.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Sidebar and roles", () => {
+  it("offers the overview of everything only to administrators", async () => {
+    const { unmount } = render(<Sidebar />);
+    await waitFor(() => expect(whoAmI).toHaveBeenCalled());
+    expect(screen.queryByText("Multiverse")).toBeNull();
+    unmount();
+
+    useMe.getState().forget();
+    vi.mocked(whoAmI).mockResolvedValue({ org_actions: ["org.admin"] } as never);
+    render(<Sidebar />);
+    expect(await screen.findByText("Multiverse")).toBeTruthy();
   });
 });
 

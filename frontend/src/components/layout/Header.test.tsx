@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.mocked(getGraph).mockReset();
   vi.mocked(getGraphStats).mockReset();
   vi.mocked(getMultiverseGraph).mockReset();
-  useGraph.setState({ agentId: null, agents: [], agentsError: null, nodes: [], edges: [] });
+  useGraph.setState({ agentId: null, agents: [], agentsError: null, agentsLoaded: false, nodes: [], edges: [] });
 });
 
 describe("Header knowledge base picker", () => {

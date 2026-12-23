@@ -7,14 +7,15 @@ import { Trash2, Zap, RefreshCw, Unlink } from "lucide-react";
 import { useToast } from "@/components/shared/Toast";
 import { useGraph } from "@/hooks/useGraph";
 
-interface Props {
-  /** Bump this number after creating a new connection to trigger a re-fetch. */
-  refreshTrigger?: number;
-}
-
-export default function SwarmConnectionManager({ refreshTrigger = 0 }: Props) {
+export default function SwarmConnectionManager() {
   const { toast } = useToast();
-  const fetchAll = useGraph((s) => s.fetchAll);
+  const agents = useGraph((s) => s.agents);
+  // Either side of a grant can end it.
+  const mayEnd = (link: SwarmLink) =>
+    agents.some(
+      (agent) =>
+        (agent.id === link.source_id || agent.id === link.target_id) && (agent.actions?.includes("kb.manage") ?? true)
+    );
 
   const [links, setLinks] = useState<SwarmLink[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,7 +34,7 @@ export default function SwarmConnectionManager({ refreshTrigger = 0 }: Props) {
 
   useEffect(() => {
     load();
-  }, [load, refreshTrigger]);
+  }, [load]);
 
   async function handleDisconnect(link: SwarmLink) {
     const key = `${link.source_id}->${link.target_id}`;
@@ -45,7 +46,6 @@ export default function SwarmConnectionManager({ refreshTrigger = 0 }: Props) {
           (l) => !(l.source_id === link.source_id && l.target_id === link.target_id)
         )
       );
-      fetchAll();
       toast(`Bridge "${link.source_name} → ${link.target_name}" removed`, "success");
     } catch (err) {
       toast(
@@ -92,7 +92,7 @@ export default function SwarmConnectionManager({ refreshTrigger = 0 }: Props) {
           <Unlink className="w-8 h-8 text-[#3A3A45]" />
           <p className="text-xs text-[#8B93A3]">No active bridges</p>
           <p className="text-[10px] text-[#8B93A3]">
-            Create a connection above to link two agents
+            Request access to another knowledge base under Sharing
           </p>
         </div>
       ) : (
@@ -116,10 +116,10 @@ export default function SwarmConnectionManager({ refreshTrigger = 0 }: Props) {
                   <span className="font-medium truncate">{link.target_name}</span>
                 </div>
 
-                <button
+                {mayEnd(link) && <button
                   onClick={() => handleDisconnect(link)}
                   disabled={isDeleting}
-                  className="ml-3 shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#8B93A3] hover:text-[#EF4444] hover:bg-[#EF4444]/10 border border-transparent hover:border-[#EF4444]/20 rounded-lg transition-all opacity-0 group-hover:opacity-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="ml-3 shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#8B93A3] hover:text-[#EF4444] hover:bg-[#EF4444]/10 border border-transparent hover:border-[#EF4444]/20 rounded-lg transition-all opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Disconnect"
                 >
                   {isDeleting ? (
@@ -128,7 +128,7 @@ export default function SwarmConnectionManager({ refreshTrigger = 0 }: Props) {
                     <Trash2 className="w-3 h-3" />
                   )}
                   {isDeleting ? "Removing…" : "Disconnect"}
-                </button>
+                </button>}
               </li>
             );
           })}

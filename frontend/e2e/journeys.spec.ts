@@ -53,6 +53,7 @@ test("J4: add a person, see the key once, change the role, and remove them", asy
 
   // Removing them takes them out of the list.
   await page.getByRole("listitem").filter({ hasText: person }).getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: person })).toHaveCount(0);
 
   expect(seen.consoleErrors).toEqual([]);
