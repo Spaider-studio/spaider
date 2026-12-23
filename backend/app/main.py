@@ -112,6 +112,23 @@ async def run_graph_migrations(driver) -> None:
                 logger.error("Migration FAILED (%s): %s", name, exc)
 
 
+async def report_unfinished_replacements(driver) -> None:
+    """Facts that 0.5 replaced can still be recalled. A person has to look at them first, so only say so."""
+    from app.scripts.retire_superseded import COUNT_PENDING
+
+    try:
+        async with driver.session() as session:
+            record = await (await session.run(COUNT_PENDING)).single()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not look for facts replaced before 0.6: %s", type(exc).__name__)
+        return
+    if record["n"]:
+        logger.warning(
+            "%d fact(s) were replaced before 0.6, and other copies of them can still be recalled. "
+            "List and settle them with: python -m app.scripts.retire_superseded", record["n"],
+        )
+
+
 async def check_embedding_dimension_consistency(driver) -> None:
     """guard against silent vector-index corruption when
     operators switch embedding providers without re-seeding the agent.
@@ -485,6 +502,7 @@ async def _prepare_neo4j() -> bool:
     # before it produces silently-wrong search results.
     try:
         await check_embedding_dimension_consistency(_graph_service._driver)
+        await report_unfinished_replacements(_graph_service._driver)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Embedding dimension check failed unexpectedly: %s", exc)
     return True
