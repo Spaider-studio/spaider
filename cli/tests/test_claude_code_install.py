@@ -568,7 +568,8 @@ class TestCommands:
     def test_install_reports_a_malformed_config_instead_of_a_traceback(self, home):
         (home / ".claude.json").write_text("{nope", encoding="utf-8")
         result = runner.invoke(app, ["mcp", "install", "--api-key", KEY, "--no-claude-cli"])
-        assert result.exit_code == 1 and "not valid JSON" in result.output and KEY not in result.output
+        assert result.exit_code == 1 and KEY not in result.output
+        assert "not valid JSON" in " ".join(result.output.split())
 
     def test_migrate_dry_run_then_real(self, home):
         legacy = prime_legacy(home)
