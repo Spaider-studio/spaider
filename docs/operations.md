@@ -85,8 +85,8 @@ docker exec spaider-backend-api python -m app.scripts.retire_superseded --apply 
 `spaider review undo` takes back a single one afterwards.
 
 **Facts that 0.5 never compared.** If **Supersede updates** and hibernation are both on, the sleep cycle now also
-looks at older facts such as "The owner of the billing service is Team Falcon", oldest first. What it replaces
-is in `spaider review list --status automatic`.
+looks at older facts such as "The status of Project Umbra is active", oldest first. What it replaces is in
+`spaider review list --status automatic`.
 
 **Descriptions of entities.** From 0.6 on, each one records which text it came from, and goes with it. For older
 ones that is unknown. If you delete or replace a fact, the older descriptions of the entities it mentions are

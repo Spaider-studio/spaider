@@ -61,8 +61,9 @@ The wording rules know English and German. In other languages, almost every repl
 
 **What the model still misses.** The rules catch replacements the model was wrong to suggest. They can't help with an update it does not suggest, or never gets to see: then both facts stay current.
 
-- Two facts are compared only if they name the same thing, such as the same project.
-- Of a text with several sentences, only those are compared in which the model found a relation between two things. A text of one sentence is always compared. One statement per write works best.
+- Two facts are compared only if the model recognised the same thing in both. Small models often do so only for proper names. With `gpt-4o-mini`, a new status of "Project Umbra" was found, and a new owner of "the billing service" never was: it recognised the two teams, but not the service.
+- Of a text with several sentences, only those are compared in which the model found a relation between two things. One statement per write works best.
+- A change told as an event, such as "Vexa moved its headquarters to Oslo", is often not taken for an update. "Vexa is now headquartered in Oslo" is clearer.
 - At most ten older facts are compared with a new one, those worded most alike first.
 
 To be certain, name the old fact yourself with `--replaces`.
