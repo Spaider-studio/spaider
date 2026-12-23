@@ -75,6 +75,9 @@ class GraphResponse(BaseModel):
     # Pagination envelope — present on paginated endpoints, None on full dumps
     limit: int | None = None
     offset: int | None = None
+    total_nodes: int | None = Field(
+        default=None, description="How many nodes there are without the limit, not counting the knowledge bases."
+    )
 
 
 class DeleteNodeResponse(BaseModel):

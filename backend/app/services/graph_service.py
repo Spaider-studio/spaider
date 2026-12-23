@@ -729,6 +729,23 @@ class GraphService:
     # Read
     # ------------------------------------------------------------------
 
+    async def count_nodes(
+        self, agent_id: str, *, as_of: Optional[str] = None, max_clearance: int = 5, include_superseded: bool = False
+    ) -> int:
+        """How many nodes ``get_full_graph`` would return without a limit."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                f"""
+                MATCH (n:SpaiderNode {{agent_id: $agent_id}})
+                WHERE (($include_superseded AND $as_of IS NULL) OR {node_visible("n")})
+                  AND {_VISIBLE.format(v="n")}
+                RETURN count(n) AS total
+                """,
+                agent_id=agent_id, as_of=as_of, max_clearance=max_clearance, include_superseded=include_superseded,
+            )
+            record = await result.single()
+        return record["total"] if record else 0
+
     async def get_full_graph(
         self,
         agent_id: str,
@@ -1231,6 +1248,21 @@ class GraphService:
                 records = await result.data()
         return [self._record_to_node(rec) for rec in records]
 
+    async def count_all_nodes(self, *, agent_ids: Optional[list[str]] = None, max_clearance: int = 5) -> int:
+        """How many nodes ``get_all_agents_graph`` would return without a limit."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (n:SpaiderNode)
+                WHERE ($agent_ids IS NULL OR n.agent_id IN $agent_ids)
+                  AND coalesce(n.clearance_level, 1) <= $max_clearance AND NOT coalesce(n.superseded, false)
+                RETURN count(n) AS total
+                """,
+                agent_ids=agent_ids, max_clearance=max_clearance,
+            )
+            record = await result.single()
+        return record["total"] if record else 0
+
     async def get_all_agents_graph(
         self,
         limit: int = 2000,
@@ -1240,6 +1272,9 @@ class GraphService:
         """
         Multiverse view: all SystemAgent cores + all SpaiderNodes + RELATION + BELONGS_TO_AGENT edges.
         Used by the /graph/multiverse endpoint and the 3D galaxy frontend.
+
+        ``limit`` is for the nodes. Every edge between two of them is returned, and none to a node
+        that is left out: it would say that the node exists, and break whoever draws the graph.
         """
         async with self._driver.session() as session:
             # All SpaiderNodes (entity nodes)
@@ -1249,16 +1284,17 @@ class GraphService:
                 WHERE ($agent_ids IS NULL OR n.agent_id IN $agent_ids)
                   AND coalesce(n.clearance_level, 1) <= $max_clearance
                   AND NOT coalesce(n.superseded, false)
-                RETURN n.id AS id, n.label AS label, n.type AS type,
+                WITH n ORDER BY n.id LIMIT $limit
+                RETURN elementId(n) AS element, n.id AS id, n.label AS label, n.type AS type,
                        n.description AS description,
                        n.properties AS properties, n.agent_id AS agent_id
-                LIMIT $limit
                 """,
                 limit=limit,
                 agent_ids=agent_ids,
                 max_clearance=max_clearance,
             )
             node_records = await node_result.data()
+            shown = [record.get("element") for record in node_records]
 
             # SystemAgent gravity-centre nodes
             agent_result = await session.run(
@@ -1277,33 +1313,26 @@ class GraphService:
             edge_result = await session.run(
                 """
                 MATCH (a:SpaiderNode)-[r:RELATION]->(b:SpaiderNode)
-                WHERE ($agent_ids IS NULL OR r.agent_id IN $agent_ids)
-                  AND coalesce(a.clearance_level, 1) <= $max_clearance
-                  AND coalesce(b.clearance_level, 1) <= $max_clearance
-                  AND NOT coalesce(r.superseded, false)
-                  AND NOT coalesce(a.superseded, false) AND NOT coalesce(b.superseded, false)
+                WHERE elementId(a) IN $shown AND elementId(b) IN $shown AND NOT coalesce(r.superseded, false)
                 RETURN r.id AS id, r.relation AS relation,
                        r.properties AS properties, r.agent_id AS agent_id,
                        a.id AS src, b.id AS tgt,
                        coalesce(r.utility_weight, 1.0) AS utility_weight
-                LIMIT $limit
                 """,
-                limit=limit,
-                agent_ids=agent_ids,
-                max_clearance=max_clearance,
+                shown=shown,
             )
             edge_records = await edge_result.data()
 
             # BELONGS_TO_AGENT edges (SpaiderNode → SystemAgent)
             bta_result = await session.run(
                 """
-                MATCH (n:SpaiderNode)-[:BELONGS_TO_AGENT]->(a:SystemAgent) WHERE n.id IN $shown
+                MATCH (n:SpaiderNode)-[:BELONGS_TO_AGENT]->(a:SystemAgent)
+                WHERE elementId(n) IN $shown AND ($agent_ids IS NULL OR a.agent_id IN $agent_ids)
                 RETURN n.id + '__bta__' + a.agent_id AS id,
                        n.id AS src, a.agent_id AS tgt, n.agent_id AS agent_id
-                LIMIT $limit
                 """,
-                limit=limit,
-                shown=[record["id"] for record in node_records],
+                shown=shown,
+                agent_ids=agent_ids,
             )
             bta_records = await bta_result.data()
 
@@ -1311,9 +1340,11 @@ class GraphService:
             skw_result = await session.run(
                 """
                 MATCH (a:SystemAgent)-[r:SHARES_KNOWLEDGE_WITH]->(b:SystemAgent)
+                WHERE $agent_ids IS NULL OR a.agent_id IN $agent_ids AND b.agent_id IN $agent_ids
                 RETURN a.agent_id + '__skw__' + b.agent_id AS id,
                        a.agent_id AS src, b.agent_id AS tgt
-                """
+                """,
+                agent_ids=agent_ids,
             )
             skw_records = await skw_result.data()
 
@@ -1351,11 +1382,6 @@ class GraphService:
                 properties={},
                 agent_id=None,
             ))
-
-        # An edge to something that is not shown (retired, too secret, someone else's,
-        # over the limit) says that it exists, and breaks whoever draws the graph.
-        shown = {node.id for node in nodes}
-        edges = [edge for edge in edges if edge.source_id in shown and edge.target_id in shown]
 
         logger.info(
             "get_all_agents_graph | nodes=%d (cores=%d) edges=%d (bta=%d skw=%d)",
@@ -1427,12 +1453,14 @@ class GraphService:
             result = await session.run(
                 """
                 MATCH (n:SpaiderNode {agent_id: $agent_id})
-                WHERE coalesce(n.clearance_level, 1) <= $max_clearance
+                WHERE coalesce(n.clearance_level, 1) <= $max_clearance AND NOT coalesce(n.superseded, false)
                 WITH count(n) AS node_count,
                      collect(DISTINCT n.type) AS node_types
                 OPTIONAL MATCH (a:SpaiderNode {agent_id: $agent_id})-[r:RELATION]->(b:SpaiderNode {agent_id: $agent_id})
                 WHERE coalesce(a.clearance_level, 1) <= $max_clearance
                   AND coalesce(b.clearance_level, 1) <= $max_clearance
+                  AND NOT coalesce(a.superseded, false) AND NOT coalesce(b.superseded, false)
+                  AND NOT coalesce(r.superseded, false)
                 RETURN node_count, node_types, count(r) AS edge_count
                 """,
                 agent_id=agent_id,
@@ -1448,12 +1476,12 @@ class GraphService:
         }
 
     async def get_type_counts(self, agent_id: str, max_clearance: int = 5) -> dict:
-        """How many nodes of each type and edges of each relation the caller may see."""
+        """How many nodes of each type and edges of each relation the caller may see. Retired ones do not count."""
         async with self._driver.session() as session:
             node_result = await session.run(
                 """
                 MATCH (n:SpaiderNode {agent_id: $agent_id})
-                WHERE coalesce(n.clearance_level, 1) <= $max_clearance
+                WHERE coalesce(n.clearance_level, 1) <= $max_clearance AND NOT coalesce(n.superseded, false)
                 RETURN coalesce(n.type, 'unknown') AS name, count(n) AS total
                 """,
                 agent_id=agent_id,
@@ -1465,6 +1493,8 @@ class GraphService:
                 MATCH (a:SpaiderNode {agent_id: $agent_id})-[r:RELATION]->(b:SpaiderNode {agent_id: $agent_id})
                 WHERE coalesce(a.clearance_level, 1) <= $max_clearance
                   AND coalesce(b.clearance_level, 1) <= $max_clearance
+                  AND NOT coalesce(a.superseded, false) AND NOT coalesce(b.superseded, false)
+                  AND NOT coalesce(r.superseded, false)
                 RETURN coalesce(r.relation, 'unknown') AS name, count(r) AS total
                 """,
                 agent_id=agent_id,

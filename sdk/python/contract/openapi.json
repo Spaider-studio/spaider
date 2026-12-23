@@ -1365,6 +1365,18 @@
               }
             ],
             "title": "Offset"
+          },
+          "total_nodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many nodes there are without the limit, not counting the knowledge bases.",
+            "title": "Total Nodes"
           }
         },
         "required": [
@@ -9230,7 +9242,7 @@
     },
     "/api/v1/query/stream": {
       "post": {
-        "description": "Streaming natural-language query via Server-Sent Events.\nTokens arrive as they're generated \u2014 no waiting for the full response.\n\n**Auth:** Same as POST /query \u2014 X-Api-Key + IDOR on request.agent_id.\n\nSSE format:\n    data: <token>\\n\\n\n    data: [DONE]\\n\\n",
+        "description": "Streaming natural-language query via Server-Sent Events.\nTokens arrive as they're generated \u2014 no waiting for the full response.\n\n**Auth:** Same as POST /query \u2014 X-Api-Key + IDOR on request.agent_id.\n\nSSE format:\n    data: <token>\\n\\n\n    data: [DONE]\\n\\n\n\nA line break inside a token starts another `data:` line of the same event, as the\nstandard has it. Join these lines with a line break.",
         "operationId": "stream_query_api_v1_query_stream_post",
         "parameters": [
           {
@@ -10782,7 +10794,7 @@
     },
     "/api/v1/synthesize": {
       "post": {
-        "description": "Generate a fine-tuning dataset from the knowledge graph.\n\nStrategies:\n- factual: simple entity-attribute Q&A pairs       \u2192 service: factual_qa\n- reasoning: multi-hop chain-of-thought examples   \u2192 service: reasoning_chains\n- relations: relation extraction training examples \u2192 service: relation_extraction\n\nOutput formats: openai (chat JSONL), alpaca, or both (\u2192 openai).\n\nB3 fix: previously this endpoint called ``synthesizer.synthesize``\nwith the wrong kwargs (``nodes=``, ``edges=``, ``strategy=``,\n``max_samples=``, ``min_path_length=``) producing a runtime\nTypeError before any caller ever reached a 500. It also read\n``result.dataset_id`` / ``result.stats`` which don't exist on the\nservice's ``SynthesizeResult``. The fix builds the service-module\n``SynthesizeConfig`` from the request, calls with the correct\nsignature, and maps the service result onto the API contract.",
+        "description": "Generate a fine-tuning dataset from the knowledge graph.\n\nStrategies:\n- factual: simple entity-attribute Q&A pairs       \u2192 service: factual_qa\n- reasoning: multi-hop chain-of-thought examples   \u2192 service: reasoning_chains\n- relations: relation extraction training examples \u2192 service: relation_extraction\n- all: a third of the samples from each\n\nOutput formats: openai (chat messages), alpaca, sharegpt.\n\n`min_confidence` leaves out what extraction was less sure of. `min_path_length`\nis the least number of steps in a reasoning chain.\n\nB3 fix: previously this endpoint called ``synthesizer.synthesize``\nwith the wrong kwargs (``nodes=``, ``edges=``, ``strategy=``,\n``max_samples=``, ``min_path_length=``) producing a runtime\nTypeError before any caller ever reached a 500. It also read\n``result.dataset_id`` / ``result.stats`` which don't exist on the\nservice's ``SynthesizeResult``. The fix builds the service-module\n``SynthesizeConfig`` from the request, calls with the correct\nsignature, and maps the service result onto the API contract.",
         "operationId": "synthesize_dataset_api_v1_synthesize_post",
         "parameters": [
           {
