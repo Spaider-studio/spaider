@@ -195,7 +195,8 @@ def test_the_password_is_not_in_the_arguments_of_a_process(monkeypatch):
     native._start_neo4j(lambda line: None)
     password = native.settings()["NEO4J_PASSWORD"]
     assert password not in " ".join(seen["command"]) and seen["mode"] == 0o600 and not seen["path"].exists()
-    assert seen["text"] == '"' + password.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # After "--", a password that starts with a dash is not taken for an option.
+    assert seen["text"] == '--\n"' + password.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def test_changed_settings_restart_the_api_and_nothing_else(monkeypatch):

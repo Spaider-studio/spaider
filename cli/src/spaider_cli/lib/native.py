@@ -280,10 +280,11 @@ def _wait(ready: Callable[[], bool], alive: Callable[[], Optional[int]], seconds
 
 def _set_password(password: str, environment: dict[str, str]) -> None:
     # Everyone on the machine can read the arguments of a process, so this one
-    # reads them from a file that only its owner can.
+    # reads them from a file that only its owner can. The "--" is for a password
+    # that starts with a dash, which would be taken for an option.
     quoted = password.replace("\\", "\\\\").replace('"', '\\"')
     with tempfile.NamedTemporaryFile("w", dir=home(), encoding="utf-8") as arguments:
-        arguments.write(f'"{quoted}"')
+        arguments.write(f'--\n"{quoted}"')
         arguments.flush()
         command = [str(_neo4j() / "bin" / "neo4j-admin"), "dbms", "set-initial-password", f"@{arguments.name}"]
         _run(command, "Setting the Neo4j password", env=environment)
