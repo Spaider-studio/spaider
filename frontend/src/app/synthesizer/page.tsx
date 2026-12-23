@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/shared/Toast";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
-import { SYNTHESIS_STRATEGIES } from "@/lib/constants";
+import { OUTPUT_FORMATS, SYNTHESIS_STRATEGIES } from "@/lib/constants";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 
@@ -52,9 +52,9 @@ export default function SynthesizerPage() {
     agent_id: "",
     strategy: "factual_qa",
     max_samples: 100,
-    output_format: "jsonl",
+    output_format: "openai",
     min_confidence: 0.5,
-    min_path_length: 1,
+    min_path_length: 2,
   });
 
   useEffect(() => {
@@ -225,9 +225,11 @@ export default function SynthesizerPage() {
                     onChange={(e) => setConfig((c) => ({ ...c, output_format: e.target.value }))}
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-[#3B82F6]/50 transition-colors"
                   >
-                    <option value="jsonl">JSONL (raw triplets)</option>
-                    <option value="alpaca">Alpaca (instruction format)</option>
-                    <option value="sharegpt">ShareGPT (chat format)</option>
+                    {OUTPUT_FORMATS.map((format) => (
+                      <option key={format.id} value={format.id}>
+                        {format.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -270,22 +272,24 @@ export default function SynthesizerPage() {
                     className="accent-[#3B82F6]"
                   />
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs text-[#A1A1AA] font-medium" htmlFor="synth-field-5">
-                    Min Path Length: {config.min_path_length}
-                  </label>
-                  <input id="synth-field-5"
-                    type="range"
-                    min={1}
-                    max={5}
-                    step={1}
-                    value={config.min_path_length}
-                    onChange={(e) =>
-                      setConfig((c) => ({ ...c, min_path_length: Number(e.target.value) }))
-                    }
-                    className="accent-[#3B82F6]"
-                  />
-                </div>
+                {config.strategy === "reasoning_chains" && (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-[#A1A1AA] font-medium" htmlFor="synth-field-5">
+                      Min Path Length: {config.min_path_length}
+                    </label>
+                    <input id="synth-field-5"
+                      type="range"
+                      min={1}
+                      max={5}
+                      step={1}
+                      value={config.min_path_length}
+                      onChange={(e) =>
+                        setConfig((c) => ({ ...c, min_path_length: Number(e.target.value) }))
+                      }
+                      className="accent-[#3B82F6]"
+                    />
+                  </div>
+                )}
               </div>
 
               <button

@@ -1,6 +1,6 @@
 """
 JSONL export utilities for LLM fine-tuning dataset generation.
-Supports OpenAI messages format and Alpaca instruction format.
+Supports OpenAI messages, Alpaca instructions and ShareGPT conversations.
 """
 from __future__ import annotations
 
@@ -86,6 +86,18 @@ def to_alpaca_format(
         "input": context,
         "output": response,
     }
+    return json.dumps(record, ensure_ascii=False)
+
+
+def to_sharegpt_format(instruction: str, context: str, response: str) -> str:
+    """
+    Serialize a training example to ShareGPT format (JSON line).
+
+    Output:
+        {"conversations": [{"from": "human", "value": "..."}, {"from": "gpt", "value": "..."}]}
+    """
+    question = f"{instruction}\n\nContext:\n{context}" if context else instruction
+    record = {"conversations": [{"from": "human", "value": question}, {"from": "gpt", "value": response}]}
     return json.dumps(record, ensure_ascii=False)
 
 

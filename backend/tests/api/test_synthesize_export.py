@@ -7,6 +7,7 @@ dependency is overridden so no Redis/auth stack is needed.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -146,3 +147,59 @@ async def test_chatml_export_prompts_are_english():
     assert "What can you tell me about" in contents
     assert "CTO of AcmeAI" in contents
     assert "Du bist" not in contents
+
+
+class _Recorder:
+    """Stands in for the synthesizer and keeps what it was asked for."""
+
+    config = None
+
+    async def synthesize(self, agent_id, config, max_clearance):
+        from app.services.synthesizer import SynthesizeResult
+
+        _Recorder.config = config
+        return SynthesizeResult(
+            agent_id=agent_id, output_path="20260101.jsonl", total_examples=1, strategy_counts={}, duplicate_count=0
+        )
+
+
+async def _synthesize(monkeypatch, **options):
+    from app.core.authz import INSECURE_PRINCIPAL, get_principal
+    from app.models.schemas import GraphPayload, Node
+
+    async def graph(agent_id):
+        return GraphPayload(nodes=[Node(label="Zephyr")], edges=[])
+
+    async def allow(*_, **__):
+        return None
+
+    monkeypatch.setattr(synthesize_module, "authorize", allow)
+    monkeypatch.setattr(synthesize_module, "_get_synthesizer", _Recorder)
+    app = _make_app(SimpleNamespace(get_full_graph=graph))
+    app.dependency_overrides[get_principal] = lambda: INSECURE_PRINCIPAL
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        return await client.post("/api/v1/synthesize", json={"agent_id": "kb", **options})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("strategy", "runs"), [
+    # The first three are what the Studio sends. They used to run all strategies.
+    ("factual_qa", ["factual_qa"]), ("reasoning_chains", ["reasoning_chains"]),
+    ("relation_extraction", ["relation_extraction"]), ("factual", ["factual_qa"]), ("reasoning", ["reasoning_chains"]),
+    ("all", ["factual_qa", "reasoning_chains", "relation_extraction"]),
+])
+async def test_only_the_chosen_strategy_runs(monkeypatch, strategy, runs):
+    response = await _synthesize(
+        monkeypatch, strategy=strategy, output_format="sharegpt", min_path_length=3, min_confidence=0.2
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["stats"]["resolved_strategies"] == runs == _Recorder.config.strategies
+    config = _Recorder.config
+    assert (config.output_format, config.min_path_length, config.min_confidence) == ("sharegpt", 3, 0.2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrong", [{"strategy": "factul"}, {"output_format": "csv"}])
+async def test_an_unknown_choice_is_refused_instead_of_replaced(monkeypatch, wrong):
+    response = await _synthesize(monkeypatch, **wrong)
+    assert response.status_code == 422 and "must be one of" in response.json()["detail"]
