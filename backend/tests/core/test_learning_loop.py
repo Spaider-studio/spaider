@@ -416,7 +416,10 @@ async def test_updates_settle_oldest_first(auth_world, orchestrator, monkeypatch
     await _seed_node(auth_world, kb["id"], "company")
     for index, days in (("1", 3), ("2", 2), ("3", 1)):
         await _seed_node(auth_world, kb["id"], f"city{index}")
-        await _seed_edge(auth_world, kb["id"], "company", f"city{index}", f"edge{index}", recorded_at=_iso(days))
+        await _seed_edge(
+            auth_world, kb["id"], "company", f"city{index}", f"edge{index}", recorded_at=_iso(days),
+            properties=json.dumps({"source_text": f"The company is now in city {index}"}),
+        )
     await orchestrator.run(kb["id"], passes=("contradictions",))
     rows = await _rows(auth_world, "MATCH ()-[r:RELATION {agent_id: $kb}]->() WHERE NOT coalesce(r.superseded, false) RETURN r.id AS id", kb=kb["id"])
     assert rows == [{"id": "edge3"}]
