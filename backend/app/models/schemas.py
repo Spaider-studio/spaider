@@ -89,6 +89,8 @@ class Node(BaseModel):
 
     # An ``app.services.text_origin.TextOrigin`` if the node was read from the graph.
     _text_origin: Any = PrivateAttr(default=None)
+    # The label is a quote, so only a node with the same name is the same thing.
+    _exact_only: bool = PrivateAttr(default=False)
 
 
 class Edge(BaseModel):

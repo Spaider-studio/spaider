@@ -378,6 +378,8 @@ class EntityResolver:
             aliases = [a.lower() for a in existing.properties.get("aliases", [])]
             if new_label_lower in aliases:
                 return existing
+        if new_node._exact_only:
+            return None
         fuzzy = await asyncio.to_thread(_best_fuzzy, new_node.label, label_only_existing)
         if fuzzy is not None:
             return fuzzy

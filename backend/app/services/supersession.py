@@ -7,7 +7,8 @@ keeps both, so retrieval returns the contradiction and the reader guesses. This
 module resolves that at ingest:
 
   1. For each new RELATION edge, or for the FACT itself if extraction found no
-     relation in it, find prior statements that share an entity. This is a cheap
+     relation in it, find prior statements that share an entity, or that state
+     the same attribute of the same thing in their wording. This is a cheap
      Cypher filter, and those worded most alike go first.
   2. An LLM JUDGE says which candidates the new fact seems to replace. This is
      the semantic step that a purely structural rule cannot do: SpAIder's
@@ -15,7 +16,7 @@ module resolves that at ingest:
      HAS_ROLE), so structure alone would wrongly supersede every employee. The
      judge only marks a fact stale when it is the SAME single-valued attribute
      with a changed value, never a coexisting multi-valued fact.
-  3. If the wording leaves no doubt (see ``leaves_no_doubt``), mark the edge as
+  3. If the wording leaves no doubt (see ``wording``), mark the edge as
      superseded and retire the sentence everywhere else it was stored (see
      ``retirement``). The replacement is recorded, so a person can take it back.
 
@@ -50,36 +51,9 @@ from app.lib.litellm_retry import acompletion_with_retry
 from app.services.audit_store import AuditStore
 from app.services.changes import RETIRE, ChangeLog
 from app.services.retirement import Statement, is_one_sentence, retire_statement
+from app.services.wording import leaves_no_doubt, states, states_the_present
 
 logger = logging.getLogger(__name__)
-
-# What a thing has one of at a time, in the words that name it. Everything else
-# may be a list, so a person decides.
-_ONE_AT_A_TIME = {
-    "leader": r"ceo|cto|cfo|coo|chief executive(?: officer)?|vorstandsvorsitzende[rn]?",
-    "seat": r"headquarter(?:s|ed)?|hq|hauptsitz|firmensitz",
-    "owner": r"owner|owned by|eigentümer(?:in)?|inhaber(?:in)?",
-    "status": r"status",
-    "version": r"version",
-    "deadline": r"deadline|due date|frist|stichtag",
-}
-# Those that follow the thing itself: "Zephyr is headquartered in", but not
-# "Priya is the CEO", where the thing is Zephyr.
-_AFTER_THE_THING = {**_ONE_AT_A_TIME, "owner": "owned by", "leader": None}
-_SAYS_IT_CHANGED = re.compile(
-    r"\b(?:now|no longer|not any ?more|anymore|replace[sd]|succeed(?:s|ed)|t(?:ook|akes) over|"
-    r"(?:moved|switched|changed|migrated) (?:[\w-]+ ){0,4}(?:to|from)|became|instead of|from now on|as of|used to|"
-    r"formerly|jetzt|nun|nicht mehr|ab sofort|umgezogen|verlegt|ersetzt|abgelöst|gewechselt|statt|früher)\b",
-    re.IGNORECASE,
-)
-_ADDS_TO_A_LIST = re.compile(
-    r"\b(?:also|too|as well|additionally|another|supports|supported|speaks|offers|an? (?:\w+ )?office|offices|"
-    r"uses|members?|customers?|clients?|partners?|"
-    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|büros?|niederlassung(?:en)?|"
-    r"mitglied(?:er)?|kund(?:en?|in(?:nen)?)|partner(?:in(?:nen)?)?)\b",
-    re.IGNORECASE,
-)
-
 
 # Only strictly older statements are candidates. What was written together shares
 # a timestamp, so two facts from one document can never supersede each other, and
@@ -113,8 +87,7 @@ LIMIT $pool
 # For "The status of Project Umbra is active" a model often returns the project
 # and no relation. Then the FACT itself is compared, and one of its MENTIONS
 # edges stands for it, always the same one. A dispute, an undo and the sleep
-# cycle can treat that edge like any other. If the model does not return the
-# thing itself ("the billing service"), nothing is shared and nothing is found.
+# cycle can treat that edge like any other.
 #
 # Whether relation ``r`` was extracted from the text of ``f``. Before 0.6 only
 # the time shows what was written together.
@@ -142,6 +115,24 @@ RETURN min(m.id) AS edge_id, f.description AS text, f.author_id AS written_by,
        new_at, coalesce(new.episode_ids, []) AS new_episode_ids, [e IN shared | e.label] AS shared,
        reduce(top = coalesce(f.clearance_level, 1), e IN shared |
               CASE WHEN coalesce(e.clearance_level, 1) > top THEN e.clearance_level ELSE top END) AS clearance
+"""
+
+# Facts written before 0.6 may lack the entity they are about, and "Umbra" may
+# be an entity of its own beside "Project Umbra". Their wording still tells.
+_SAME_WORDING = """
+MATCH ()-[new:RELATION {id: $new_id, agent_id: $aid}]->()
+WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
+MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'})
+WHERE toLower(f.description) CONTAINS $thing AND size(f.description) <= $longest
+  AND NOT coalesce(f.superseded, false) AND coalesce(f.clearance_level, 1) <= $clearance
+MATCH (f)-[m:RELATION {relation: 'MENTIONS'}]->()
+WITH new, new_at, f, min(m.id) AS edge_id, max(coalesce(m.recorded_at, m.created_at)) AS at
+WHERE at < new_at
+RETURN edge_id, f.description AS text, f.author_id AS written_by,
+       CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
+       new_at, coalesce(new.episode_ids, []) AS new_episode_ids, [] AS shared,
+       coalesce(f.clearance_level, 1) AS clearance
+ORDER BY size([word IN $words WHERE toLower(f.description) CONTAINS word]) DESC, at DESC LIMIT $pool
 """
 
 _NEW_FACTS = """
@@ -199,7 +190,8 @@ def _words(text: str) -> set[str]:
 
 
 async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]) -> list[dict]:
-    """The older statements that ``new`` may replace, most similar wording first."""
+    """The older statements that ``new`` may replace, those about the same attribute and thing first."""
+    subject = states(new.text)
     scope = {
         "aid": agent_id, "new_id": new.edge_id, "about": new.about, "clearance": clearance_of(author),
         "words": [word for word in _words(new.text) if len(word) > 2], "pool": _POOL,
@@ -207,57 +199,29 @@ async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]
     async with driver.session() as session:
         edges = await (await session.run(_CANDIDATE_CYPHER, **scope)).data()
         facts = await (await session.run(_FACT_CANDIDATES, longest=_LONGEST_FACT, **scope)).data()
+        alike = await (
+            await session.run(_SAME_WORDING, longest=_LONGEST_FACT, thing=subject.thing, **scope)
+        ).data() if subject else []
+
+    def same_subject(text: str) -> bool:
+        stated = states(text) if subject else None
+        return stated is not None and stated.about_the_same(subject)
+
     found = [{**row, "text": edge_text(row["props"], row["subj"], row["obj"], row["rel"])} for row in edges]
     # The same sentence may have been written more than once, or be quoted by a relation of another text.
     said = {frozenset(_words(item["text"])) for item in (*found, {"text": new.text})}
-    for row in facts:
+    # A relation that says it already speaks for the text it came from.
+    quoted = {episode for item in found if same_subject(item["text"]) for episode in item["episode_ids"]}
+    alike = [row for row in alike if same_subject(row["text"]) and not quoted.intersection(row["episode_ids"])]
+    for row in (*facts, *alike):
         words = frozenset(_words(row["text"]))
         if is_comparable(row["text"]) and words not in said:
             said.add(words)
             found.append(row)
-    found.sort(key=lambda item: len(_words(item["text"]) & _words(new.text)), reverse=True)
+    found.sort(
+        key=lambda item: (same_subject(item["text"]), len(_words(item["text"]) & _words(new.text))), reverse=True
+    )
     return found[: settings.supersession_max_candidates]
-
-
-def _attributes(text: str, thing: str) -> set[str]:
-    """Which of ``_ONE_AT_A_TIME`` the text states about ``thing``."""
-    if not thing:
-        return set()
-    name, found = re.escape(thing), set()
-    for attribute, words in _ONE_AT_A_TIME.items():
-        shapes = [
-            # "the CEO of Zephyr", "Status von Projekt Umbra"
-            rf"\b(?:{words})\s+(?:of|for|von|der|des|vom|für)\s+(?:the\s+|der\s+|des\s+|dem\s+|das\s+)?{name}\b",
-            # "Zephyr's CEO", "Umbra status"
-            rf"\b{name}(?:['’]s|['’]|s)?\s+(?:current\s+)?(?:{words})\b",
-        ]
-        after = _AFTER_THE_THING[attribute]
-        if after:
-            # "Zephyr is headquartered in"
-            shapes.append(rf"\b{name}\s+(?:is|was|has|ist|hat)\s+(?:\w+\s+){{0,2}}(?:{after})\b")
-        if any(re.search(shape, text, re.IGNORECASE) for shape in shapes):
-            found.add(attribute)
-    return found
-
-
-def leaves_no_doubt(new: str, old: str, shared: list[str]) -> bool:
-    """Whether the wording alone shows that ``new`` replaces ``old``, given that a model thinks so.
-
-    Either the new sentence says that something changed, or both state the same
-    attribute of an entity they share, and it is one that has a single value.
-    """
-    if _ADDS_TO_A_LIST.search(new):
-        return False
-    if _SAYS_IT_CHANGED.search(new):
-        return True
-    return any(_attributes(new, thing) & _attributes(old, thing) for thing in shared)
-
-
-_PLAIN_STATEMENT = re.compile(
-    rf"\b(?:is|are|ist|lautet)\b.*\b(?:{'|'.join(_ONE_AT_A_TIME.values())})\b"
-    rf"|\b(?:{'|'.join(_ONE_AT_A_TIME.values())})\b.*\b(?:is|are|ist|lautet)\b",
-    re.IGNORECASE | re.DOTALL,
-)
 
 
 def _parse_superseded_ids(content: str, valid: set[str]) -> set[str]:
@@ -303,9 +267,10 @@ async def _is_state_update(new_text: str) -> bool:
     real corpora, which are mostly EVENTS. An event (a merge, review, decision,
     hire, message, bug) never invalidates a prior fact, so it never even looks
     for supersession candidates. Conservative: unclear/parse-fail -> not a state.
-    "The owner of X is Y" needs no model to be recognised, and small ones miss it.
+    "The owner of X is Y" and "X moved its headquarters to Y" need no model to be
+    recognised, and small ones miss them.
     """
-    if _PLAIN_STATEMENT.search(new_text):
+    if states_the_present(new_text):
         return True
     prompt = (
         "Does this sentence assert a CURRENT, SINGLE-VALUED STATE or ATTRIBUTE — "
