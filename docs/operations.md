@@ -67,6 +67,27 @@ docker exec spaider-clickhouse sh -c 'for t in text_log trace_log metric_log asy
 To see where the space is: `SELECT table, formatReadableSize(sum(bytes_on_disk)) FROM system.parts WHERE active
 GROUP BY database, table ORDER BY sum(bytes_on_disk) DESC LIMIT 10`.
 
+## Upgrading from 0.5
+
+Start 0.6 on your existing data. Nothing has to be migrated, and two things are worth knowing.
+
+**Facts that 0.5 replaced.** With **Supersede updates** switched on, 0.5 marked an outdated relation but left
+other copies of the sentence in place, so it can still be recalled. The API says so in its log when it starts.
+0.6 does not clean this up by itself, because the model behind 0.5 also replaced facts that were still true, such
+as a second supported login method. Look at the list first:
+
+```bash
+docker exec spaider-backend-api python -m app.scripts.retire_superseded                 # Lite: spaider-backend-lite
+docker exec spaider-backend-api python -m app.scripts.retire_superseded --restore ID    # this one is still true
+docker exec spaider-backend-api python -m app.scripts.retire_superseded --apply         # withhold the others
+```
+
+`spaider review undo` takes back a single one afterwards.
+
+**Descriptions of entities.** From 0.6 on, each one records which text it came from, and goes with it. For older
+ones that is unknown. If you delete or replace a fact, the older descriptions of the entities it mentions are
+removed too, even if they said something else. The facts themselves stay.
+
 ## Copy or restore one knowledge base
 
 ```bash

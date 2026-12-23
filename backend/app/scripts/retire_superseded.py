@@ -8,7 +8,7 @@ the sentence was part of a longer text, it hid that whole text instead.
 This lists every such replacement. Read the list first: the model that decided
 was sometimes wrong, mostly about things that can have several values.
 
-    docker compose exec backend python -m app.scripts.retire_superseded
+    docker exec spaider-backend-api python -m app.scripts.retire_superseded    # Lite: spaider-backend-lite
     ... --restore ID [ID ...]   this one is still true, make it current again
     ... --apply                 withhold the others everywhere, as 0.6 does
 
@@ -122,7 +122,7 @@ async def run(driver, kb: Optional[str], *, restored: list[str], applying: bool)
 
 
 async def _main(args) -> int:
-    from app.core.kv import bump_cache_generation
+    from app.core.kv import bump_cache_generation, kv_is_external
     from app.services.graph_service import GraphService
 
     graph = GraphService()
@@ -133,6 +133,8 @@ async def _main(args) -> int:
         if args.apply or args.restore:
             for kb in touched:
                 await bump_cache_generation(kb)
+            if touched and not kv_is_external():
+                print("\nRestart the API now: without Redis it keeps recent answers in its own memory.")
         return code
     finally:
         await graph.close()
