@@ -51,6 +51,12 @@
             ],
             "description": "Where the decision was made, e.g. a comment.",
             "title": "Via"
+          },
+          "wait": {
+            "default": true,
+            "description": "False to get an answer before the language model is done: 202, with the status `applying`.",
+            "title": "Wait",
+            "type": "boolean"
           }
         },
         "title": "AcceptBody",
@@ -9763,7 +9769,7 @@
     },
     "/api/v1/reviews": {
       "get": {
-        "description": "Proposals waiting for a decision, newest first. Without edit rights, only your own.",
+        "description": "Proposals waiting for a decision, newest first. Without edit rights, only your own.\n\n`actions` says what you may do with each: accept, reject, keep-both, revert, erase.\n`more` is true if there are older ones, which `before` asks for.",
         "operationId": "list_reviews_api_v1_reviews_get",
         "parameters": [
           {
@@ -9783,13 +9789,13 @@
             }
           },
           {
-            "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, automatic, or 'all'.",
+            "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, automatic, or 'decided' or 'all'.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
               "default": "open",
-              "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, automatic, or 'all'.",
+              "description": "One of open, applying, accepted, rejected, reverted, kept_both, outdated, automatic, or 'decided' or 'all'.",
               "title": "Status",
               "type": "string"
             }
@@ -9804,6 +9810,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The id of the last entry you have.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The id of the last entry you have.",
+              "title": "Before"
             }
           },
           {
@@ -9860,6 +9885,70 @@
           }
         },
         "summary": "List Reviews",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/reviews/count": {
+      "get": {
+        "description": "How many proposals wait for your decision, in all your knowledge bases.",
+        "operationId": "count_reviews_api_v1_reviews_count_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Api-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count Reviews",
         "tags": [
           "reviews"
         ]
@@ -10170,6 +10259,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "description": "Being written, if you asked not to wait."
           },
           "422": {
             "content": {

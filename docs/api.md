@@ -162,6 +162,7 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 | Method | Path | Summary |
 | --- | --- | --- |
 | GET | `/api/v1/reviews` | List Reviews |
+| GET | `/api/v1/reviews/count` | Count Reviews |
 | GET | `/api/v1/reviews/mode` | Read Review Mode |
 | PUT | `/api/v1/reviews/mode` | Write Review Mode |
 | GET | `/api/v1/reviews/{proposal_id}` | Get Review |

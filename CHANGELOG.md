@@ -11,6 +11,18 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Added
+- The review API says what the caller may do with each proposal (`actions`), who wrote the older statement of a dispute
+  and when, and how many proposals wait for the caller in all knowledge bases (`GET /api/v1/reviews/count`). Lists can
+  be paged with `before`, and `status=decided` returns everything that was decided.
+- `POST /api/v1/reviews/{id}/accept` with `"wait": false` answers before the language model is done.
+
+### Fixed
+- With **Supersede updates** on, "Tom Beck replaced Ana Roth as CEO of Zephyr" was taken for a past event, so
+  "The CEO of Zephyr is Ana Roth" stayed. It is replaced now, but only if it names the same person.
+- Approving with a language model that took longer than ten minutes counted as interrupted. A second person could then
+  approve it again and undo the first approval while it was still being written.
+
 ## [0.6.0] - 2026-12-23
 
 A person can review what agents want to remember, and SpAIder starts without Docker. Outdated and deleted facts

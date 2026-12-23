@@ -19,20 +19,23 @@ can be undone (see ``changes``).
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
 import unicodedata
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import HTTPException, status
 
 from app.core.authorship import Author
-from app.core.authz import Action, Principal, authorize, can
+from app.core.authz import Action, Principal, accessible_kbs, authorize, can
 from app.core.hashing import hash_embed
+from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
 from app.core.review_mode import ReviewMode, get_review_mode
 from app.models.schemas import GraphPayload
@@ -50,11 +53,17 @@ OPEN, APPLYING, ACCEPTED, REJECTED, REVERTED, KEPT_BOTH, OUTDATED, AUTOMATIC = (
     "open", "applying", "accepted", "rejected", "reverted", "kept_both", "outdated", "automatic"
 )
 STATUSES = (OPEN, APPLYING, ACCEPTED, REJECTED, REVERTED, KEPT_BOTH, OUTDATED, AUTOMATIC)
+# What a list can be asked for besides a single status.
+GROUPS = {OPEN: (OPEN, APPLYING), "decided": (ACCEPTED, REJECTED, REVERTED, KEPT_BOTH, OUTDATED), "all": STATUSES}
+
+_UNDOABLE = (ACCEPTED,)
+_UNDOABLE_DISPUTE = (ACCEPTED, REJECTED, KEPT_BOTH, AUTOMATIC)
 
 MAX_CONTENT_CHARS = 5_000_000
 MAX_OPEN_PER_AUTHOR = 500
 # An approval interrupted by a restart can be made again after this long.
 _CLAIM_EXPIRES = timedelta(minutes=10)
+_CLAIM_RENEWED_EVERY = 60.0
 _RELATED = 5
 _RELATED_MIN_SCORE = 0.3
 _RELATED_MAX_SENTENCES = 12
@@ -273,13 +282,75 @@ async def record_replacement(
 _EDGES = """
 UNWIND $ids AS edge_id
 MATCH (a:SpaiderNode {agent_id: $kb})-[r:RELATION {id: edge_id, agent_id: $kb}]->(b:SpaiderNode)
-WHERE NOT coalesce(r.superseded, false) AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
+WHERE $retired OR NOT coalesce(r.superseded, false)
+  AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
 RETURN r.id AS edge_id, a.label AS subj, b.label AS obj, coalesce(r.relation, 'RELATED') AS rel,
        // This edge stands for a fact that has no relation.
        CASE WHEN r.relation = 'MENTIONS' THEN a.description END AS fact,
        coalesce(r.properties, '{}') AS props, coalesce(r.episode_ids, []) AS episode_ids,
        coalesce(r.recorded_at, r.created_at) AS recorded_at, r.author_id AS written_by
 """
+
+
+# A dispute is over once either side is gone.
+_BOTH_SIDES_STAND = """
+EXISTS {
+    MATCH (a)-[r:RELATION {id: p.new_edge_id}]->() WHERE NOT coalesce(r.superseded, false)
+      AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
+} AND EXISTS {
+    MATCH (a)-[r:RELATION]->() WHERE r.id IN p.old_edge_ids AND NOT coalesce(r.superseded, false)
+      AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
+}
+"""
+
+
+def _may_settle(principal: Principal, proposal: dict, mode: ReviewMode) -> bool:
+    """Whether someone who may decide here may decide this one. ``_COUNT`` asks the same of the database."""
+    if proposal.get("created_by") != principal.id or principal.is_org_admin or principal.insecure:
+        return True
+    # Whoever could have replaced the old statement may say what they meant.
+    return bool(proposal.get("unsure")) and mode is not ReviewMode.EVERYONE
+
+
+_COUNT = f"""
+MATCH (kb:SystemAgent) WHERE $kbs IS NULL OR kb.agent_id IN $kbs
+MATCH (p:Proposal {{agent_id: kb.agent_id}})
+WHERE p.status IN ['open', 'applying'] AND p.clearance <= $clearance AND (
+    // Cut off by a restart, so someone has to look again.
+    p.status = 'applying' AND p.claimed_at < $expired
+    OR p.status = 'open' AND ($admin OR p.created_by IS NULL OR p.created_by <> $me
+                              OR coalesce(p.unsure, false) AND coalesce(kb.review_mode, 'off') <> 'everyone')
+       AND (p.kind <> 'dispute' OR {_BOTH_SIDES_STAND}))
+RETURN p.agent_id AS agent_id, count(p) AS waiting ORDER BY agent_id
+"""
+
+
+def _expired() -> str:
+    """A claim from before this was given up."""
+    return (datetime.now(timezone.utc) - _CLAIM_EXPIRES).isoformat()
+
+
+def _interrupted(proposal: dict) -> bool:
+    """Whether a decision was cut off, so that it can be made again."""
+    return proposal["status"] == APPLYING and (proposal.get("claimed_at") or "") < _expired()
+
+
+def _actions(principal: Principal, proposal: dict, decides: bool, mode: ReviewMode) -> list[str]:
+    """What the caller may do with a proposal as it is now, by the name of the route."""
+    if not decides:
+        return []
+    state, dispute, actions = proposal["status"], proposal["kind"] == DISPUTE, []
+    cut_off = _interrupted(proposal)
+    if _may_settle(principal, proposal, mode):
+        if state == OPEN:
+            actions += ["accept", "reject"] + (["keep-both"] if dispute else [])
+        elif cut_off and not dispute:
+            actions.append("accept")
+    if cut_off or state in (_UNDOABLE_DISPUTE if dispute else _UNDOABLE):
+        actions.append("revert")
+    if state not in (OPEN, APPLYING) and not proposal.get("erased"):
+        actions.append("erase")
+    return actions
 
 
 def _shorten(view: dict) -> dict:
@@ -322,44 +393,60 @@ class ReviewService:
         proposal, decides = await self._load(principal, proposal_id)
         if not decides:
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only a person with edit rights can decide this.")
-        if proposal.get("created_by") == principal.id and not (principal.is_org_admin or principal.insecure):
-            alone = proposal.get("unsure") and (
-                await get_review_mode(self._driver, proposal["agent_id"]) is not ReviewMode.EVERYONE
-            )
-            if not alone:
-                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="A proposal needs a second person to decide it.")
+        if not _may_settle(principal, proposal, await get_review_mode(self._driver, proposal["agent_id"])):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="A proposal needs a second person to decide it.")
         return proposal
 
     # Reading
 
     async def list_for(
-        self, principal: Principal, agent_id: str, *, wanted: Optional[str] = OPEN, limit: int = 100
-    ) -> list[dict]:
+        self, principal: Principal, agent_id: str, *, wanted: str = OPEN, limit: int = 100, before: Optional[str] = None
+    ) -> dict:
+        """One page, newest first. ``before`` is the id of the last entry of the page above."""
         await authorize(principal, agent_id, Action.READ)
+        decides = await self._may_decide(principal, agent_id)
         await self._close_settled_disputes(agent_id)
         rows = await _rows(
             self._driver,
             """
+            OPTIONAL MATCH (last:Proposal {id: $before, agent_id: $kb})
+            WITH last WHERE $before IS NULL OR last IS NOT NULL
             MATCH (p:Proposal {agent_id: $kb})
-            WHERE ($status IS NULL OR p.status = $status OR ($status = 'open' AND p.status = 'applying'))
-              AND p.clearance <= $clearance
-              AND ($all OR p.created_by = $me)
-            RETURN properties(p) AS p ORDER BY p.created_at DESC LIMIT $limit
+            WHERE p.status IN $statuses AND p.clearance <= $clearance AND ($all OR p.created_by = $me)
+              AND (last IS NULL OR p.created_at < last.created_at OR p.created_at = last.created_at AND p.id < last.id)
+            RETURN properties(p) AS p ORDER BY p.created_at DESC, p.id DESC LIMIT $limit
             """,
-            kb=agent_id, status=wanted, clearance=principal.clearance_level, me=principal.id, limit=limit,
-            all=await self._may_decide(principal, agent_id),
+            kb=agent_id, statuses=list(GROUPS.get(wanted, (wanted,))), clearance=principal.clearance_level,
+            me=principal.id, limit=limit + 1, all=decides, before=before,
         )
-        proposals = [row["p"] for row in rows]
-        names = await self._names([item.get("created_by") for item in proposals])
-        return [_shorten(await self._view(item, names)) for item in proposals]
+        proposals = [row["p"] for row in rows[:limit]]
+        names = await self._names([item.get(key) for item in proposals for key in ("created_by", "decided_by")])
+        mode = await get_review_mode(self._driver, agent_id)
+        return {
+            "may_decide": decides,
+            "reviews": [
+                {**_shorten(await self._view(item, names)), "actions": _actions(principal, item, decides, mode)}
+                for item in proposals
+            ],
+            "more": len(rows) > limit,
+        }
+
+    async def count_waiting(self, principal: Principal) -> list[dict]:
+        """How many proposals wait for the caller, by knowledge base. Those of others only, where that is the rule."""
+        kbs = await accessible_kbs(principal, Action.MANAGE)
+        if kbs is not None and principal.kind == "user":
+            kbs = list({*kbs, *(await accessible_kbs(principal, Action.EDIT) or [])})
+        return await _rows(
+            self._driver, _COUNT, kbs=kbs, clearance=principal.clearance_level, me=principal.id,
+            admin=principal.is_org_admin or principal.insecure, expired=_expired(),
+        )
 
     async def get(self, principal: Principal, proposal_id: str) -> dict:
         proposal, decides = await self._load(principal, proposal_id)
         if proposal["kind"] == DISPUTE:
             await self._close_settled_disputes(proposal["agent_id"])
             proposal, decides = await self._load(principal, proposal_id)
-        people = [proposal.get("created_by"), proposal.get("decided_by")]
-        view = await self._view(proposal, await self._names(people))
+        view = await self._answer(principal, proposal, decides)
         if decides and proposal["status"] == OPEN and proposal["kind"] != DISPUTE:
             related = await self._related(proposal, principal)
             view["related"] = [{key: value for key, value in item.items() if key != "wording"} for item in related]
@@ -400,6 +487,25 @@ class ReviewService:
             ids=[item for item in ids if item],
         )
         return {row["id"]: row["name"] for row in rows if row["name"]}
+
+    async def _answer(self, principal: Principal, proposal: dict, decides: bool = True) -> dict:
+        """A single proposal, as the caller may see and use it."""
+        view = await self._view(proposal, await self._names([proposal.get("created_by"), proposal.get("decided_by")]))
+        mode = await get_review_mode(self._driver, proposal["agent_id"])
+        view["actions"] = _actions(principal, proposal, decides, mode)
+        if decides and proposal["kind"] == DISPUTE:
+            view["against_written"] = await self._written(proposal, view["against"])
+        return view
+
+    async def _written(self, proposal: dict, texts: list[str]) -> list[dict]:
+        """Who wrote the older statements, and when, in the order of ``texts``. Unknown for those from before 0.6."""
+        rows = {visible(row["text"]): row for row in await self._statements(proposal, retired=True)}
+        names = await self._names([row["written_by"] for row in rows.values()])
+        found = [rows.get(text, {}) for text in texts]
+        return [
+            {"by": (by := row.get("written_by")), "by_name": names.get(by or ""), "at": row.get("recorded_at")}
+            for row in found
+        ]
 
     async def _view(self, proposal: dict, names: dict[str, str]) -> dict:
         view = {
@@ -482,28 +588,25 @@ class ReviewService:
     async def _disputed(self, proposal: dict) -> tuple[list[dict], list[dict]]:
         """The new statement and those it contradicts, as far as they are still current."""
 
-        async def read(ids: list[str]) -> list[dict]:
-            rows = await _rows(self._driver, _EDGES, kb=proposal["agent_id"], ids=ids)
-            return [
-                {**row, "text": row["fact"] or edge_text(row["props"], row["subj"], row["obj"], row["rel"])}
-                for row in rows
-            ]
+        return await self._statements(proposal, [proposal["new_edge_id"]]), await self._statements(proposal)
 
-        return await read([proposal["new_edge_id"]]), await read(list(proposal["old_edge_ids"]))
+    async def _statements(
+        self, proposal: dict, ids: Optional[list[str]] = None, *, retired: bool = False
+    ) -> list[dict]:
+        """The statements behind these relations, by default the older ones of a dispute."""
+        rows = await _rows(
+            self._driver, _EDGES, kb=proposal["agent_id"], ids=ids or list(proposal["old_edge_ids"]), retired=retired
+        )
+        return [
+            {**row, "text": row["fact"] or edge_text(row["props"], row["subj"], row["obj"], row["rel"])} for row in rows
+        ]
 
     async def _close_settled_disputes(self, agent_id: str) -> None:
         """Nothing is left to decide once either side is gone."""
         await _rows(
             self._driver,
-            """
-            MATCH (p:Proposal {agent_id: $kb, kind: 'dispute', status: 'open'})
-            WHERE NOT EXISTS {
-                MATCH (a)-[r:RELATION {id: p.new_edge_id}]->() WHERE NOT coalesce(r.superseded, false)
-                  AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
-            } OR NOT EXISTS {
-                MATCH (a)-[r:RELATION]->() WHERE r.id IN p.old_edge_ids AND NOT coalesce(r.superseded, false)
-                  AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
-            }
+            f"""
+            MATCH (p:Proposal {{agent_id: $kb, kind: 'dispute', status: 'open'}}) WHERE NOT ({_BOTH_SIDES_STAND})
             SET p.status = 'outdated', p.decided_at = $now
             """,
             kb=agent_id, now=_now(),
@@ -527,7 +630,7 @@ class ReviewService:
             RETURN properties(p) AS p
             """,
             id=proposal["id"], expected=list(expected), fields=fields, claim=fields.get("status") == APPLYING,
-            stale=(datetime.now(timezone.utc) - _CLAIM_EXPIRES).isoformat(),
+            stale=_expired(),
         )
         if not rows:
             current = await _rows(self._driver, "MATCH (p:Proposal {id: $id}) RETURN p.status AS s", id=proposal["id"])
@@ -537,9 +640,29 @@ class ReviewService:
 
     async def _claim(self, proposal: dict, expected: str) -> None:
         """Hold the proposal while its changes are made. Clears what an interrupted attempt left behind."""
-        await self._move(proposal, (expected,), {"status": APPLYING, "claimed_at": _now()})
+        await self._move(proposal, (expected,), {"status": APPLYING, "claimed_at": _now(), "error": None})
         if proposal["status"] == APPLYING:
             await undo(self._driver, proposal["agent_id"], decision=proposal["id"])
+
+    @asynccontextmanager
+    async def _holding(self, proposal: dict):
+        """Renew the claim while a slow model is at work, or a second person could decide in the meantime."""
+        async def renew() -> None:
+            while True:
+                await asyncio.sleep(_CLAIM_RENEWED_EVERY)
+                try:
+                    await _rows(
+                        self._driver, "MATCH (p:Proposal {id: $id, status: 'applying'}) SET p.claimed_at = $now",
+                        id=proposal["id"], now=_now(),
+                    )
+                except Exception as exc:  # noqa: BLE001 — there are nine more attempts before it expires
+                    logger.warning("Claim on proposal %s not renewed: %s", proposal["id"], type(exc).__name__)
+
+        task = asyncio.create_task(renew())
+        try:
+            yield
+        finally:
+            task.cancel()
 
     @staticmethod
     def _decision(principal: Principal, new_status: str, via: Optional[str], reason: Optional[str] = None) -> dict:
@@ -549,9 +672,14 @@ class ReviewService:
         }
 
     async def accept(
-        self, principal: Principal, proposal_id: str, *, replaces: Optional[list[str]] = None, via: Optional[str] = None
+        self, principal: Principal, proposal_id: str, *, replaces: Optional[list[str]] = None,
+        via: Optional[str] = None, wait: bool = True,
     ) -> dict:
-        """Write the proposal. ``replaces`` names statements that are no longer true with it."""
+        """Write the proposal. ``replaces`` names statements that are no longer true with it.
+
+        Without ``wait`` the answer comes as soon as nothing stands in the way, and
+        the status says when it is done: accepted, or open again with an ``error``.
+        """
         proposal = await self._load_to_decide(principal, proposal_id)
         if proposal["kind"] == DISPUTE:
             if replaces:
@@ -561,10 +689,26 @@ class ReviewService:
             return await self._settle(principal, proposal, new_wins=True, via=via)
         outdated = await self._resolve_replaced(principal, proposal, replaces or [])
         await self._claim(proposal, OPEN)
+        applying = self._apply(principal, proposal, outdated, via)
+        if wait:
+            return await applying
+        spawn(self._in_background(applying, proposal["id"]), name=f"review-{proposal['id']}")
+        return await self._answer(principal, {**proposal, "status": APPLYING, "claimed_at": _now(), "error": None})
+
+    @staticmethod
+    async def _in_background(applying, proposal_id: str) -> None:
         try:
-            written = await self._write(principal, proposal)
-            for text, found in outdated:
-                await self._retire_text(principal, proposal, text, found, written)
+            await applying
+        except HTTPException as exc:
+            # The proposal is open again and says why.
+            logger.warning("Proposal %s was not accepted: %s", proposal_id, exc.status_code)
+
+    async def _apply(self, principal: Principal, proposal: dict, outdated: list, via: Optional[str]) -> dict:
+        try:
+            async with self._holding(proposal):
+                written = await self._write(principal, proposal)
+                for text, found in outdated:
+                    await self._retire_text(principal, proposal, text, found, written)
         except BaseException as exc:
             await undo(self._driver, proposal["agent_id"], decision=proposal["id"])
             # The message may quote the text or a key, so keep only its type.
@@ -594,7 +738,7 @@ class ReviewService:
         )
         await bump_cache_generation(proposal["agent_id"])
         await _audit(self._driver, proposal, "review_accepted", principal.id, via=via)
-        return await self._view(updated, await self._names([proposal.get("created_by"), principal.id]))
+        return await self._answer(principal, updated)
 
     async def reject(
         self, principal: Principal, proposal_id: str, *, reason: Optional[str] = None, via: Optional[str] = None
@@ -604,7 +748,7 @@ class ReviewService:
             return await self._settle(principal, proposal, new_wins=False, via=via, reason=reason)
         updated = await self._move(proposal, (OPEN,), self._decision(principal, REJECTED, via, reason))
         await _audit(self._driver, proposal, "review_rejected", principal.id, via=via)
-        return await self._view(updated, await self._names([proposal.get("created_by"), principal.id]))
+        return await self._answer(principal, updated)
 
     async def keep_both(self, principal: Principal, proposal_id: str, *, via: Optional[str] = None) -> dict:
         """The two statements do not contradict each other after all."""
@@ -614,7 +758,7 @@ class ReviewService:
         updated = await self._move(proposal, (OPEN,), self._decision(principal, KEPT_BOTH, via))
         await self._mark_disputed(proposal, False)
         await _audit(self._driver, proposal, "review_kept_both", principal.id, via=via)
-        return await self._view(updated, await self._names([proposal.get("created_by"), principal.id]))
+        return await self._answer(principal, updated)
 
     async def revert(self, principal: Principal, proposal_id: str, *, via: Optional[str] = None) -> dict:
         """Undo a decision. A dispute is open again afterwards; anything else is closed."""
@@ -622,8 +766,7 @@ class ReviewService:
         if not decides:
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only a person with edit rights can undo this.")
         dispute = proposal["kind"] == DISPUTE
-        decided = (ACCEPTED, REJECTED, KEPT_BOTH, AUTOMATIC, APPLYING) if dispute else (ACCEPTED, APPLYING)
-        if proposal["status"] not in decided:
+        if proposal["status"] not in (*(_UNDOABLE_DISPUTE if dispute else _UNDOABLE), APPLYING):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 detail=f"There is nothing to undo: this proposal is {proposal['status'].replace('_', ' ')}.",
@@ -647,7 +790,7 @@ class ReviewService:
         )
         await bump_cache_generation(proposal["agent_id"])
         await _audit(self._driver, proposal, "review_reverted", principal.id, via=via)
-        return await self._view(updated, await self._names([proposal.get("created_by"), principal.id]))
+        return await self._answer(principal, updated)
 
     async def erase(self, principal: Principal, proposal_id: str) -> None:
         """Delete the text of a decided proposal. That it was decided, and by whom, stays."""
@@ -871,9 +1014,10 @@ class ReviewService:
         await _audit(
             self._driver, proposal, "review_accepted" if new_wins else "review_rejected", principal.id, via=via
         )
-        view = await self._view(updated, await self._names([proposal.get("created_by"), principal.id]))
+        view = await self._answer(principal, updated)
         view["statements"] = [visible(item["text"]) for item in new]
         view["against"] = [visible(item["text"]) for item in old]
+        view["against_written"] = await self._written(proposal, view["against"])
         return view
 
     async def _mark_disputed(self, proposal: dict, disputed: bool) -> None:
