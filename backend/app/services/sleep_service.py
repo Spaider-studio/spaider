@@ -30,7 +30,7 @@ from app.core.review_mode import ReviewMode, get_review_mode
 from app.lib.consolidation import _fuse_agent_duplicates
 from app.lib.litellm_retry import acompletion_with_retry, track_tokens
 from app.services import recall_ranker
-from app.services.supersession import resolve_supersession
+from app.services.supersession import resolve_supersession, supersedes
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ PROTECTED_TYPES = ["FACT", "IMAGE", "LESSON", "SKILL"]
 _REVIEWED = {"created": 0, "skipped": "this knowledge base reviews new statements"}
 _MAX_EXTRACT_ATTEMPTS = 3
 _BACKOFF_BASE_SECONDS = 300
+_FACTS_PER_RUN = 5000
 _OUTAGE_MARKERS = (
     "connection", "timeout", "timed out", "rate limit", "ratelimit", "unavailable", "overloaded",
     "authentication", "api key", "quota", "502", "503", "504", "529", "401", "429",
@@ -343,8 +344,55 @@ class SleepOrchestrator:
 
     # ── 2. Contradictions ─────────────────────────────────────────────────
 
+    async def _facts_without_relation(self, agent_id: str) -> list[dict]:
+        """Unchecked facts that no relation speaks for, oldest first.
+
+        The others are marked on the way, so that the next run starts after them.
+        """
+        facts = await self._rows(
+            """
+            MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'})
+            WHERE f.contradiction_checked IS NULL AND NOT coalesce(f.superseded, false)
+            WITH f ORDER BY f.created_at LIMIT $limit
+            OPTIONAL MATCH (f)-[m:RELATION {relation: 'MENTIONS'}]->()
+            WITH f, head(collect(m)) AS m
+            RETURN f.id AS fact, f.episode_id AS episode, f.created_at AS written_at, m IS NOT NULL AS linked,
+                   coalesce(m.recorded_at, m.created_at) AS at,
+                   {id: m.author_id, clearance: m.author_clearance, can_edit: m.author_can_edit} AS author
+            ORDER BY written_at
+            """,
+            kb=agent_id, limit=_FACTS_PER_RUN,
+        )
+        if not facts:
+            return []
+        relations = await self._rows(
+            """
+            MATCH (:SpaiderNode {agent_id: $kb})-[r:RELATION {agent_id: $kb}]->()
+            WHERE coalesce(r.relation, '') <> 'MENTIONS'
+            RETURN DISTINCT r.episode_ids AS episodes, r.created_at AS written_at
+            """,
+            kb=agent_id,
+        )
+        episodes = {episode for row in relations for episode in row["episodes"] or []}
+        # Before 0.6 only the time shows what was written together.
+        unnamed = {row["written_at"] for row in relations if row["episodes"] is None}
+        times = {row["written_at"] for row in relations}
+
+        def spoken_for(fact: dict) -> bool:
+            if fact["episode"] is None:
+                return fact["written_at"] in times
+            return fact["episode"] in episodes or fact["written_at"] in unnamed
+
+        left = [fact for fact in facts if fact["linked"] and not spoken_for(fact)]
+        waiting = {fact["fact"] for fact in left}
+        await self._run(
+            "MATCH (f:SpaiderNode {agent_id: $kb}) WHERE f.id IN $ids SET f.contradiction_checked = true",
+            kb=agent_id, ids=[fact["fact"] for fact in facts if fact["fact"] not in waiting],
+        )
+        return left[: settings.sleep_contradictions_batch]
+
     async def _pass_contradictions(self, agent_id: str) -> dict:
-        """Catch edges the ingest-time pass missed, oldest first.
+        """Catch statements the ingest-time pass missed, oldest first.
 
         Order matters: a newer fact has to see its predecessors already settled,
         or the later of two updates could be judged before the earlier one.
@@ -357,15 +405,26 @@ class SleepOrchestrator:
               AND coalesce(r.relation, '') <> 'MENTIONS'
             RETURN r.id AS id, r.relation AS relation, a.id AS source, b.id AS target,
                    a.label AS subject, b.label AS object, coalesce(r.properties, '{}') AS properties,
-                   {id: r.author_id, clearance: r.author_clearance, can_edit: r.author_can_edit} AS author
-            ORDER BY coalesce(r.recorded_at, r.created_at) LIMIT $limit
+                   {id: r.author_id, clearance: r.author_clearance, can_edit: r.author_can_edit} AS author,
+                   coalesce(r.recorded_at, r.created_at) AS at
+            ORDER BY at LIMIT $limit
             """,
             kb=agent_id,
             limit=settings.sleep_contradictions_batch,
         )
+        if await supersedes(self._driver, agent_id):
+            rows += await self._facts_without_relation(agent_id)
+        rows = sorted(rows, key=lambda row: str(row["at"]))[: settings.sleep_contradictions_batch]
         superseded = 0
         for row in rows:
             self._lease.ensure_held()
+            origin = Origin(author=Author.from_dict(row["author"]))
+            if row.get("fact"):
+                fact = SimpleNamespace(id=row["fact"], type="FACT")
+                superseded += await resolve_supersession(
+                    self._driver, agent_id, SimpleNamespace(nodes=[fact], edges=[], _origin=origin)
+                )
+                continue
             props = json.loads(row["properties"]) if isinstance(row["properties"], str) else row["properties"]
             props = {"source_text": f"{row['subject']} {row['relation']} {row['object']}", **(props or {})}
             edge = SimpleNamespace(
@@ -375,7 +434,6 @@ class SleepOrchestrator:
                 target_id=row["target"],
                 properties=props,
             )
-            origin = Origin(author=Author.from_dict(row["author"]))
             superseded += await resolve_supersession(
                 self._driver, agent_id, SimpleNamespace(edges=[edge], _origin=origin)
             )

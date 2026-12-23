@@ -273,8 +273,10 @@ async def record_replacement(
 _EDGES = """
 UNWIND $ids AS edge_id
 MATCH (a:SpaiderNode {agent_id: $kb})-[r:RELATION {id: edge_id, agent_id: $kb}]->(b:SpaiderNode)
-WHERE NOT coalesce(r.superseded, false)
+WHERE NOT coalesce(r.superseded, false) AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
 RETURN r.id AS edge_id, a.label AS subj, b.label AS obj, coalesce(r.relation, 'RELATED') AS rel,
+       // This edge stands for a fact that has no relation.
+       CASE WHEN r.relation = 'MENTIONS' THEN a.description END AS fact,
        coalesce(r.properties, '{}') AS props, coalesce(r.episode_ids, []) AS episode_ids,
        coalesce(r.recorded_at, r.created_at) AS recorded_at, r.author_id AS written_by
 """
@@ -482,7 +484,10 @@ class ReviewService:
 
         async def read(ids: list[str]) -> list[dict]:
             rows = await _rows(self._driver, _EDGES, kb=proposal["agent_id"], ids=ids)
-            return [{**row, "text": edge_text(row["props"], row["subj"], row["obj"], row["rel"])} for row in rows]
+            return [
+                {**row, "text": row["fact"] or edge_text(row["props"], row["subj"], row["obj"], row["rel"])}
+                for row in rows
+            ]
 
         return await read([proposal["new_edge_id"]]), await read(list(proposal["old_edge_ids"]))
 
@@ -493,9 +498,11 @@ class ReviewService:
             """
             MATCH (p:Proposal {agent_id: $kb, kind: 'dispute', status: 'open'})
             WHERE NOT EXISTS {
-                MATCH ()-[r:RELATION {id: p.new_edge_id}]->() WHERE NOT coalesce(r.superseded, false)
+                MATCH (a)-[r:RELATION {id: p.new_edge_id}]->() WHERE NOT coalesce(r.superseded, false)
+                  AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
             } OR NOT EXISTS {
-                MATCH ()-[r:RELATION]->() WHERE r.id IN p.old_edge_ids AND NOT coalesce(r.superseded, false)
+                MATCH (a)-[r:RELATION]->() WHERE r.id IN p.old_edge_ids AND NOT coalesce(r.superseded, false)
+                  AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
             }
             SET p.status = 'outdated', p.decided_at = $now
             """,
@@ -699,7 +706,8 @@ class ReviewService:
         origin = outcome.payload._origin
         result = outcome.result
         return {
-            "edges": edges,
+            # Without a relation, one of the others stands for the statement in a dispute.
+            "edges": edges or [edge.id for edge in outcome.payload.edges],
             "episodes": [origin.episode_id] if origin and origin.episode_id else [],
             "cause": (edges or facts or [node.id for node in outcome.payload.nodes] or [proposal["id"]])[0],
             "counts": {

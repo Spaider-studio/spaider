@@ -13,6 +13,9 @@ import pytest
 from app.api.v1 import ingest as ingest_module
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services import supersession
+from app.services.graph_service import get_graph_service
+from app.services.ingest_pipeline import IngestPipeline
+from app.services.sleep_service import SleepOrchestrator
 from app.services.supersession import leaves_no_doubt
 from tests.core.test_retired_facts import NEW, OLD, _facts, _recall, _rows, _settle, judge  # noqa: F401
 from tests.core.test_reviews import reviewed  # noqa: F401
@@ -30,6 +33,10 @@ _LISTS = [
     ("The owner of the billing service is Team Falcon.", "The owner of the search service is Team Falcon.", "Team Falcon"),
     ("Zephyr is headquartered in Lisbon.", "Borealis is headquartered in Lisbon.", "Lisbon"),
     ("Priya Nair is the CEO of Zephyr.", "Lena Ortiz is also a CEO of Zephyr.", "Zephyr"),
+    ("Jon Pell is a member of the Vex team.", "Mira Holt is now a member of the Vex team.", "Vex team"),
+    ("Orlo is a customer of Vexa.", "Brint is now a customer of Vexa.", "Vexa"),
+    ("Orlo ist Kunde von Vexa.", "Brint ist jetzt Kunde von Vexa.", "Vexa"),
+    ("Vexa uses Postgres.", "Vexa now uses Redis.", "Vexa"),
 ]
 _UPDATES = [
     (OLD, NEW, "Zephyr"),
@@ -39,6 +46,8 @@ _UPDATES = [
     ("Zephyr is headquartered in Lisbon.", "Zephyr is headquartered in Berlin.", "Zephyr"),
     ("Payments run on Postgres.", "Payments now run on MySQL.", "Payments"),
     ("Dana works at Zephyr.", "Dana moved to Borealis.", "Dana"),
+    ("Vexa is headquartered in Rome.", "Vexa moved its headquarters to Oslo.", "Vexa"),
+    ("Vexa sitzt in Rom.", "Vexa hat seinen Hauptsitz nach Oslo verlegt.", "Vexa"),
     ("Der Status von Projekt Umbra ist aktiv.", "Der Status von Projekt Umbra ist beendet.", "Projekt Umbra"),
     ("Das Team nutzt Jenkins.", "Das Team nutzt Jenkins nicht mehr.", "Team"),
 ]
@@ -156,3 +165,169 @@ async def test_deleting_a_fact_leaves_the_record_without_its_text(direct):
     assert (await direct.call("DELETE", f"/node/{fact}", agent_id=direct.kb["id"])).status_code == 200
     proposals = str(await _rows(direct.world, "MATCH (p:Proposal {agent_id: $kb}) RETURN properties(p) AS p", kb=direct.kb["id"]))
     assert "Idris" not in proposals and "automatic" in proposals
+
+
+# ── Facts without a relation ──────────────────────────────────────────────
+
+FALCON = "The owner of the billing service is Team Falcon."
+HERON = "The owner of the billing service is Team Heron."
+ACTIVE = "The status of Project Umbra is active."
+CANCELLED = "The status of Project Umbra is cancelled."
+
+
+class _NamesOnly:
+    """What a real model returns for such sentences: the things they name, and no relation between them.
+
+    ``related`` holds the sentences for which it does find one.
+    """
+
+    def __init__(self, *related):
+        self.related = related
+
+    async def extract(self, text, context=None):
+        names = re.findall(r"billing service|Project Umbra|Team \w+|Tarnok|English|Polish|Oslo|Priya Nair|Zephyr", text)
+        nodes = [Node(id=name.lower().replace(" ", "-"), label=name, type="CONCEPT", properties={}) for name in dict.fromkeys(names)]
+        edges = [
+            Edge(source_id=nodes[0].id, target_id=nodes[1].id, relation="OWNED_BY", properties={"source_text": text})
+        ] if text in self.related else []
+        return GraphPayload(nodes=nodes, edges=edges)
+
+
+@pytest.mark.parametrize(("old", "new"), [(FALCON, HERON), (ACTIVE, CANCELLED)])
+async def test_an_update_is_found_without_a_relation(direct, monkeypatch, old, new):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly())
+    await direct.ingest(old, who="editor", expect=200)
+    before = await direct.snapshot()
+    await direct.ingest(new, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {old: True, new: False}
+    await _settle(direct.world)
+    assert old not in (found := await direct.recall(new)) and new in found
+    (done,) = await direct.open(status="automatic")
+    assert done["statements"] == [new] and done["against"] == [old]
+
+    assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [old]
+    assert await _facts(direct.world, direct.kb) == {old: False, new: False}
+    changed = [item for item in before if item not in await direct.snapshot()]
+    assert all("MENTIONS" in item for item in changed) and len(changed) <= 1  # only marked as disputed
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [new] and waiting["against"] == [old]
+    await direct.decide(waiting["id"], "reject")
+    assert await _facts(direct.world, direct.kb) == {old: False, new: True}
+
+
+@pytest.mark.parametrize("related", [FALCON, HERON])
+async def test_it_does_not_matter_which_of_the_two_has_a_relation(direct, monkeypatch, related):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly(related))
+    for text in (FALCON, HERON):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {FALCON: True, HERON: False}
+    (done,) = await direct.open(status="automatic")
+    assert done["statements"] == [HERON] and done["against"] == [FALCON]
+
+
+async def test_a_fact_with_a_relation_is_shown_to_the_judge_once(direct, judge, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly(FALCON))
+    for text in (FALCON, HERON):
+        await direct.ingest(text, who="editor", expect=200)
+    (shown,) = [prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]
+    assert shown.count(FALCON) == 1
+
+
+@pytest.mark.parametrize(("answer", "left"), [
+    ("accept", {FALCON: True, HERON: False}), ("reject", {FALCON: False, HERON: True}),
+    ("keep-both", {FALCON: False, HERON: False}),
+])
+async def test_without_edit_rights_it_becomes_a_dispute(direct, monkeypatch, answer, left):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly())
+    await direct.ingest(FALCON, who="editor", expect=200)
+    await direct.ingest(HERON, expect=200)
+    assert await _facts(direct.world, direct.kb) == {FALCON: False, HERON: False}
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [HERON] and waiting["against"] == [FALCON]
+    await direct.decide(waiting["id"], answer)
+    assert await _facts(direct.world, direct.kb) == left and await direct.open() == []
+    await direct.decide(waiting["id"], "revert")
+    assert await _facts(direct.world, direct.kb) == {FALCON: False, HERON: False}
+
+
+async def test_approving_names_a_dispute_without_a_relation(reviewed, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly())
+    await reviewed.ingest("Tarnok supports English.", who="editor", expect=200)
+    view = await reviewed.decide(await reviewed.propose("Tarnok supports Polish."), "accept")
+    (waiting,) = await reviewed.open()
+    assert view["result"]["disputes"] == [waiting["id"]] and waiting["against"] == ["Tarnok supports English."]
+
+
+async def test_undoing_an_approval_brings_back_what_it_replaced(reviewed, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly())
+    await reviewed.ingest(FALCON, who="editor", expect=200)
+    view = await reviewed.decide(proposal := await reviewed.propose(HERON), "accept")
+    assert view["result"]["replaced"] == [FALCON] and view["result"]["disputes"] == []
+    assert await _facts(reviewed.world, reviewed.kb) == {FALCON: True, HERON: False}
+    await reviewed.decide(proposal, "revert")
+    assert await _facts(reviewed.world, reviewed.kb) == {FALCON: False}
+
+
+async def test_a_dispute_closes_when_one_side_is_gone(direct, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly())
+    await direct.ingest(FALCON, who="editor", expect=200)
+    await direct.ingest(HERON, expect=200)
+    await _rows(direct.world, "MATCH (f:SpaiderNode {description: $text}) SET f.superseded = true", text=FALCON)
+    assert await direct.open() == []
+
+
+async def test_a_longer_text_is_not_hidden_for_one_sentence(direct, judge, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly())
+    text = f"{FALCON} It was written in Oslo."
+    await direct.ingest(text, who="editor", expect=200)
+    await direct.ingest(HERON, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {text: False, HERON: False}
+    assert not [prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]
+
+
+async def test_what_the_author_may_not_read_stays_out_of_the_comparison(direct, judge, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly())
+    await direct.ingest(FALCON, who="editor", expect=200)
+    await _rows(direct.world, "MATCH (f:SpaiderNode {type: 'FACT'}) SET f.clearance_level = 4")
+    await direct.ingest(HERON, expect=200)
+    assert not [prompt for prompt in judge.prompts if FALCON in prompt]
+
+
+@pytest.mark.parametrize("related", [False, True])
+async def test_the_outdated_one_is_found_among_many(direct, judge, monkeypatch, related):
+    """The judge sees ten at most, so the ones most like the new sentence come first."""
+    others = [f"The billing service met Team {name} in Oslo." for name in "ABCDEFGHIJKLMNO"]
+    monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly(*([FALCON, HERON, *others] if related else [])))
+
+    async def only_owners(prompt):
+        if "is_state" in prompt:
+            return '{"is_state": false}'
+        return '{"superseded_ids": %s}' % str(re.findall(r"- id=([^:\s]+): The owner", prompt)).replace("'", '"')
+
+    monkeypatch.setattr(supersession, "_llm_json", only_owners)
+    for text in (FALCON, *others, HERON):
+        await direct.ingest(text, who="editor", expect=200)
+    facts = await _facts(direct.world, direct.kb)
+    assert facts.pop(FALCON) is True and not any(facts.values())
+
+
+async def test_the_sleep_cycle_finds_it_as_well(direct, judge, monkeypatch):
+    names = _NamesOnly()
+    monkeypatch.setattr(ingest_module, "_compressor", names)
+    monkeypatch.setattr(supersession.settings, "default_supersession", False)
+    await direct.call("POST", f"/agents/{direct.kb['id']}/supersession", supersede=False)
+    long = f"{FALCON} It was written in Oslo."
+    for text in (FALCON, HERON, long, NEW):
+        names.related = (NEW,)
+        await direct.ingest(text, who="editor", expect=200)
+    # As 0.5 wrote them.
+    await _rows(direct.world, "MATCH (n:SpaiderNode) REMOVE n.episode_id, n.author_id")
+    await _rows(direct.world, "MATCH ()-[r:RELATION]->() REMOVE r.episode_ids, r.author_id")
+    await direct.call("POST", f"/agents/{direct.kb['id']}/supersession", supersede=True)
+    graph = get_graph_service()
+    sleep = SleepOrchestrator(graph, pipeline=IngestPipeline(graph, names, None))
+    report = await sleep.run(direct.kb["id"], passes=("contradictions",))
+    assert await _facts(direct.world, direct.kb) == {FALCON: True, HERON: False, long: False, NEW: False}
+    assert report["passes"]["contradictions"]["checked"] == 4, report
+    report = await sleep.run(direct.kb["id"], passes=("contradictions",))
+    assert report["passes"]["contradictions"]["checked"] == 0, report

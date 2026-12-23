@@ -6,9 +6,9 @@ CEO, a headquarters, a person's employer), the prior fact is now stale but SpAId
 keeps both, so retrieval returns the contradiction and the reader guesses. This
 module resolves that at ingest:
 
-  1. For each new RELATION edge, find CANDIDATE prior edges structurally: same
-     relation type, sharing exactly one endpoint (so "same attribute, changed
-     value" is possible). This is a narrow, cheap Cypher filter.
+  1. For each new RELATION edge, or for the FACT itself if extraction found no
+     relation in it, find prior statements that share an entity. This is a cheap
+     Cypher filter, and those worded most alike go first.
   2. An LLM JUDGE says which candidates the new fact seems to replace. This is
      the semantic step that a purely structural rule cannot do: SpAIder's
      predicates are coarse (both "X is CEO" and "Y works here" extract as
@@ -39,6 +39,7 @@ import contextvars
 import json
 import logging
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -48,7 +49,7 @@ from app.core.kb_lock import kb_write_lock
 from app.lib.litellm_retry import acompletion_with_retry
 from app.services.audit_store import AuditStore
 from app.services.changes import RETIRE, ChangeLog
-from app.services.retirement import Statement, retire_statement
+from app.services.retirement import Statement, is_one_sentence, retire_statement
 
 logger = logging.getLogger(__name__)
 
@@ -66,27 +67,28 @@ _ONE_AT_A_TIME = {
 # "Priya is the CEO", where the thing is Zephyr.
 _AFTER_THE_THING = {**_ONE_AT_A_TIME, "owner": "owned by", "leader": None}
 _SAYS_IT_CHANGED = re.compile(
-    r"\b(?:now|no longer|not any ?more|anymore|moved (?:to|from)|replace[sd]|succeed(?:s|ed)|t(?:ook|akes) over|"
-    r"(?:switched|changed|migrated) (?:to|from)|became|instead of|from now on|as of|used to|formerly|"
-    r"jetzt|nun|nicht mehr|ab sofort|umgezogen|ersetzt|abgelöst|gewechselt|statt|früher)\b",
+    r"\b(?:now|no longer|not any ?more|anymore|replace[sd]|succeed(?:s|ed)|t(?:ook|akes) over|"
+    r"(?:moved|switched|changed|migrated) (?:[\w-]+ ){0,4}(?:to|from)|became|instead of|from now on|as of|used to|"
+    r"formerly|jetzt|nun|nicht mehr|ab sofort|umgezogen|verlegt|ersetzt|abgelöst|gewechselt|statt|früher)\b",
     re.IGNORECASE,
 )
 _ADDS_TO_A_LIST = re.compile(
     r"\b(?:also|too|as well|additionally|another|supports|supported|speaks|offers|an? (?:\w+ )?office|offices|"
-    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|büros?|niederlassung(?:en)?)\b",
+    r"uses|members?|customers?|clients?|partners?|"
+    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|büros?|niederlassung(?:en)?|"
+    r"mitglied(?:er)?|kund(?:en?|in(?:nen)?)|partner(?:in(?:nen)?)?)\b",
     re.IGNORECASE,
 )
 
 
-# Only strictly older edges are candidates. Edges written together share a
-# timestamp, so two facts from one document can never supersede each other, and
-# a slow judge for an older edge cannot retire a newer one.
+# Only strictly older statements are candidates. What was written together shares
+# a timestamp, so two facts from one document can never supersede each other, and
+# a slow judge for an older one cannot retire a newer one.
 #
-# Candidates share an entity endpoint with the new edge (either end), regardless
-# of the relation TYPE. This is deliberately broad: SpAIder's predicates are
-# inconsistent ("headquartered in" vs "relocated to"), so requiring the same
-# relation misses real updates. The LLM judge does the discrimination; this query
-# only narrows to "facts about a shared entity" and caps the count.
+# Candidates share an entity with the new statement, regardless of the relation
+# TYPE. This is deliberately broad: SpAIder's predicates are inconsistent
+# ("headquartered in" vs "relocated to"), so requiring the same relation misses
+# real updates. The LLM judge does the discrimination.
 _CANDIDATE_CYPHER = """
 MATCH ()-[new:RELATION {id: $new_id, agent_id: $aid}]->()
 WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
@@ -95,17 +97,62 @@ WHERE NOT coalesce(r.superseded, false)
   AND r.id <> $new_id
   AND coalesce(r.recorded_at, r.created_at, '') < new_at
   AND coalesce(r.relation, '') <> 'MENTIONS'
-  AND (a.id IN [$src, $tgt] OR b.id IN [$src, $tgt])
+  AND (a.id IN $about OR b.id IN $about)
   AND coalesce(a.clearance_level, 1) <= $clearance AND coalesce(b.clearance_level, 1) <= $clearance
 RETURN r.id AS edge_id, a.label AS subj, coalesce(r.relation, 'RELATED') AS rel,
        b.label AS obj, coalesce(r.properties, '{}') AS props,
        r.author_id AS written_by, coalesce(r.episode_ids, []) AS episode_ids,
        new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
-       [x IN [a, b] WHERE x.id IN [$src, $tgt] | x.label] AS shared,
+       [x IN [a, b] WHERE x.id IN $about | x.label] AS shared,
        CASE WHEN coalesce(a.clearance_level, 1) > coalesce(b.clearance_level, 1)
             THEN coalesce(a.clearance_level, 1) ELSE coalesce(b.clearance_level, 1) END AS clearance
-LIMIT $max
+ORDER BY size([word IN $words WHERE toLower(r.properties) CONTAINS word]) DESC, r.recorded_at DESC
+LIMIT $pool
 """
+
+# For "The owner of the billing service is Team Falcon" a model often returns the
+# two names and no relation between them. Then the FACT itself is compared, and
+# one of its MENTIONS edges stands for it, always the same one. A dispute, an
+# undo and the sleep cycle can treat that edge like any other.
+#
+# Whether relation ``r`` was extracted from the text of ``f``. Before 0.6 only
+# the time shows what was written together.
+_WRITTEN_WITH = """(f.episode_id IN r.episode_ids
+    OR (f.episode_id IS NULL OR r.episode_ids IS NULL) AND r.created_at = f.created_at)"""
+
+_FACT_CANDIDATES = f"""
+MATCH ()-[new:RELATION {{id: $new_id, agent_id: $aid}}]->()
+WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
+MATCH (f:SpaiderNode {{agent_id: $aid, type: 'FACT'}})-[m:RELATION {{relation: 'MENTIONS'}}]->(e:SpaiderNode)
+WHERE e.id IN $about AND e.agent_id = $aid
+  AND NOT coalesce(f.superseded, false)
+  AND coalesce(m.recorded_at, m.created_at, '') < new_at
+  AND size(f.description) <= $longest
+  AND coalesce(f.clearance_level, 1) <= $clearance AND coalesce(e.clearance_level, 1) <= $clearance
+WITH new, new_at, f, collect(DISTINCT e) AS shared, max(coalesce(m.recorded_at, m.created_at)) AS at
+ORDER BY size([word IN $words WHERE toLower(f.description) CONTAINS word]) DESC, at DESC LIMIT $pool
+WITH * WHERE NOT EXISTS {{
+    MATCH (e:SpaiderNode)-[r:RELATION {{agent_id: $aid}}]-()
+    WHERE e IN shared AND r.relation <> 'MENTIONS' AND {_WRITTEN_WITH}
+}}
+MATCH (f)-[m:RELATION {{relation: 'MENTIONS'}}]->()
+RETURN min(m.id) AS edge_id, f.description AS text, f.author_id AS written_by,
+       CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
+       new_at, coalesce(new.episode_ids, []) AS new_episode_ids, [e IN shared | e.label] AS shared,
+       reduce(top = coalesce(f.clearance_level, 1), e IN shared |
+              CASE WHEN coalesce(e.clearance_level, 1) > top THEN e.clearance_level ELSE top END) AS clearance
+"""
+
+_NEW_FACTS = """
+UNWIND $ids AS id
+MATCH (f:SpaiderNode {id: id, agent_id: $aid, type: 'FACT'})-[m:RELATION {relation: 'MENTIONS'}]->(e:SpaiderNode)
+WHERE NOT coalesce(f.superseded, false)
+RETURN f.id AS fact_id, f.description AS text, min(m.id) AS edge_id, collect(DISTINCT e.id) AS about
+"""
+
+# Read from the database by a rough comparison of the wording, before the exact one.
+_POOL = 50
+_LONGEST_FACT = 500
 
 _RETIRE_EDGES = """
 UNWIND $ids AS edge_id
@@ -130,6 +177,45 @@ def edge_text(props, subj: str, obj: str, rel: str) -> str:
             props = {}
     props = props or {}
     return (props.get("source_text") or props.get("description") or f"{subj} {rel} {obj}").strip()
+
+
+@dataclass(frozen=True)
+class _New:
+    """A statement that was just written. ``edge_id`` stands for it, and ``about`` are the entities in it."""
+
+    edge_id: str
+    text: str
+    about: list[str]
+
+
+def is_comparable(text: Optional[str]) -> bool:
+    """Whether a FACT says one thing. A longer text must not go out of date as a whole."""
+    return bool(text) and len(text) <= _LONGEST_FACT and is_one_sentence(text)
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
+
+
+async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]) -> list[dict]:
+    """The older statements that ``new`` may replace, most similar wording first."""
+    scope = {
+        "aid": agent_id, "new_id": new.edge_id, "about": new.about, "clearance": clearance_of(author),
+        "words": [word for word in _words(new.text) if len(word) > 2], "pool": _POOL,
+    }
+    async with driver.session() as session:
+        edges = await (await session.run(_CANDIDATE_CYPHER, **scope)).data()
+        facts = await (await session.run(_FACT_CANDIDATES, longest=_LONGEST_FACT, **scope)).data()
+    found = [{**row, "text": edge_text(row["props"], row["subj"], row["obj"], row["rel"])} for row in edges]
+    # The same sentence may have been written more than once, or be quoted by a relation of another text.
+    said = {frozenset(_words(item["text"])) for item in (*found, {"text": new.text})}
+    for row in facts:
+        words = frozenset(_words(row["text"]))
+        if is_comparable(row["text"]) and words not in said:
+            said.add(words)
+            found.append(row)
+    found.sort(key=lambda item: len(_words(item["text"]) & _words(new.text)), reverse=True)
+    return found[: settings.supersession_max_candidates]
 
 
 def _attributes(text: str, thing: str) -> set[str]:
@@ -369,6 +455,20 @@ async def _dispute(
     logger.info("supersession: %s leaves %d fact(s) for a person to decide", new_id, len(edge_ids))
 
 
+async def supersedes(driver, agent_id: str) -> bool:
+    """Whether this knowledge base wants the current state (working memory) or the full history (an archive)."""
+    try:
+        async with driver.session() as session:
+            res = await session.run(
+                "MATCH (a:SystemAgent {agent_id: $aid}) RETURN coalesce(a.supersede, $d) AS s",
+                aid=agent_id, d=settings.default_supersession,
+            )
+            rec = await res.single()
+        return bool(rec["s"]) if rec else settings.default_supersession
+    except Exception:  # noqa: BLE001
+        return settings.default_supersession
+
+
 async def resolve_supersession(driver, agent_id: str, resolved_payload, *, approved: bool = False) -> int:
     """Mark prior facts that the newly written edges supersede. Returns the count.
 
@@ -381,34 +481,32 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
 
     origin = getattr(resolved_payload, "_origin", None)
     author: Optional[Author] = origin.author if origin else None
-    # Per-agent gate: supersede is a memory-behaviour choice (archive keeps the
-    # full history and superseding would erase it; working memory wants the
-    # current state). Read the agent's flag, default from config.
-    try:
-        async with driver.session() as session:
-            res = await session.run(
-                "MATCH (a:SystemAgent {agent_id: $aid}) RETURN coalesce(a.supersede, $d) AS s",
-                aid=agent_id, d=settings.default_supersession,
-            )
-            rec = await res.single()
-        enabled = bool(rec["s"]) if rec else settings.default_supersession
-    except Exception:  # noqa: BLE001
-        enabled = settings.default_supersession
-    if not enabled:
+    if not await supersedes(driver, agent_id):
         return 0
 
     # Collect the knowledge edges worth checking (skip MENTIONS + text-less).
-    candidates_edges: list[tuple] = []  # (edge, new_text)
+    statements: list[_New] = []
+    related = False
     for edge in getattr(resolved_payload, "edges", []) or []:
         rel = getattr(edge, "relation", None)
         src = getattr(edge, "source_id", None)
         tgt = getattr(edge, "target_id", None)
         if not (rel and src and tgt) or rel == "MENTIONS":
             continue
+        related = True
         new_text = edge_text(getattr(edge, "properties", None) or {}, "", "", rel)
         if new_text:
-            candidates_edges.append((edge, new_text))
-    if not candidates_edges:
+            statements.append(_New(edge.id, new_text, [src, tgt]))
+    facts = [node.id for node in getattr(resolved_payload, "nodes", None) or [] if node.type == "FACT"]
+    if facts and not related:
+        try:
+            async with driver.session() as session:
+                rows = await (await session.run(_NEW_FACTS, aid=agent_id, ids=facts)).data()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("supersession could not read new facts: %s", type(exc).__name__)
+            return 0
+        statements = [_New(row["edge_id"], row["text"], row["about"]) for row in rows if is_comparable(row["text"])]
+    if not statements and not facts:
         return 0
 
     # A failed LLM call looks like "not a state update", so remember it, like any
@@ -427,8 +525,12 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
                     MATCH ()-[r:RELATION {id: edge_id, agent_id: $aid}]->()
                     SET r.contradiction_checked = true
                     """,
-                    ids=[edge.id for edge, _ in candidates_edges],
+                    ids=[new.edge_id for new in statements],
                     aid=agent_id,
+                )
+                await session.run(
+                    "MATCH (f:SpaiderNode {agent_id: $aid}) WHERE f.id IN $ids SET f.contradiction_checked = true",
+                    ids=facts, aid=agent_id,
                 )
         except Exception as exc:  # noqa: BLE001
             logger.warning("supersession could not mark edges checked: %s", type(exc).__name__)
@@ -442,7 +544,7 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
         async with llm_slots:
             return await call
 
-    unique_texts = list({t for _, t in candidates_edges})
+    unique_texts = list({new.text for new in statements})
     state_flags = await asyncio.gather(
         *[_limited(_is_state_update(t)) for t in unique_texts], return_exceptions=True
     )
@@ -450,48 +552,39 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
         t: (flag is True)  # a failed classification (Exception) → not a state
         for t, flag in zip(unique_texts, state_flags)
     }
-    state_edges = [(e, t) for (e, t) in candidates_edges if state_map.get(t)]
-    if not state_edges:
+    states = [new for new in statements if state_map.get(new.text)]
+    if not states:
         await _mark_checked()
         return 0
 
-    # Phase 2 — for each state edge, search candidates + judge + mark,
-    # CONCURRENTLY. Each edge uses its own Neo4j session, so the passes are
+    # Phase 2 — for each state assertion, search candidates + judge + mark,
+    # CONCURRENTLY. Each one uses its own Neo4j session, so the passes are
     # independent; wall time collapses from sum-of-calls to max-of-calls.
-    async def _process_edge(edge, new_text: str) -> int:
+    async def _process(new: _New) -> int:
         try:
-            async with driver.session() as session:
-                result = await session.run(
-                    _CANDIDATE_CYPHER,
-                    aid=agent_id, src=edge.source_id, tgt=edge.target_id,
-                    new_id=edge.id, max=settings.supersession_max_candidates,
-                    clearance=clearance_of(author),
-                )
-                candidates = [
-                    {**dict(r), "text": edge_text(r["props"], r["subj"], r["obj"], r["rel"])} async for r in result
-                ]
+            candidates = await _candidates(driver, agent_id, new, author)
             if not candidates:
                 return 0
-            superseded_ids = await _limited(_judge(new_text, candidates))
+            superseded_ids = await _limited(_judge(new.text, candidates))
             outdated = [c for c in candidates if c["edge_id"] in superseded_ids]
             allowed = [c for c in outdated if may_change(author, c["written_by"])]
-            retired = [c for c in allowed if leaves_no_doubt(new_text, c["text"], c["shared"])]
+            retired = [c for c in allowed if leaves_no_doubt(new.text, c["text"], c["shared"])]
             disputed = [c for c in outdated if c not in retired]
             if disputed:
                 await _dispute(
-                    driver, agent_id, edge.id, disputed, author, unsure=all(c in allowed for c in disputed)
+                    driver, agent_id, new.edge_id, disputed, author, unsure=all(c in allowed for c in disputed)
                 )
             if retired:
                 decision = None if approved else await record_replacement(
-                    driver, agent_id, edge.id, new_text, retired, author
+                    driver, agent_id, new.edge_id, new.text, retired, author
                 )
-                await retire(driver, agent_id, edge.id, retired, author, decision=decision)
+                await retire(driver, agent_id, new.edge_id, retired, author, decision=decision)
             return len(retired)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("supersession pass failed for edge %s: %s", getattr(edge, "id", "?"), exc)
+            logger.warning("supersession pass failed for edge %s: %s", new.edge_id, exc)
             failures.append(type(exc).__name__)
             return 0
 
-    counts = await asyncio.gather(*[_process_edge(e, t) for e, t in state_edges])
+    counts = await asyncio.gather(*[_process(new) for new in states])
     await _mark_checked()
     return sum(counts)
