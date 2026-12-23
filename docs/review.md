@@ -46,7 +46,7 @@ If **Supersede updates** is on for the knowledge base (off by default; a switch 
 
 - The author of the new fact may change the old one.
 - The wording leaves no doubt: the new sentence says that something changed ("now", "no longer", "moved to", "replaces"), or both state the same single-valued attribute of the same thing: its CEO (or another chief officer), headquarters, owner, status, version or deadline.
-- The new sentence does not sound like an addition ("also", "supports", "speaks", "has an office in").
+- The new sentence does not sound like an addition ("also", "supports", "uses", "has an office in", "is a member of").
 
 Otherwise both facts stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
 
@@ -59,7 +59,13 @@ spaider review undo 3f2a
 
 The wording rules know English and German. In other languages, almost every replacement becomes a dispute.
 
-**What the model still misses.** The rules catch replacements the model was wrong to suggest. They can't help with an update it does not suggest: then both facts stay current. Small models such as `gpt-4o-mini` miss some, mostly for owners and statuses. Two facts are also only compared if they share an entity. To be certain, name the old fact yourself with `--replaces`.
+**What the model still misses.** The rules catch replacements the model was wrong to suggest. They can't help with an update it does not suggest, or never gets to see: then both facts stay current.
+
+- Two facts are compared only if they name the same thing, such as the same project.
+- Of a text with several sentences, only those are compared in which the model found a relation between two things. A text of one sentence is always compared. One statement per write works best.
+- At most ten older facts are compared with a new one, those worded most alike first.
+
+To be certain, name the old fact yourself with `--replaces`.
 
 ## Who may decide
 

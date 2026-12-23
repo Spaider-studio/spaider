@@ -183,6 +183,10 @@ RETURN DISTINCT episode_id
 """
 
 
+def is_one_sentence(text: str) -> bool:
+    return len(_SENTENCE_END.split(text.strip())) == 1
+
+
 def _outcome(row: dict, statement: str, linked: set[str], live: set[str]) -> Optional[str]:
     """What remains of a text: its trimmed form, ``""`` to retire it, ``None`` to leave it."""
     rest = without(row["text"] or "", statement)
@@ -192,7 +196,7 @@ def _outcome(row: dict, statement: str, linked: set[str], live: set[str]) -> Opt
     # sentence with no current relation left is retired; a longer text stays,
     # because hiding facts that still hold would be the larger error.
     if row["episode_id"] in linked and row["episode_id"] not in live:
-        if len(_SENTENCE_END.split((row["text"] or "").strip())) == 1:
+        if is_one_sentence(row["text"] or ""):
             return ""
         logger.warning("An outdated statement could not be located in %s; its text is unchanged", row["id"])
     return None
