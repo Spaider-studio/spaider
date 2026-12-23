@@ -87,6 +87,24 @@ async def test_an_automatic_replacement_can_be_taken_back(direct):
     assert await _facts(direct.world, direct.kb) == {OLD: False, NEW: True}
 
 
+@pytest.mark.parametrize("text", [
+    "The interim CEO of Zephyr was Idris Kane.", "Maybe Idris Kane is the CEO of Zephyr.", "The CEO of Zephyr was Idris Kane.",
+])
+async def test_what_the_model_leaves_out_of_its_quote_still_counts(direct, monkeypatch, text):
+    class Shortens:
+        async def extract(self, text, context=None):
+            who = "Idris Kane" if "Idris" in text else "Priya Nair"
+            nodes = [Node(id=label.lower(), label=label, type="CONCEPT", properties={}) for label in (who, "Zephyr")]
+            return GraphPayload(nodes=nodes, edges=[Edge(source_id=who.lower(), target_id="zephyr", relation="CEO_OF", properties={"source_text": f"{who} is the CEO of Zephyr."})])
+
+    monkeypatch.setattr(ingest_module, "_compressor", Shortens())
+    for one in (NEW, text):
+        await direct.ingest(one, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {NEW: False, text: False}
+    (waiting,) = await direct.open()
+    assert waiting["against"] == [NEW]
+
+
 async def test_approving_says_what_it_may_contradict(reviewed, monkeypatch):
     monkeypatch.setattr(ingest_module, "_compressor", _Pairs())
     await reviewed.ingest("Tarnok supports English.", who="editor", expect=200)
