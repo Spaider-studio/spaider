@@ -2,6 +2,9 @@
 """Facts that 0.5 replaced: the relation was marked, and other copies were still told."""
 from __future__ import annotations
 
+import argparse
+import logging
+
 import pytest
 
 from app.main import report_unfinished_replacements
@@ -82,3 +85,12 @@ async def test_what_is_still_true_becomes_current_again(upgraded, capsys):
     assert (await _facts(upgraded.world, upgraded.kb))[OLD] is False
     left = await script.pending(upgraded.world.driver, None)
     assert [item["text"] for item in left] == ["Lena Ortiz is the CEO of Borealis."]
+
+
+async def test_the_output_is_the_list_and_nothing_else(upgraded, caplog, capsys):
+    logging.getLogger("neo4j.notifications").setLevel(logging.NOTSET)  # the script does not run the API's own setup
+    args = argparse.Namespace(agent_id=upgraded.kb["id"], restore=[], apply=True)
+    with caplog.at_level(logging.WARNING):
+        assert await script._main(args) == 0
+    assert capsys.readouterr().out.count("Undo with: spaider review undo") == 2
+    assert [record.name for record in caplog.records if record.name.startswith("neo4j")] == []

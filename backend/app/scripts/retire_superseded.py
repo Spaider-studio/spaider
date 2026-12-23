@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import sys
 from typing import Optional
 
@@ -125,6 +126,8 @@ async def _main(args) -> int:
     from app.core.kv import bump_cache_generation, kv_is_external
     from app.services.graph_service import GraphService
 
+    # Neo4j comments on the syntax of every query, which would bury the list. The API leaves that out too.
+    logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)
     graph = GraphService()
     await graph.initialize()
     try:
