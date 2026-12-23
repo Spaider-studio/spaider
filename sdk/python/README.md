@@ -31,9 +31,9 @@ pip install "spaider-client[all]"
 - Python 3.9+
 - A SpAIder API key (`sk-...`) from a self-hosted instance
 
-### Getting an API key (Phase 1: self-hosted only)
+### Getting an API key
 
-There is no hosted SpAIder service yet; every key comes from an instance you run yourself. The fast path:
+There is no hosted SpAIder service; every key comes from an instance you run yourself. The fast path:
 
 ```bash
 git clone https://github.com/Spaider-studio/spaider.git
@@ -44,8 +44,6 @@ spaider init                 # ~5 min interactive wizard
 
 `spaider init` brings up the backend stack, provisions a personal agent, and prints the `sk-...` key it issues. Re-run `spaider doctor` later if you want to inspect the install. Manual install (`make setup` → edit `.env` → `make dev` → `scripts/dev/setup_mcp_dev_agent.sh`) is documented in the main repo README for hackers who want to see every step.
 
-Hosted SpAIder (managed instance, no self-hosting required) is on the roadmap but not yet open for signup.
-
 ## Quickstart
 
 ```python
@@ -54,12 +52,12 @@ from spaider import Spaider
 sp = Spaider(api_key="sk-your-key-here", agent_id="my-agent")
 
 # Ingest unstructured text
-result = sp.ingest("Max Mustermann arbeitet seit 2023 als Engineer bei Google.")
+result = sp.ingest("Max Mustermann arbeitet seit 2023 als Engineer bei Google.", wait=True)
 print(f"Created {result.nodes_created} nodes, {result.edges_created} edges")
 
 # Natural-language query
 answer = sp.query("Wo arbeitet Max?")
-print(answer.text)
+print(answer.answer)
 # => "Max Mustermann works at Google as an Engineer since 2023."
 
 # Inspect the supporting subgraph
@@ -87,35 +85,41 @@ async def main():
     async with AsyncSpaider(api_key="sk-your-key-here", agent_id="my-agent") as sp:
         result = await sp.ingest("Alice ist CEO von Acme Corp.")
         answer = await sp.query("Wer leitet Acme Corp?")
-        print(answer.text)
+        print(answer.answer)
 
 asyncio.run(main())
 ```
 
-## Swarm Queries
+## Several knowledge bases
 
-Connect multiple agents and query across their graphs:
+A person who may read several knowledge bases can ask them at once:
 
 ```python
-sp = Spaider(api_key="sk-...", agent_id="agent-hr")
+sp = Spaider(api_key="sk-...", agent_id="kb-hr")
 
-# Connect to another agent
-sp.request_grant("agent-sales", max_clearance=1)
-
-# Query across both graphs
 result = sp.swarm_query(
     "What are our top clients and who manages their accounts?",
-    target_agents=["agent-sales"],
+    target_agents=["kb-hr", "kb-sales"],
 )
-print(result.text)
+print(result.answer)
+```
+
+An agent's key reads one knowledge base only. To let it find what another one knows, ask for a grant. A steward of
+that knowledge base approves it, and can end it at any time:
+
+```python
+sp.request_grant("kb-sales", max_clearance=1)
+
+# once it is approved
+sp.recall("top clients", federated=True)
 ```
 
 ## LangChain Integration
 
 ```python
-from langchain.llms import OpenAI
-from langchain.chains import LLMChain
-from langchain.prompts import PromptTemplate
+from langchain_classic.chains import LLMChain
+from langchain_core.prompts import PromptTemplate
+from langchain_openai import ChatOpenAI  # or any other model of LangChain
 from spaider.integrations.langchain import SpaiderMemory
 
 # Create Spaider-backed memory
@@ -137,7 +141,7 @@ prompt = PromptTemplate(
     ),
 )
 
-chain = LLMChain(llm=OpenAI(temperature=0), prompt=prompt, memory=memory)
+chain = LLMChain(llm=ChatOpenAI(temperature=0), prompt=prompt, memory=memory)
 
 # The memory automatically ingests each turn and retrieves relevant context
 response = chain.predict(input="Who is Max Mustermann?")
@@ -159,7 +163,7 @@ index.add_texts([
 ])
 
 response = index.query("Who founded Acme Corp and what else do they do?")
-print(response.text)
+print(response.answer)
 
 # Use as a LlamaIndex QueryEngine
 engine = SpaiderQueryEngine(api_key="sk-your-key-here", agent_id="my-agent")
@@ -173,17 +177,17 @@ print(str(response))
 
 | Method | Description |
 |---|---|
-| `ingest(text, source?)` | Extract and store knowledge from text |
+| `ingest(text, source?, wait?)` | Extract and store knowledge from text. With `wait=True` it returns when the text is stored, with the counts |
 | `query(question, top_k?)` | Natural-language query, returns `QueryResult` |
 | `traverse(node_id, depth?)` | Subgraph traversal from a node |
 | `get_graph()` | Fetch the full agent graph |
 | `get_node(node_id)` | Fetch a single node |
 | `delete_node(node_id)` | Delete a node (GDPR) |
-| `synthesize(strategy?, max_samples?)` | Generate fine-tuning dataset |
+| `synthesize(strategy?, max_samples?, output_format?, min_confidence?, min_path_length?)` | Generate a fine-tuning dataset and fetch its samples |
 | `request_grant(source_kb)` | Ask to read another knowledge base; a steward approves it |
 | `remember(content)` / `recall(query)` | Fast memory with no LLM call |
 | `sleep()` / `sleep_report()` | Run and inspect consolidation |
-| `swarm_query(question, target_agents?, top_k?)` | Cross-agent query |
+| `swarm_query(question, target_agents?)` | Cross-agent query |
 
 ### Models
 
@@ -192,9 +196,9 @@ print(str(response))
 | `Node` | A graph node with `id`, `label`, `type`, `properties` |
 | `Edge` | A directed edge with `source_id`, `target_id`, `relation` |
 | `GraphPayload` | Collection of nodes and edges |
-| `QueryResult` | Answer `text` + supporting `subgraph` |
-| `IngestResult` | Creation/merge counts |
-| `SynthesisDataset` | Fine-tuning samples + `.save(path)` |
+| `QueryResult` | `answer`, its `citations` and the supporting `subgraph` |
+| `IngestResult` | `status`, the queued `message_id`, or the counts of created and merged nodes and edges |
+| `SynthesisDataset` | `dataset_id`, `samples`, `stats` and `.save(path)` |
 
 ### Exceptions
 
@@ -208,13 +212,13 @@ print(str(response))
 
 ## Self-Hosted
 
-Point the client at your own deployment:
+The client talks to `http://localhost:8000`. For a server elsewhere:
 
 ```python
 sp = Spaider(
     api_key="sk-...",
     agent_id="my-agent",
-    base_url="http://localhost:8080",  # or your Kong gateway URL
+    base_url="https://spaider.example.com",  # default: http://localhost:8000
 )
 ```
 

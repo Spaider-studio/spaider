@@ -1,15 +1,11 @@
-"""Cross-agent swarm queries.
+"""Ask two knowledge bases at once, and let one of them read the other.
 
-Each agent has an isolated graph by default — agent-hr can't see agent-sales'
-data. The swarm primitive lets you opt into a directed connection from one
-agent to another, then query across both graphs as if they were one.
+Knowledge bases are separate: a key of one cannot read the other. A person who may
+read both can ask both. For an agent, a steward approves a grant.
 
-This is how Spaider models "departments share some context but stay
-namespaced by default" rather than the everyone-sees-everything pattern
-that single-database memory layers fall into.
-
-    export SPAIDER_API_KEY=sk-...
-    export SPAIDER_BASE_URL=http://localhost:8080
+    export SPAIDER_API_KEY=sk-...          # a person who is steward of both
+    export SPAIDER_AGENT_ID=...            # the first knowledge base, see `spaider agent list`
+    export SPAIDER_OTHER_AGENT_ID=...      # the second one
     python 03_swarm_query.py
 """
 
@@ -17,41 +13,32 @@ import os
 
 from spaider import Spaider
 
+QUESTION = "Who manages our largest client, and who do they report to?"
+
 
 def main() -> None:
     api_key = os.environ["SPAIDER_API_KEY"]
-    base_url = os.environ.get("SPAIDER_BASE_URL", "http://localhost:8080")
+    base_url = os.environ.get("SPAIDER_BASE_URL", "http://localhost:8000")
+    hr_id, sales_id = os.environ["SPAIDER_AGENT_ID"], os.environ["SPAIDER_OTHER_AGENT_ID"]
 
-    # Two separate agents.
-    hr = Spaider(api_key=api_key, agent_id="examples-03-hr", base_url=base_url)
-    sales = Spaider(api_key=api_key, agent_id="examples-03-sales", base_url=base_url)
+    with (
+        Spaider(api_key=api_key, agent_id=hr_id, base_url=base_url) as hr,
+        Spaider(api_key=api_key, agent_id=sales_id, base_url=base_url) as sales,
+    ):
+        hr.ingest("Carol Reed reports to the VP of Operations.", wait=True)
+        sales.ingest("Acme Corp is our largest client. Its account manager is Carol Reed.", wait=True)
 
-    try:
-        # HR knows the people side.
-        hr.ingest("Carol Reed manages the customer-success team.")
-        hr.ingest("Carol Reed reports to the VP of Operations.")
+        result = hr.swarm_query(QUESTION, target_agents=[hr_id, sales_id])
+        print(f"Question: {QUESTION}")
+        print(f"Answer:   {result.answer}")
+        print(f"Asked:    {', '.join(result.agents_involved)}")
 
-        # Sales knows the account side.
-        sales.ingest("Acme Corp is our largest client by ARR.")
-        sales.ingest("Acme Corp's account manager is Carol Reed.")
-
-        # Connect HR → Sales so HR's queries can reach Sales' graph.
-        hr.create_swarm_connection(target_agent="examples-03-sales")
-
-        # Query across both. The answer should weave Carol's HR role with her
-        # account ownership from the Sales graph.
-        result = hr.swarm_query(
-            "Who manages our largest client, and who do they report to?",
-            target_agents=["examples-03-sales"],
-            top_k=5,
-        )
-
-        print("Swarm query: 'Who manages our largest client, and who do they report to?'")
-        print(f"\nAnswer:\n  {result.text}\n")
-        print(f"Agents consulted: {', '.join(result.agents_queried)}")
-    finally:
-        hr.close()
-        sales.close()
+        # From now on the agents of HR find what Sales knows, until someone revokes it.
+        grant = hr.request_grant(sales_id)
+        sales.approve_grant(grant["id"])
+        for item in hr.recall("largest client", federated=True)["results"]:
+            print(f"  - {item['text']}")
+        sales.revoke_grant(grant["id"])
 
 
 if __name__ == "__main__":

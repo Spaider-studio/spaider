@@ -88,6 +88,7 @@ jobs:
               - '.github/workflows/ci.yml'
             typescript:
               - 'sdk/typescript/**'
+              - 'sdk/python/contract/**'
               - '.github/workflows/ci.yml'
 
   backend-lint:
@@ -333,3 +334,11 @@ jobs:
 
       - name: Pytest (incl. OpenAPI contract guard)
         run: cd sdk/python && python -m pytest -v --tb=short
+
+      # Without the libraries these tests are skipped, and nobody notices that an integration is broken.
+      - name: Integrations with the real LangChain and LlamaIndex
+        if: matrix.python == '3.13'
+        run: |
+          pip install -e "./sdk/python[dev,all]"
+          python -c "import langchain_classic, llama_index.core"
+          cd sdk/python && python -m pytest -v --tb=short tests/test_integrations.py

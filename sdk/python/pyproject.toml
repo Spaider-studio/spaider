@@ -37,8 +37,8 @@ Issues = "https://github.com/Spaider-studio/spaider/issues"
 Changelog = "https://github.com/Spaider-studio/spaider/blob/main/sdk/python/CHANGELOG.md"
 
 [project.optional-dependencies]
-langchain = ["langchain>=0.3.0", "langchain-core>=0.3.0"]
-llamaindex = ["llama-index>=0.11.0"]
+langchain = ["langchain-classic>=1.0.0"]
+llamaindex = ["llama-index-core>=0.12.0"]
 all = ["spaider-client[langchain,llamaindex]"]
 dev = [
     "pytest>=8.0.0",

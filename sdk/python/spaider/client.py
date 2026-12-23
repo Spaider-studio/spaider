@@ -29,12 +29,12 @@ class Spaider(MemoryApi):
         sp = Spaider(api_key="sk-...", agent_id="my-agent")
 
         # Ingest text into the knowledge graph
-        result = sp.ingest("Max arbeitet bei Google als Engineer seit 2023.")
+        result = sp.ingest("Max arbeitet bei Google als Engineer seit 2023.", wait=True)
         print(result.nodes_created)
 
         # Natural-language query
         answer = sp.query("Wo arbeitet Max?")
-        print(answer.text)
+        print(answer.answer)
         print(answer.subgraph.nodes)
 
         # Traverse the graph from a node
@@ -50,13 +50,11 @@ class Spaider(MemoryApi):
         dataset = sp.synthesize(strategy="reasoning", max_samples=1000)
         dataset.save("training.jsonl")
 
-        # Swarm: connect to another agent's graph
-
         # Query across multiple agents
         result = sp.swarm_query("What are our top clients?", target_agents=["agent_sales"])
     """
 
-    DEFAULT_BASE_URL = "https://api.spaider.studio"
+    DEFAULT_BASE_URL = "http://localhost:8000"
     DEFAULT_TIMEOUT = 60.0
 
     def __init__(
@@ -102,15 +100,18 @@ class Spaider(MemoryApi):
         *,
         json: Optional[dict] = None,
         params: Optional[dict] = None,
+        raw: bool = False,
     ) -> Any:
         """Execute an HTTP request and raise appropriate exceptions on failure."""
         response = self._client.request(method, path, json=json, params=params)
-        return self._handle_response(response)
+        return self._handle_response(response, raw)
 
     @staticmethod
-    def _handle_response(response: httpx.Response) -> Any:
+    def _handle_response(response: httpx.Response, raw: bool = False) -> Any:
         """Raise a typed exception for non-2xx responses."""
         if response.is_success:
+            if raw:
+                return response.text
             if response.status_code == 204:
                 return None
             return response.json()
@@ -138,22 +139,25 @@ class Spaider(MemoryApi):
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    def ingest(self, text: str, source: Optional[str] = None) -> IngestResult:
+    def ingest(self, text: str, source: Optional[str] = None, *, wait: bool = False) -> IngestResult:
         """
         Extract entities and relationships from *text* and store them in the graph.
 
         Args:
             text: Raw text to process.
             source: Optional source label (e.g. ``"wikipedia"``, ``"email"``).
+            wait: Return only when the text is stored, with the counts of created and
+                merged nodes and edges. Without it the text is queued and they are 0.
 
         Returns:
-            :class:`IngestResult` with counts of created/merged nodes and edges.
+            :class:`IngestResult`
         """
         payload: dict[str, Any] = {"text": text, "agent_id": self.agent_id}
         if source:
             payload["source"] = source
-        data = self._request("POST", "/api/v1/ingest", json=payload)
-        return IngestResult(**data)
+        if wait:
+            return IngestResult(**{"status": "ok", **self._request("POST", "/api/v1/ingest/sync", json=payload)})
+        return IngestResult(**self._request("POST", "/api/v1/ingest", json=payload))
 
     def query(self, question: str, top_k: int = 10) -> QueryResult:
         """
@@ -185,9 +189,9 @@ class Spaider(MemoryApi):
             :class:`GraphPayload` containing nodes and edges in the subgraph.
         """
         data = self._request(
-            "GET",
-            f"/api/v1/graph/traverse/{node_id}",
-            params={"depth": depth, "agent_id": self.agent_id},
+            "POST",
+            "/api/v1/query/traverse",
+            json={"start_node_id": node_id, "depth": depth, "agent_id": self.agent_id},
         )
         return GraphPayload(**data)
 
@@ -241,27 +245,38 @@ class Spaider(MemoryApi):
         self,
         strategy: str = "reasoning",
         max_samples: int = 1000,
+        *,
+        output_format: str = "openai",
+        min_confidence: float = 0.7,
+        min_path_length: int = 2,
     ) -> SynthesisDataset:
         """
-        Generate a fine-tuning dataset from the agent's knowledge graph.
+        Generate a fine-tuning dataset from the agent's knowledge graph and fetch it.
 
         Args:
-            strategy: Synthesis strategy. One of ``"reasoning"``, ``"qa"``, ``"chat"``.
+            strategy: ``"reasoning"``, ``"factual"``, ``"relations"`` or ``"all"``.
             max_samples: Maximum number of training samples to generate.
+            output_format: ``"openai"`` (chat messages), ``"alpaca"`` or ``"sharegpt"``.
+            min_confidence: Leave out what extraction was less sure of.
+            min_path_length: Least number of steps in a reasoning chain.
 
         Returns:
-            :class:`SynthesisDataset` — call ``.save("file.jsonl")`` to persist.
+            :class:`SynthesisDataset` with the ``samples``. Call ``.save("file.jsonl")`` to keep it.
         """
-        data = self._request(
+        made = self._request(
             "POST",
             "/api/v1/synthesize",
             json={
                 "agent_id": self.agent_id,
                 "strategy": strategy,
                 "max_samples": max_samples,
+                "output_format": output_format,
+                "min_confidence": min_confidence,
+                "min_path_length": min_path_length,
             },
         )
-        return SynthesisDataset(**data)
+        lines = self._request("GET", f"/api/v1/synthesize/download/{made['dataset_id']}", raw=True)
+        return SynthesisDataset.parse(made, lines, agent_id=self.agent_id, strategy=strategy)
 
     def swarm_query(
         self,

@@ -138,6 +138,7 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 
 | Method | Path | Summary |
 | --- | --- | --- |
+| GET | `/api/v1/node/{node_id}` | Get Node |
 | DELETE | `/api/v1/node/{node_id}` | Delete Node |
 
 ## query

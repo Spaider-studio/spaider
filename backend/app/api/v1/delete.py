@@ -1,5 +1,5 @@
 """
-Delete API endpoints: GDPR-compliant node deletion with audit logging.
+A single node: read it, or delete it for good with an entry in the audit log.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
-from app.models.responses import DeleteNodeResponse
+from app.models.responses import DeleteNodeResponse, NodeResponse
 from app.services.audit_store import AuditStore
 from app.services.retirement import Erased, erase_fact, reembed, remaining_mentions
 
@@ -45,6 +45,26 @@ async def _reembed(driver, kb: str, entity_ids: list[str]) -> None:
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
+
+@router.get("/{node_id}", response_model=NodeResponse)
+async def get_node(
+    node_id: str,
+    agent_id: Optional[str] = Query(default=None, description="KB that owns the node; defaults to the key's KB."),
+    auth: Principal = Depends(get_principal),
+):
+    """
+    One node of a knowledge base. A fact that was replaced has `superseded: true`.
+
+    A node above your clearance is answered like one that does not exist.
+    """
+    kb = resolve_kb(auth, agent_id)
+    if kb is not None:
+        await authorize(auth, kb, Action.READ)
+    node = await _get_graph_service().get_node_by_id(node_id, agent_id=kb)
+    if node is None or int(node.properties.get("clearance_level") or 1) > auth.clearance_level:
+        raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found")
+    return NodeResponse(**node.model_dump(include=set(NodeResponse.model_fields)))
 
 
 @router.delete("/{node_id}", response_model=DeleteNodeResponse)

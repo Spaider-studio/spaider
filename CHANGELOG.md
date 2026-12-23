@@ -26,13 +26,22 @@ for their released versions. The release process is documented in
 - The synthesizer writes ShareGPT conversations (`output_format: "sharegpt"`), and `strategy: "all"` runs every
   strategy.
 
+- `GET /api/v1/node/{id}` reads one node.
+
 ### Changed
+- What an MCP client writes carries the name of that client as its `source`: `claude-code`, `cursor`, or `mcp` if it does
+  not say. It was `claude-code-session` for every client. Run `spaider mcp install` again, so that clients which do
+  not name themselves are recognized.
 - `GET /api/v1/graph/stats` no longer counts facts that were replaced, nor their relations. If **Supersede updates**
   was on, the numbers are lower than before the upgrade. Nothing was deleted.
 - `POST /api/v1/synthesize` refuses an unknown `strategy` or `output_format` with 422. It used to run something else
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
 ### Fixed
+- Two datasets that were made in the same second had the same id, and one replaced the other or was downloaded instead
+  of it.
+- The Python client's `synthesize()`, `traverse()` and `get_node()` did not fit the API, its examples did not run, and its
+  LangChain and LlamaIndex parts did not work with current versions. See its own changelog.
 - After adding something that has to be reviewed, the Studio said "0 nodes, 0 edges added". It says now that it is
   waiting, and links to it.
 - If a model made several relations of one sentence, its replacement or dispute was listed once for each, and undoing

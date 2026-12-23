@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -424,10 +425,11 @@ class ModelSynthesizer:
         output_format: str,
         max_clearance: int = 5,
     ) -> str:
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        # The name is the dataset's id. Two made in the same second must not share it.
+        name = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
         out_dir = dataset_root() / agent_id
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = out_dir / f"{timestamp}.jsonl"
+        out_path = out_dir / f"{name}.jsonl"
 
         from app.utils.jsonl_formatter import to_alpaca_format, to_openai_format, to_sharegpt_format
 

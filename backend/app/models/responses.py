@@ -1,6 +1,7 @@
 """
 Response models for SpAIder API endpoints.
 """
+from datetime import datetime
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field
@@ -45,6 +46,12 @@ class SlimNode(BaseModel):
     agent_id: Optional[str] = None
 
 
+class NodeResponse(SlimNode):
+    """One node, read by its id."""
+    description: Optional[str] = None
+    superseded: bool = False
+
+
 class SlimEdge(BaseModel):
     """Edge without redundant fields."""
     id: str
@@ -66,9 +73,22 @@ class IngestSyncResponse(BaseModel):
     latency_ms: float
 
 
+class GraphNode(SlimNode):
+    superseded: bool = False
+    created_at: Optional[datetime] = None
+
+
+class GraphEdge(SlimEdge):
+    """``source`` and ``target`` are node ids, and so are ``source_id`` and ``target_id``."""
+    source_id: Optional[str] = None
+    target_id: Optional[str] = None
+    type: Optional[str] = None
+    properties: dict = {}
+
+
 class GraphResponse(BaseModel):
-    nodes: list[dict]
-    edges: list[dict]
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
     node_count: int
     edge_count: int
     agent_id: str
