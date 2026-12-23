@@ -16,7 +16,7 @@
 
 A team works with Claude Code, Cursor and others. Each agent learns things: how to deploy, which library was dropped, why a workaround exists. That knowledge ends up in separate files nobody reviews, and agents keep following it after it stopped being true.
 
-- **Nothing is believed unseen.** New statements can wait for approval, from the command line or as comments on a GitHub issue. [How reviews work](docs/review.md)
+- **Nothing is believed unseen.** New statements can wait for approval, in the Studio, on the command line or as comments on a GitHub issue. [How reviews work](docs/review.md)
 - **Outdated means gone.** A replaced fact is withheld from answers, recall, the graph, saved answers and training exports, and its history stays readable by date.
 - **Decisions can be undone.** Undoing an approval takes back everything it changed.
 - **Answers show their sources.** Every claim links back to the fact it came from.
@@ -53,13 +53,23 @@ spaider mcp install --for cursor --for codex
 
 Works with `claude-code`, `claude-desktop`, `cursor`, `windsurf`, `vscode`, `zed`, `opencode`, `codex` and `gemini`. Each client gets its own key, so you can see who wrote what and revoke one without touching the others.
 
+## How people use it
+
+- **Several agents, one memory.** Claude Code learns how your team deploys, and Cursor knows it too.
+  Both use the same knowledge base, each with its own key.
+- **A decision changes.** "We use Fly.io instead of Heroku" waits for you. Accept it, name what it replaces, and no
+  agent is given the old fact as current any more. One undo brings it back.
+- **Separate areas.** Work, studies and private life each have a knowledge base and a key that opens only that one.
+
+[Follow the three examples step by step](docs/use-cases.md).
+
 ## What you get
 
 | | |
 |---|---|
 | **Memory** | Knowledge graph, raw notes and consolidation. [How it works](docs/architecture.md) |
 | **Review** | Proposals, disputes, undo, GitHub. [Guide](docs/review.md) |
-| **Studio** | Browse the graph, manage members and sharing at `localhost:3000` (with Docker) |
+| **Studio** | Decide reviews, browse the graph, manage members and sharing at `localhost:3000` (with Docker) |
 | **Clients** | [Python](sdk/python/README.md), [TypeScript](sdk/typescript/README.md), [REST](docs/api.md), MCP and the [CLI](cli/README.md) |
 
 Experimental, and not where the work goes right now: [on-device memory for robots](sdk/edge/README.md) with a [ROS 2 bridge](sdk/ros2/README.md) (tested with a simulated ROS 2 only), and [training-data export](docs/finetuning-export.md).

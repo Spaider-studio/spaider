@@ -1,0 +1,132 @@
+# How people use SpAIder
+
+Three complete examples to follow along. They assume that you ran `spaider init`, which connects Claude Code and creates your first knowledge base. All names and facts are invented.
+
+The terminal commands work with and without Docker. The Studio at `localhost:3000` is part of the Docker setup.
+
+## 1. Several agents, one memory
+
+Claude Code learns how your team deploys. Cursor should know it too, without anyone copying a file.
+
+**Connect both to the same knowledge base:**
+
+```bash
+spaider mcp install --for claude-code --for cursor
+```
+
+Restart both. Each one has a key of its own, so you can see who wrote what and revoke one without the other.
+
+**Tell one of them.** In Claude Code:
+
+> Remember in SpAIder: we deploy the shop with Heroku.
+
+**Ask the other one.** In Cursor:
+
+> How do we deploy the shop? Look it up in SpAIder.
+
+**Check it yourself**, without a language model:
+
+```bash
+spaider recall "How do we deploy the shop?"
+```
+
+```
+episode We deploy the shop with Heroku.
+node    We deploy the shop with Heroku.
+```
+
+The first line is the text as it was written, the second one the fact in the graph. The things it names follow below.
+
+Agents decide on their own when to use the memory, and small models do so less reliably. If it matters, say "remember" and "look it up" as above.
+
+## 2. A decision changes
+
+The team moves from Heroku to Fly.io. From then on no agent should be told Heroku any more, and someone should have a look at the change first.
+
+**Let new statements of agents wait for you:**
+
+```bash
+spaider review mode contributors
+```
+
+**An agent hears about the change.** In Cursor:
+
+> Remember in SpAIder: we deploy the shop with Fly.io instead of Heroku.
+
+The agent is told that this waits for a person. Until you decide, every agent still gets the old answer.
+
+**Decide in the Studio.** The menu shows a number next to **Reviews**. Open the entry, tick "We deploy the shop with Heroku." as what it replaces, and press **Accept**.
+
+**Or in the terminal:**
+
+```bash
+spaider review list
+spaider review show 97c2
+```
+
+```
+Proposed by mcp-cursor
+
+New:
+  - We deploy the shop with Fly.io instead of Heroku.
+
+The memory now says (similar wording, best match first):
+  50e150  We deploy the shop with Heroku.
+```
+
+```bash
+spaider review accept 97c2 --replaces 50e150
+```
+
+`spaider recall "How do we deploy the shop?"` now returns only the Fly.io fact, and so does every connected agent. The old one is kept for questions about the past, but not handed out as current.
+
+**It was a mistake?** Press **Undo** in the Studio, or:
+
+```bash
+spaider review undo 97c2
+```
+
+```
+✓ Undone.
+Current again:
+  - We deploy the shop with Heroku.
+```
+
+Name what a statement replaces whenever you know it. SpAIder can also look for contradictions itself, but that is off by default and small models miss some. See [Reviews](review.md).
+
+## 3. Separate areas
+
+Work, studies and private life should not mix. Give each its own knowledge base, and each project folder a key that opens only that one.
+
+**Run this in each folder:**
+
+```bash
+cd ~/work     && spaider mcp install --scope project --agent work
+cd ~/studies  && spaider mcp install --scope project --agent studies
+cd ~/private  && spaider mcp install --scope project --agent private
+```
+
+`--agent` names the knowledge base and creates it if it is missing. `--scope project` connects Claude Code in this folder only. The key goes into Claude Code's private settings for the folder, not into a file in it, so it can't be committed by accident.
+
+**Try it.** In Claude Code, started in `~/studies`:
+
+> Remember in SpAIder: the statistics exam is on 12 February.
+
+Ask for the exam in `~/work`, and SpAIder finds nothing. The key used there may not read the other knowledge base, even if someone names it.
+
+**You see all of them.** Your own key is the owner's:
+
+```bash
+spaider agent list
+spaider recall "exam" --agent ID_OF_STUDIES
+```
+
+In the Studio, choose the knowledge base at the top.
+
+**Should one area read another after all?** `spaider grant request SOURCE TARGET` lets one knowledge base read another. A steward of the one that is read has to approve it, and can end it at any time.
+
+## What to expect
+
+- Whether a shared memory makes coding agents better has not been measured. What is tested is that they get the same facts, and that replaced ones stay out.
+- Reviews cover new statements. Editors and stewards can still change and delete facts directly. Agents connected as above are contributors, who can't.
+- A statement is as good as its wording. "We deploy the shop with Fly.io" is found later, "we use the other one now" is not.

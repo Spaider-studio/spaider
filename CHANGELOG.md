@@ -19,6 +19,16 @@ for their released versions. The release process is documented in
   and when, and how many proposals wait for the caller in all knowledge bases (`GET /api/v1/reviews/count`). Lists can
   be paged with `before`, and `status=decided` returns everything that was decided.
 - `POST /api/v1/reviews/{id}/accept` with `"wait": false` answers before the language model is done.
+- [Three examples](docs/use-cases.md) of how SpAIder is used: several agents with one memory, a decision that changes,
+  and separate areas.
+- `GET /api/v1/graph` and `/graph/multiverse` say how many nodes there are in total (`total_nodes`). The Studio shows it
+  when it loads only a part of a graph.
+- The synthesizer writes ShareGPT conversations (`output_format: "sharegpt"`), and `strategy: "all"` runs every
+  strategy.
+
+### Changed
+- `POST /api/v1/synthesize` refuses an unknown `strategy` or `output_format` with 422. It used to run something else
+  without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
 ### Fixed
 - After adding something that has to be reviewed, the Studio said "0 nodes, 0 edges added". It says now that it is
@@ -28,6 +38,17 @@ for their released versions. The release process is documented in
 - As soon as one fact had been replaced, the overview of all knowledge bases crashed, which is the first page an
   owner sees. The API sent edges to facts it does not show, also to those of other organizations or above the
   caller's clearance (ids only).
+- Searching or filtering the graph in the Studio hid all facts and every custom type.
+- Streamed answers lost the text after a line break. An answer of several lines is sent as the standard for
+  server-sent events has it, with one `data:` line for each.
+- The synthesizer ran all three strategies whichever was chosen in the Studio, wrote OpenAI messages for ShareGPT, and
+  filled only a third of the requested samples with a single strategy.
+- The 3D graph kept drawing after its page was left, once more for each visit.
+- The overview limited nodes and edges independently, so most edges of a large graph were missing. Graph statistics
+  counted retired facts. All numbers on a page now mean the same.
+- The Studio claimed "No agents yet", "Nobody has a role" or "No graph data" when access was refused, and said nothing
+  when an export or the reflection switch was. It says why now.
+- Settings listed keyboard shortcuts that did nothing, and named Kafka and ClickHouse where neither is used.
 - The Studio's header called most pages "Home". Its menu starts collapsed on narrow screens, where it left no room
   for the page. The switch for **Supersede updates** and the question before undoing something are easier to read.
 - With **Supersede updates** on, "Tom Beck replaced Ana Roth as CEO of Zephyr" was taken for a past event, so
