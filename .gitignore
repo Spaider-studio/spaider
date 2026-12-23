@@ -104,3 +104,6 @@ backend/tests/rig/.rig-*
 # Playwright output
 frontend/test-results/
 frontend/playwright-report/
+
+# What the API writes when it runs from a checkout: connector state, datasets, training files
+backend/data/
