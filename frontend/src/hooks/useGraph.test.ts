@@ -89,3 +89,18 @@ describe("the list of knowledge bases", () => {
     expect(useGraph.getState().agentId).toBeNull();
   });
 });
+
+describe("the graph", () => {
+  it("drops an edge to a node that was not sent, which would crash the canvas", async () => {
+    const node = (id: string) => ({ id, label: id, type: "CONCEPT" });
+    vi.mocked(getMultiverseGraph).mockResolvedValue({
+      nodes: [node("a"), node("b")],
+      edges: [{ id: "ok", source: "a", target: "b" }, { id: "gone", source: "retired", target: "a" }],
+    } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState().nodes).toHaveLength(2);
+    expect(useGraph.getState().edges.map((edge) => edge.id)).toEqual(["ok"]);
+  });
+});

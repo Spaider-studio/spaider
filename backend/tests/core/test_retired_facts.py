@@ -548,3 +548,21 @@ async def test_a_small_kbs_nodes_survive_the_vector_window(auth_world):
     assert [node.id for node in await get_graph_service().vector_search(near, small["id"], top_k=1)] == ["mine"]
     # The swarm search has no retired nodes either, given a window that reaches the KB.
     assert [row["node_id"] for row in await _vector_search_multi_agent(near, [small["id"]], 20, 5)] == ["mine"]
+
+
+async def test_the_overview_has_no_edge_to_something_it_does_not_show(auth_world, judge):
+    """One such edge crashed the Studio's first page as soon as any fact had been replaced."""
+    kb = await auth_world.create_kb()
+    await _ingest(auth_world, kb, OLD)
+    await _ingest(auth_world, kb, NEW)
+    assert (await _facts(auth_world, kb))[OLD] is True
+    # Belongs to another organization, or is above everyone's clearance.
+    await _rows(auth_world, "CREATE (:SpaiderNode {id: 'theirs', agent_id: 'their-kb', label: 'Theirs', type: 'CONCEPT'})-[:BELONGS_TO_AGENT]->(a:SystemAgent {agent_id: 'their-kb'}) WITH a MATCH (mine:SystemAgent {agent_id: $kb}) CREATE (a)-[:SHARES_KNOWLEDGE_WITH]->(mine)", kb=kb["id"])
+    await _rows(auth_world, "MATCH (a:SystemAgent {agent_id: $kb}) CREATE (:SpaiderNode {id: 'secret', agent_id: $kb, label: 'Secret', type: 'CONCEPT', clearance_level: 9})-[:BELONGS_TO_AGENT]->(a)", kb=kb["id"])
+    response = await auth_world.client.get("/api/v1/graph/multiverse", headers=auth_world.headers(auth_world.owner_key))
+    graph = response.json()
+    shown = {node["id"] for node in graph["nodes"]}
+    ends = {edge[end] for edge in graph["edges"] for end in ("source", "target")}
+    assert ends and ends <= shown
+    assert "theirs" not in response.text and "their-kb" not in response.text and "secret" not in response.text
+    assert any(edge["relation"] == "BELONGS_TO_AGENT" for edge in graph["edges"])

@@ -56,7 +56,7 @@ function applyRenderCap(
   cap: number,
 ): { nodes: GraphNode[]; edges: GraphEdge[]; isTruncated: boolean } {
   if (rawNodes.length <= cap) {
-    return { nodes: rawNodes, edges: rawEdges, isTruncated: false };
+    return { nodes: rawNodes, edges: withBothEnds(rawEdges, rawNodes), isTruncated: false };
   }
 
   // Build a degree map: count every edge endpoint appearance
@@ -73,17 +73,18 @@ function applyRenderCap(
     (a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0),
   );
   const nodes = sorted.slice(0, cap);
-  const survivorIds = new Set(nodes.map((n) => n.id));
 
-  // Drop edges whose either endpoint was pruned — prevents dangling edge IDs
-  // from crashing the force-graph renderer
-  const edges = rawEdges.filter((e) => {
+  return { nodes, edges: withBothEnds(rawEdges, nodes), isTruncated: true };
+}
+
+/** One edge to a node that is not there crashes the force-graph renderer, and with it the page. */
+function withBothEnds(edges: GraphEdge[], nodes: GraphNode[]): GraphEdge[] {
+  const ids = new Set(nodes.map((n) => n.id));
+  return edges.filter((e) => {
     const src = typeof e.source === "string" ? e.source : (e.source as GraphNode).id;
     const tgt = typeof e.target === "string" ? e.target : (e.target as GraphNode).id;
-    return survivorIds.has(src) && survivorIds.has(tgt);
+    return ids.has(src) && ids.has(tgt);
   });
-
-  return { nodes, edges, isTruncated: true };
 }
 
 interface GraphState {

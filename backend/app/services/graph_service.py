@@ -1297,12 +1297,13 @@ class GraphService:
             # BELONGS_TO_AGENT edges (SpaiderNode → SystemAgent)
             bta_result = await session.run(
                 """
-                MATCH (n:SpaiderNode)-[:BELONGS_TO_AGENT]->(a:SystemAgent)
+                MATCH (n:SpaiderNode)-[:BELONGS_TO_AGENT]->(a:SystemAgent) WHERE n.id IN $shown
                 RETURN n.id + '__bta__' + a.agent_id AS id,
                        n.id AS src, a.agent_id AS tgt, n.agent_id AS agent_id
                 LIMIT $limit
                 """,
                 limit=limit,
+                shown=[record["id"] for record in node_records],
             )
             bta_records = await bta_result.data()
 
@@ -1350,6 +1351,11 @@ class GraphService:
                 properties={},
                 agent_id=None,
             ))
+
+        # An edge to something that is not shown (retired, too secret, someone else's,
+        # over the limit) says that it exists, and breaks whoever draws the graph.
+        shown = {node.id for node in nodes}
+        edges = [edge for edge in edges if edge.source_id in shown and edge.target_id in shown]
 
         logger.info(
             "get_all_agents_graph | nodes=%d (cores=%d) edges=%d (bta=%d skw=%d)",
