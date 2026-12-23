@@ -110,10 +110,11 @@ ORDER BY size([word IN $words WHERE toLower(r.properties) CONTAINS word]) DESC, 
 LIMIT $pool
 """
 
-# For "The owner of the billing service is Team Falcon" a model often returns the
-# two names and no relation between them. Then the FACT itself is compared, and
-# one of its MENTIONS edges stands for it, always the same one. A dispute, an
-# undo and the sleep cycle can treat that edge like any other.
+# For "The status of Project Umbra is active" a model often returns the project
+# and no relation. Then the FACT itself is compared, and one of its MENTIONS
+# edges stands for it, always the same one. A dispute, an undo and the sleep
+# cycle can treat that edge like any other. If the model does not return the
+# thing itself ("the billing service"), nothing is shared and nothing is found.
 #
 # Whether relation ``r`` was extracted from the text of ``f``. Before 0.6 only
 # the time shows what was written together.

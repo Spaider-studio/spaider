@@ -64,9 +64,11 @@ them once, see [Upgrading from 0.5](docs/operations.md#upgrading-from-05).
   answers, descriptions made from it, and its text in the audit log. All are now removed. `DELETE /node/{id}`
   reports `deleted_episodes` and `remaining_mentions`, the number of other stored texts, entities and relations
   that still contain the text or name. Names of entities stay.
-- With **Supersede updates** on, "The owner of the billing service is Team Heron" never replaced "… is Team Falcon",
-  because extraction often finds no relation in such a sentence and only relations were compared. Texts of one
-  sentence are now compared without one. Of many older facts, the ones worded most alike are compared first.
+- With **Supersede updates** on, "The status of Project Umbra is cancelled" never replaced "… is active", because
+  extraction often finds no relation in such a sentence and only relations were compared. Texts of one sentence
+  are now compared without one, if the model recognises the same thing in both. It often misses things without a
+  proper name, see [what it still misses](docs/review.md#disputes). Of many older facts, the ones worded most alike
+  are compared first.
 - An entity whose name read like a stored fact could be merged into that fact, and was deleted with it.
 - `/recall` and semantic search could return nothing for a small knowledge base next to a much larger one.
 - An exported knowledge base came back changed: retired facts were current again, and clearance levels, dates,
