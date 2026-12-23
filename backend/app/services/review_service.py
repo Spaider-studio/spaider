@@ -44,7 +44,7 @@ from app.services.changes import undo
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.retirement import ERASE_PROPOSAL, REMOVED, fact_label, reopen_summaries, repeats, without
-from app.services.supersession import edge_text, retire
+from app.services.supersession import edge_text, retire, whole_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -597,9 +597,14 @@ class ReviewService:
         rows = await _rows(
             self._driver, _EDGES, kb=proposal["agent_id"], ids=ids or list(proposal["old_edge_ids"]), retired=retired
         )
-        return [
-            {**row, "text": row["fact"] or edge_text(row["props"], row["subj"], row["obj"], row["rel"])} for row in rows
-        ]
+        # As it was written, not as a model quoted it.
+        sentences = await whole_sentences(self._driver, proposal["agent_id"], [row["edge_id"] for row in rows])
+        for row in rows:
+            sentence = sentences.get(row["edge_id"])
+            row["text"] = row["fact"] or (
+                sentence.text if sentence else edge_text(row["props"], row["subj"], row["obj"], row["rel"])
+            )
+        return rows
 
     async def _close_settled_disputes(self, agent_id: str) -> None:
         """Nothing is left to decide once either side is gone."""

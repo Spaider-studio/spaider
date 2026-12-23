@@ -348,11 +348,16 @@ async def test_facts_above_the_authors_clearance_are_untouched_and_unseen(auth_w
     await _ingest(auth_world, kb, OLD, auth_world.owner_key)
     await _raise(auth_world, kb, 4)
     editor = await auth_world.member(kb["id"], "editor", clearance_level=1)
+    # One the editor may see, so that the judge has something to compare.
+    seen = OLD.replace("Idris Kane", "Lena Ortiz")
+    await _ingest(auth_world, kb, seen, editor["api_key"])
     judge.prompts.clear()
-    judge.paraphrase = True  # worded so that the model has to be asked
     body = await _ingest(auth_world, kb, NEW, editor["api_key"])
-    assert (await _facts(auth_world, kb))[OLD] is False
-    assert judge.prompts and not any("Idris" in prompt for prompt in judge.prompts)
+    facts = await _facts(auth_world, kb)
+    assert facts[OLD] is False and facts[seen] is True
+    # The instructions name them as an example.
+    shown = " ".join(prompt.split("EXISTING facts:")[-1] for prompt in judge.prompts)
+    assert seen in shown and "Idris" not in shown
     assert "zephyr" not in [node["id"] for node in body["nodes"]]
 
 

@@ -411,3 +411,87 @@ async def test_an_old_fact_without_any_entity_is_compared_once_written_again(dir
     await direct.ingest(HERON, who="editor", expect=200)
     rows = await _rows(direct.world, "MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'}) RETURN f.description AS text, coalesce(f.superseded, false) AS gone", kb=direct.kb["id"])
     assert {(row["text"], row["gone"]) for row in rows} == {(FALCON, True), (HERON, False)}
+
+
+# ── Several relations from one sentence ───────────────────────────────────
+
+ROTH = "The CEO of Zephyr is Ana Roth."
+BECK = "Tom Beck replaced Ana Roth as CEO of Zephyr."
+
+
+class _TwoRelations:
+    """Real models split such a sentence, and quote all of it, a part of it, or put it in their own words."""
+
+    def __init__(self, *quotes):
+        self.quotes = quotes
+
+    async def extract(self, text, context=None):
+        if text != BECK:
+            nodes = [Node(id="ana", label="Ana Roth", type="PERSON", properties={}), Node(id="zephyr", label="Zephyr", type="ORGANIZATION", properties={})]
+            return GraphPayload(nodes=nodes, edges=[Edge(source_id="ana", target_id="zephyr", relation="CEO_OF", properties={"source_text": text})])
+        nodes = [Node(id=label.split()[0].lower(), label=label, type="CONCEPT", properties={}) for label in ("Tom Beck", "Ana Roth", "Zephyr")]
+        ends = (("tom", "ana", "REPLACED"), ("tom", "zephyr", "CEO_OF"))
+        return GraphPayload(nodes=nodes, edges=[
+            Edge(source_id=a, target_id=b, relation=relation, properties={"source_text": quote}) for (a, b, relation), quote in zip(ends, self.quotes)
+        ])
+
+
+_QUOTES = [(BECK, BECK), ("Tom Beck replaced Ana Roth", "Tom Beck became CEO"), ("Tom Beck replaced Ana Roth", "Tom Beck is the CEO of Zephyr")]
+
+
+@pytest.mark.parametrize("quotes", _QUOTES)
+async def test_one_sentence_replaces_a_fact_once(direct, monkeypatch, quotes):
+    async def says_it_is_an_event(prompt):
+        return '{"is_state": false}' if "is_state" in prompt else await judge_all(prompt)
+
+    judge_all = supersession._llm_json
+    monkeypatch.setattr(supersession, "_llm_json", says_it_is_an_event)
+    monkeypatch.setattr(ingest_module, "_compressor", _TwoRelations(*quotes))
+    for text in (ROTH, BECK):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {ROTH: True, BECK: False}
+    (done,) = await direct.open(status="automatic")
+    assert done["statements"] == [BECK] and done["against"] == [ROTH]
+    assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [ROTH]
+    assert await _facts(direct.world, direct.kb) == {ROTH: False, BECK: False}
+    assert await direct.open(status="automatic") == []
+
+
+@pytest.mark.parametrize("quotes", _QUOTES)
+async def test_one_sentence_is_disputed_once_and_goes_as_a_whole(direct, monkeypatch, quotes):
+    monkeypatch.setattr(ingest_module, "_compressor", _TwoRelations(*quotes))
+    await direct.ingest(ROTH, who="editor", expect=200)
+    await direct.ingest(BECK, who="contributor", expect=200)
+    (waiting,) = await direct.open()
+    await direct.decide(waiting["id"], "reject")
+    assert await _facts(direct.world, direct.kb) == {ROTH: False, BECK: True}
+    assert await direct.open() == []
+    left = await _rows(direct.world, "MATCH (:SpaiderNode {id: 'tom'})-[r:RELATION {agent_id: $kb}]->() WHERE NOT coalesce(r.superseded, false) RETURN r.relation AS relation", kb=direct.kb["id"])
+    assert left == [], "a part of the rejected sentence is still current"
+    await direct.decide(waiting["id"], "revert")
+    assert await _facts(direct.world, direct.kb) == {ROTH: False, BECK: False}
+
+
+async def test_the_parts_of_an_older_sentence_go_together(direct, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _TwoRelations(*_QUOTES[1]))
+    await direct.ingest(BECK, who="editor", expect=200)
+    await direct.ingest(ROTH.replace("Ana Roth", "Mira Holt"), who="editor", expect=200)
+    (done,) = await direct.open(status="automatic")
+    assert done["against"] == [BECK]
+    count = "MATCH ()-[r:RELATION {agent_id: $kb}]->() WHERE r.relation <> 'MENTIONS' AND r.superseded RETURN r.id AS id"
+    assert len(await _rows(direct.world, count, kb=direct.kb["id"])) == 2
+    await direct.decide(done["id"], "revert")
+    assert await _rows(direct.world, count, kb=direct.kb["id"]) == []
+
+
+async def test_the_sleep_cycle_opens_one_dispute_for_one_sentence(direct, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _TwoRelations(*_QUOTES[1]))
+    monkeypatch.setattr(supersession.settings, "default_supersession", False)
+    await direct.call("POST", f"/agents/{direct.kb['id']}/supersession", supersede=False)
+    await direct.ingest(ROTH, who="editor", expect=200)
+    await direct.ingest(BECK, who="contributor", expect=200)
+    await direct.call("POST", f"/agents/{direct.kb['id']}/supersession", supersede=True)
+    sleep = SleepOrchestrator(get_graph_service(), pipeline=IngestPipeline(get_graph_service(), None, None))
+    await sleep.run(direct.kb["id"], passes=("contradictions",))
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [BECK] and waiting["against"] == [ROTH]
