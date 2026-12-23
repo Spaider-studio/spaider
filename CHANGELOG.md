@@ -11,7 +11,7 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
-## [0.6.0] - unreleased
+## [0.6.0] - 2026-12-23
 
 A person can review what agents want to remember, and SpAIder starts without Docker. Outdated and deleted facts
 stay gone: with **Supersede updates** switched on, a retired fact could still be read through several other paths,

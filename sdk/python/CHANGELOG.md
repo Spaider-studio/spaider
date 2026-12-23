@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.3.0] - unreleased
+## [0.3.0] - 2026-12-23
 
 ### Added
 - `IngestResult.proposal_id`. When a knowledge base reviews new statements, `status` is `pending_review` and
