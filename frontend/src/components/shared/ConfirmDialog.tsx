@@ -37,7 +37,7 @@ const VARIANT_STYLES: Record<
   warning: {
     iconBg: "bg-amber-500/10",
     iconColor: "text-amber-400",
-    confirmBtn: "bg-amber-600 hover:bg-amber-500 text-white",
+    confirmBtn: "bg-amber-700 hover:bg-amber-600 text-white",
   },
 };
 
@@ -83,7 +83,7 @@ export default function ConfirmDialog({
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <button className="text-gray-400 hover:text-gray-300 transition-colors">
+              <button aria-label="Close" className="text-gray-400 hover:text-gray-300 transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </Dialog.Close>

@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { login, rig, watch } from "./rig";
 
-const PAGES = ["/studio", "/multiverse", "/agents", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/audit", "/settings"];
+const PAGES = ["/studio", "/multiverse", "/agents", "/reviews", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/audit", "/settings"];
 
 async function chooseKb(page: Page, name: string) {
   await page.getByRole("combobox", { name: "Knowledge base" }).selectOption({ label: name });

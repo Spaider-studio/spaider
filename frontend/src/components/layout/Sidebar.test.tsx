@@ -64,6 +64,21 @@ describe("Sidebar review counter", () => {
   });
 });
 
+describe("Sidebar on a phone", () => {
+  it("starts collapsed, and can still be opened", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      render(<Sidebar />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+
+      expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("Sidebar collapse button", () => {
   it("has a name, so a screen reader can tell what it does", () => {
     // It was a round icon-only button with no text, on every page of the Studio.

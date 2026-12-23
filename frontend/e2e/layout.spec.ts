@@ -9,7 +9,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { login } from "./rig";
 
-const PAGES = ["/studio", "/multiverse", "/agents", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/audit", "/settings"];
+const PAGES = ["/studio", "/multiverse", "/agents", "/reviews", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/audit", "/settings"];
 
 // Findings recorded when the check was added. Fix the cause, then lower the number.
 // Kinds of serious or critical finding allowed per page. Nothing is allowed: every page was
@@ -34,7 +34,7 @@ for (const width of [1440, 1024, 768, 375]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
 
-    for (const route of ["/agents", "/members", "/sharing", "/audit", "/settings", "/train"]) {
+    for (const route of ["/agents", "/reviews", "/members", "/sharing", "/audit", "/settings", "/train"]) {
       test(`${route} does not scroll sideways`, async ({ page }) => {
         await login(page, "owner");
         await page.goto(route);

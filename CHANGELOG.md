@@ -25,7 +25,11 @@ for their released versions. The release process is documented in
   waiting, and links to it.
 - If a model made several relations of one sentence, its replacement or dispute was listed once for each, and undoing
   one of them left the others. One sentence is one entry now.
-- The Studio's header called most pages "Home".
+- As soon as one fact had been replaced, the overview of all knowledge bases crashed, which is the first page an
+  owner sees. The API sent edges to facts it does not show, also to those of other organizations or above the
+  caller's clearance (ids only).
+- The Studio's header called most pages "Home". Its menu starts collapsed on narrow screens, where it left no room
+  for the page. The switch for **Supersede updates** and the question before undoing something are easier to read.
 - With **Supersede updates** on, "Tom Beck replaced Ana Roth as CEO of Zephyr" was taken for a past event, so
   "The CEO of Zephyr is Ana Roth" stayed. It is replaced now, but only if it names the same person.
 - Approving with a language model that took longer than ten minutes counted as interrupted. A second person could then

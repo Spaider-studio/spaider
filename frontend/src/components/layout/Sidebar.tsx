@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -31,8 +31,19 @@ const NAV_ITEMS = [
   { href: "/settings", label: "Settings", icon: Settings, color: "#A1A1AA" },
 ];
 
+const NARROW = "(max-width: 767px)";
+
+function onWidthChange(changed: () => void) {
+  const query = window.matchMedia?.(NARROW);
+  query?.addEventListener("change", changed);
+  return () => query?.removeEventListener("change", changed);
+}
+
 export default function Sidebar() {
-  const [expanded, setExpanded] = useState(true);
+  // On a phone the open menu would leave no room for the page.
+  const narrow = useSyncExternalStore(onWidthChange, () => !!window.matchMedia?.(NARROW)?.matches, () => false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const expanded = chosen ?? !narrow;
   const [connected, setConnected] = useState<boolean | null>(null);
   const pathname = usePathname();
   const waiting = useKeepCounting();
@@ -196,7 +207,7 @@ export default function Sidebar() {
 
       {/* Collapse toggle */}
       <button
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => setChosen(!expanded)}
         aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
         aria-expanded={expanded}
         className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/60 border border-white/15 flex items-center justify-center text-[#A1A1AA] hover:text-[#E4E4E7] hover:border-[#3A3A45] transition-all z-10 shadow-md"

@@ -13,7 +13,7 @@ test("the owner signs in and every main page loads without errors", async ({ pag
   const seen = watch(page);
   await login(page, "owner");
   const counts: string[] = [];
-  for (const route of ["/studio", "/agents", "/audit", "/members", "/sharing", "/settings"]) {
+  for (const route of ["/studio", "/agents", "/reviews", "/audit", "/members", "/sharing", "/settings"]) {
     const before = seen.apiRequests.length;
     await page.goto(route);
     await page.waitForLoadState("networkidle");

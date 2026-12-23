@@ -189,7 +189,7 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
             {DECIDED[review.status] ?? (writing ? "Being written" : dispute ? "Contradicts an older statement" : "Proposal")}
           </span>
           {more > 0 && <span>and {more} more</span>}
-          <span>
+          <span className="[overflow-wrap:anywhere]">
             written by {review.created_by_name ?? "someone unknown"}, <When at={review.created_at} />
           </span>
           {review.source && <span className="[overflow-wrap:anywhere]">source: {review.source}</span>}
@@ -220,7 +220,7 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
                     <div key={index} className="mb-2">
                       <Statements label="Older statement" texts={[text]} />
                       {written?.at && (
-                        <p className="mt-1 text-xs text-zinc-400">
+                        <p className="mt-1 text-xs text-zinc-400 [overflow-wrap:anywhere]">
                           written by {written.by_name ?? "someone unknown"}, <When at={written.at} />
                         </p>
                       )}
@@ -283,7 +283,7 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
             )}
 
             {!waiting && (
-              <p className="text-sm text-zinc-400">
+              <p className="text-sm text-zinc-400 [overflow-wrap:anywhere]">
                 {DECIDED[review.status]}
                 {review.decided_by_name && ` by ${review.decided_by_name}`}
                 {review.decided_at && (
@@ -291,8 +291,8 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
                     , <When at={review.decided_at} />
                   </>
                 )}
-                {review.via && !/^studio$/i.test(review.via) && <span className="[overflow-wrap:anywhere]"> ({review.via})</span>}
-                {review.reason && <span className="[overflow-wrap:anywhere]">. Reason: {review.reason}</span>}
+                {review.via && review.via !== "studio" && ` (${review.via})`}
+                {review.reason && `. Reason: ${review.reason}`}
               </p>
             )}
             <Outcome review={review} />
@@ -318,7 +318,7 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
                     className="mt-1 block w-full rounded border border-white/10 bg-black/30 px-2 py-1 text-sm text-zinc-100"
                   />
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button type="submit" disabled={busy}>
                     {dispute ? "Keep the old one" : "Reject"}
                   </Button>
