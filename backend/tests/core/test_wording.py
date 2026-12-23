@@ -60,6 +60,18 @@ _LISTS = [
     ("The owner of the billing service is Team Falcon.", "The owner of the billing service now works from home."),
     ("The owner of the billing service is Team Heron.", "The owner of the billing service is Team Falcon's sister team."),
     ("The owner of the billing service is Team Heron.", "The owner of the billing service was Team Falcon."),
+    # Someone else was replaced, elsewhere or as something else.
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Mira Holt as CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CTO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CEO of Zephyr Germany."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as interim CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CEO of Zephyr in 2019."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck has not replaced Ana Roth as CEO of Zephyr."),
+    ("The CEO of Zephyr is Tom Beck.", "Ana Roth was replaced by Tom Beck as CEO of Zephyr."),
+    ("Der CEO von Zephyr ist Ana Roth.", "Tom Beck hat Ana Roth als CEO von Zephyr kritisiert."),
+    ("Tom Beck replaced Ana Roth as CEO of Zephyr.", "The CEO of Zephyr is Ana Roth."),
+    ("Tom Beck has not replaced Ana Roth as CEO of Zephyr.", "The CEO of Zephyr is Mira Holt."),
+    ("Mira Holt leads Zephyr.", "Tom Beck replaced Ana Roth as CEO of Zephyr."),
     # Not said as a fact, or told about long ago.
     ("Vexa is headquartered in Oslo.", "Vexa moved its headquarters to Rome in 2010."),
     ("Vexa is headquartered in Oslo.", "Vexa moved its headquarters to Rome ten years ago."),
@@ -85,6 +97,14 @@ _UPDATES = [
     ("The billing service is owned by the payments team.", "The owner of the billing service is @dana."),
     ("The version of the API is 2.3.", "The version of the API is 2.4."),
     ("The CEO of Zephyr is Ana Roth.", "Ludwig van Beek is the CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Ana Roth was replaced by Tom Beck as the CEO of Zephyr last week."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck took over from Ana Roth as CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck took over as CEO of Zephyr."),
+    ("The billing service is owned by the payments team.", "Team Heron replaced the payments team as owner of the billing service."),
+    ("Der CEO von Zephyr ist Ana Roth.", "Tom Beck löst Ana Roth als CEO von Zephyr ab."),
+    ("Der CEO von Zephyr ist Ana Roth.", "Tom Beck hat Ana Roth gestern als CEO von Zephyr abgelöst."),
+    ("Tom Beck replaced Ana Roth as CEO of Zephyr.", "Mira Holt is the CEO of Zephyr."),
     ("The status of Project Umbra is active.", "The status of Project Umbra is on hold."),
     ("Der Status von Projekt Umbra ist aktiv.", "Der Status von Projekt Umbra ist in Prüfung."),
     ("The owner of the billing service is Team Falcon.", "The owner of the billing service changed to Team Heron."),
@@ -146,7 +166,7 @@ def test_what_cannot_be_read_is_not_guessed(text):
 def test_reading_takes_no_time():
     """Every candidate is read, and a sentence can be anything."""
     started = time.perf_counter()
-    for text in ("a " * 149, "the owner of " * 23, "is the status of x " * 15, "x moved its status to " * 13, "a" * 300, "'s " * 100, "is " * 100):
+    for text in ("a " * 149, "the owner of " * 23, "is the status of x " * 15, "x moved its status to " * 13, "a" * 300, "'s " * 100, "is " * 100, "x replaced y as " * 18):
         states(text)
         leaves_no_doubt(text * 50, text)
         states_the_present(text * 50)
@@ -166,6 +186,10 @@ async def test_a_plainly_stated_attribute_needs_no_model_to_be_recognised(monkey
     ("Vexa moved its headquarters to Oslo.", False),
     ("Vexa hat seinen Hauptsitz nach Oslo verlegt.", False),
     ("Dana changed the status of Project Umbra to cancelled.", False),
+    ("Tom Beck replaced Ana Roth as CEO of Zephyr.", False),
+    ("Tom Beck hat Ana Roth als CEO von Zephyr abgelöst.", False),
+    ("Tom Beck replaced Ana Roth as CEO of Zephyr in 2010.", True),
+    ("Tom Beck replaced the old printer.", True),
     # Told about long ago, not certain, or not about one of the attributes.
     ("Vexa moved its headquarters to Oslo in 2010.", True),
     ("Vexa almost moved its headquarters to Oslo.", True),

@@ -88,6 +88,13 @@ _BECOMES = (
     rf"(?:{_IS} {_VALUE}|{_BE}(?P<verb>{_CHANGED}) {_FROM}to (?P<to>[^;:?]+)"
     rf"|(?:wurde|hat) {_FROM}{_TO_GERMAN} (?P<nach>[^;:?]+?) {_DONE_GERMAN})"
 )
+_WHO = rf"(?P<value>{_WORD}(?: {_WORD}){{0,4}}?)"
+_REPLACED = rf"(?P<replaced>{_WORD}(?: {_WORD}){{0,4}}?)"
+_LATELY = (
+    r"(?: (?:now|today|yesterday|this week|this month|last week|last month|"
+    r"jetzt|heute|gestern|diese woche|diesen monat|letzte woche|letzten monat))?"
+)
+_AS = rf"as {_WHAT} {_OF} {_THING}{_LATELY}"
 _SHAPES = [
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -98,6 +105,13 @@ _SHAPES = [
         # Team Heron is the owner of the billing service.
         rf"(?P<value>{_WORD}(?: {_WORD}){{0,7}}?) (?:{_IS}|became|wurde) {_ADVERBS}?{_WHAT} {_OF} {_THING}"
         rf"(?: (?:now|today|jetzt|heute))?",
+        # Tom Beck replaced Ana Roth as CEO of Zephyr. Tom Beck took over as CEO of Zephyr.
+        rf"{_REPLACED} (?:was|has been|is) (?:replaced|succeeded) by {_WHO} {_AS}",
+        rf"{_WHO} (?:has )?(?:replaced|replaces|succeeded|succeeds) {_REPLACED} {_AS}",
+        rf"{_WHO} (?:has )?(?:took|taken|takes) over (?:from {_REPLACED} )?{_AS}",
+        # Tom Beck löst Ana Roth als CEO von Zephyr ab.
+        rf"{_WHO} (?:löste?|ersetzte?|folgte? auf) {_REPLACED}{_LATELY} als {_WHAT} {_OF} {_THING}{_LATELY}(?: ab)?",
+        rf"{_WHO} hat {_REPLACED}{_LATELY} als {_WHAT} {_OF} {_THING}{_LATELY} (?:abgelöst|ersetzt)",
         # Vexa moved its headquarters to Oslo.
         rf"{_THING} (?:(?:has|have) )?{_CHANGED} {_WHAT} {_FROM}to {_VALUE}",
         rf"{_THING} hat {_WHAT} {_FROM}{_TO_GERMAN} (?P<value>[^;:?]+?) {_DONE_GERMAN}",
@@ -136,6 +150,7 @@ _SAME_AS_WITHOUT = re.compile(
 )
 _ADVERB = re.compile(r"^(?:now|currently|presently|still|jetzt|nun|aktuell|derzeit|momentan|weiterhin) ", re.IGNORECASE)
 _NO = re.compile(r"^(?:no longer|not|nicht mehr|nicht|kein\w{0,2}) ", re.IGNORECASE)
+_DENIED = re.compile(r"\b(?:not|never|nicht|nie)\b", re.IGNORECASE)
 _PRONOUN = re.compile(
     r"^(?:i|we|he|she|they|it|this|that|you|who|there|ich|wir|er|sie|es|dies\w*|ihr|wer)\b", re.IGNORECASE
 )
@@ -184,6 +199,7 @@ class Stated:
     which: str = ""  # "european" of "the European headquarters"
     condition: str = ""  # "in staging"
     negated: bool = False
+    replaced: str = ""  # "Ana Roth" of "Tom Beck replaced Ana Roth as CEO"
     about_them: bool = False  # "The CEO of Zephyr moved to Oslo" does not say who it is
 
     @property
@@ -210,10 +226,20 @@ class Stated:
         """Whether only one of the two can be true, going by their wording."""
         if (self.attribute, self.which, self.condition) != (other.attribute, other.which, other.condition):
             return False
+        if self.replaced and _bare(self.replaced) != _bare(other.value):
+            # Nothing is known about how the one before the last came to go.
+            return False
+        if other.replaced and _bare(other.replaced) == _bare(self.value):
+            # The older one says that they were replaced, so this may just be out of date.
+            return False
         if self.negated or other.negated:
             # "No longer Team Falcon" says nothing against Team Heron.
             return self.negated != other.negated and self.value.lower() == other.value.lower()
         return self.answers and other.answers
+
+
+def _bare(name: str) -> str:
+    return re.sub(rf"^{_ARTICLE} ", "", name.lower())
 
 
 def _base(thing: str, of: Optional[str]) -> str:
@@ -239,6 +265,8 @@ def states(text: str) -> Optional[Stated]:
         if not match:
             continue
         found = match.groupdict()
+        if "replaced" in found and (_UNSURE.search(text) or _DENIED.search(found["value"])):
+            continue
         thing = found["thing"]
         if _NOT_ONE_THING.search(thing):
             continue
@@ -262,6 +290,7 @@ def states(text: str) -> Optional[Stated]:
             which=" ".join(_SAME_AS_WITHOUT.sub("", found["which"]).lower().split()),
             condition=" ".join(filter(None, [lead, condition and condition[0]])).lower(),
             negated=negated,
+            replaced=found.get("replaced") or "",
             about_them=attribute in _PEOPLE and (found.get("verb") or "").lower() in _DONE_BY_PEOPLE,
         )
     return None
@@ -321,5 +350,6 @@ def leaves_no_doubt(new: str, old: str) -> bool:
     # Only one of the two can be read, so what it adds cannot be compared.
     return all(
         one is None or one.plain and one.answers and (not one.negated or one.value.lower() in other.lower())
+        and (one is before or _bare(one.replaced) in other.lower())
         for one, other in ((now, old), (before, new))
     )

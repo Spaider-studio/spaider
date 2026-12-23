@@ -337,6 +337,7 @@ async def _entities(kb, text):
 @pytest.mark.parametrize(("old", "new", "about"), [
     (FALCON, HERON, "billing service"), (FALKE, REIHER, "Lagersystems"), (OPEN, CLOSED, "Orla-12"),
     ("Vexa is headquartered in Rome.", MOVED, "Vexa"),
+    (FALCON, "Team Heron replaced Team Falcon as owner of the billing service.", "billing service"),
 ])
 async def test_an_update_is_found_although_the_model_left_the_thing_out(direct, monkeypatch, as_gpt4o_mini, old, new, about):
     async def says_it_is_an_event(prompt):

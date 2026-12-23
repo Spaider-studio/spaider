@@ -67,7 +67,7 @@ The wording rules know English and German. In other languages, almost every repl
 - Two facts are compared only if they are about the same thing. For the attributes above, SpAIder reads that from the sentence, as in "the owner of the billing service is …". In all other sentences the model has to recognise the thing, and small ones often do so only for proper names.
 - "Our website" or "this service" can be anything, so it is not read from the sentence. Use the name.
 - Of a text with several sentences, only those are compared in which the model found a relation between two things. One statement per write works best.
-- Any other change told as an event, such as "Dana joined Borealis", is often not taken for an update. "Dana now works at Borealis" is clearer.
+- "Tom Beck replaced Ana Roth as CEO of Zephyr" is understood, and replaces a fact that names Ana Roth. Any other change told as an event, such as "Dana joined Borealis", is often not taken for an update. "Dana now works at Borealis" is clearer.
 - At most ten older facts are compared with a new one, those worded most alike first.
 
 To be certain, name the old fact yourself with `--replaces`.
