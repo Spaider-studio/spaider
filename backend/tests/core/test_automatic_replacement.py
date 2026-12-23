@@ -484,6 +484,26 @@ async def test_the_parts_of_an_older_sentence_go_together(direct, monkeypatch):
     assert await _rows(direct.world, count, kb=direct.kb["id"]) == []
 
 
+@pytest.mark.parametrize("ids", ["123", "321"])
+async def test_a_sentence_written_again_is_a_new_statement(direct, monkeypatch, ids):
+    """Both times it is the same episode, and which relation stands for it must not be left to chance."""
+    class Numbered(_TwoRelations):
+        numbers = iter(ids)
+
+        async def extract(self, text, context=None):
+            payload = await super().extract(text, context)
+            for edge in payload.edges:
+                edge.id = f"{next(self.numbers)}-{direct.kb['id']}"
+            return payload
+
+    monkeypatch.setattr(ingest_module, "_compressor", Numbered(BECK, BECK))
+    holt = ROTH.replace("Ana Roth", "Mira Holt")
+    for text in (ROTH, holt, ROTH):
+        await direct.ingest(text, who="editor", expect=200)
+    rows = await _rows(direct.world, "MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'}) WHERE NOT coalesce(f.superseded, false) RETURN f.description AS text", kb=direct.kb["id"])
+    assert [row["text"] for row in rows] == [ROTH]
+
+
 async def test_the_sleep_cycle_opens_one_dispute_for_one_sentence(direct, monkeypatch):
     monkeypatch.setattr(ingest_module, "_compressor", _TwoRelations(*_QUOTES[1]))
     monkeypatch.setattr(supersession.settings, "default_supersession", False)

@@ -204,7 +204,8 @@ async def whole_sentences(driver, agent_id: str, edge_ids: list[str]) -> dict[st
 
     From "Tom Beck replaced Ana Roth as CEO of Zephyr" a model makes two relations,
     and quotes a part of it for each, or its own words. It is still one statement:
-    judged as it was written, and true or outdated as a whole.
+    judged as it was written, and true or outdated as a whole. Written again later,
+    it is a new one, although both come from the same episode.
     """
     async with driver.session() as session:
         rows = await (await session.run(
@@ -213,32 +214,35 @@ async def whole_sentences(driver, agent_id: str, edge_ids: list[str]) -> dict[st
             MATCH ()-[r:RELATION {id: id, agent_id: $aid}]->()
             WHERE r.relation <> 'MENTIONS' AND size(r.episode_ids) = 1
             MATCH (e:Episode {id: r.episode_ids[0]}) WHERE size(e.content) <= $longest
-            RETURN id, e.id AS episode, e.content AS text
+            RETURN id, e.id AS episode, e.content AS text, coalesce(r.recorded_at, r.created_at) AS at
             """,
             ids=edge_ids, aid=agent_id, longest=_LONGEST_FACT,
         )).data()
         rows = [row for row in rows if is_comparable(row["text"]) and states(row["text"])]
         if not rows:
             return {}
-        found = {row["episode"]: Sentence(row["text"]) for row in rows}
+        found = {(row["episode"], row["at"]): Sentence(row["text"]) for row in rows}
         parts = await (await session.run(
             """
             MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'}) WHERE f.episode_id IN $episodes
             MATCH (f)-[:RELATION {relation: 'MENTIONS'}]->(:SpaiderNode)-[r:RELATION {agent_id: $aid}]-()
             WHERE r.relation <> 'MENTIONS' AND r.episode_ids = [f.episode_id]
             RETURN DISTINCT f.episode_id AS episode, r.id AS id, coalesce(r.superseded, false) AS gone,
-                   [startNode(r).id, endNode(r).id] AS ends
+                   coalesce(r.recorded_at, r.created_at) AS at, [startNode(r).id, endNode(r).id] AS ends
             """,
-            episodes=list(found), aid=agent_id,
+            episodes=[episode for episode, _ in found], aid=agent_id,
         )).data()
     for part in parts:
-        sentence = found[part["episode"]]
+        sentence = found.get((part["episode"], part["at"]))
+        if sentence is None:
+            continue
         sentence.edge_ids.append(part["id"])
         sentence.about.update(part["ends"])
         if not part["gone"]:
             sentence.current.append(part["id"])
     # Written without a FACT, the parts cannot be found, and the quote has to do.
-    return {row["id"]: found[row["episode"]] for row in rows if row["id"] in found[row["episode"]].edge_ids}
+    whole = {row["id"]: found[row["episode"], row["at"]] for row in rows}
+    return {edge_id: sentence for edge_id, sentence in whole.items() if edge_id in sentence.edge_ids}
 
 
 def _words(text: str) -> set[str]:
