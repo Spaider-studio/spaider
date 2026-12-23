@@ -49,7 +49,9 @@ def api(monkeypatch):
 
 def test_every_documented_command_exists():
     output = runner.invoke(app, ["--help"], env={"COLUMNS": "200"}).output
-    for command in "init up down status logs doctor login ingest recall query sleep review grant kpr finetune export import".split():
+    for command in (
+        "init up down status logs doctor login ingest recall query sleep review grant kpr finetune export import"
+    ).split():
         assert command in output, command
 
 
