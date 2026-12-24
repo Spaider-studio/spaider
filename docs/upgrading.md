@@ -24,6 +24,7 @@ Without Docker, `spaider up --native` copies your data to `~/.spaider/native/cop
 To go back to such a copy, install the version of the CLI that belongs to it (`spaider --version` before the update; 0.7.1 of the server came with 0.5.1), and put the copy in place of the data. What was added since then is not in it:
 
 ```bash
+spaider up --native --no-at-login     # the older command cannot be started at login
 spaider down
 uv tool install spaider-cli==0.5.1
 cd ~/.spaider/native

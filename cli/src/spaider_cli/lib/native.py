@@ -286,9 +286,10 @@ def install(checkout: Optional[Path], log: Log) -> None:
         return
     if running():
         raise NativeError("Another version is running. Stop it first: spaider down")
-    # An update that was interrupted left this. Nothing has run since, so its copy is still the right one.
+    # Left by an update that was interrupted. Nothing has run since, so its copy is still the right one, unless
+    # something is installed: then an older command has gone back in the meantime, and the data moved on.
     copied = home() / "copied-for-update"
-    if not copied.exists():
+    if present or not copied.exists():
         _copy_data(str((present or {}).get("server", "unknown")), log)
         copied.touch()
     marker.unlink(missing_ok=True)

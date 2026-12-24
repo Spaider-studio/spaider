@@ -426,3 +426,20 @@ def test_data_on_another_disk_is_copied_and_not_the_link_to_it(archive, monkeypa
     (data / "databases/store").write_text("new")
     [copy] = native.copies()
     assert (copy / "data/neo4j/databases/store").read_text() == "old" and not (copy / "data/neo4j").is_symlink()
+
+
+def test_after_going_back_from_an_interrupted_update_there_is_a_new_copy(archive, monkeypatch):
+    _installed("1.0.0", monkeypatch)
+    before = (native.home() / "installed.json").read_text()
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    works = native._install_python
+    monkeypatch.setattr(native, "_install_python", lambda *a: (_ for _ in ()).throw(native.NativeError("offline")))
+    with pytest.raises(native.NativeError, match="offline"):
+        native.install(None, lambda line: None)
+    # An older command does not know the file that the interrupted update left.
+    (native.home() / "installed.json").write_text(before)
+    (native.home() / "data/neo4j/databases/store").write_text("weeks later")
+    monkeypatch.setattr(native, "_install_python", works)
+    monkeypatch.setattr(native.time, "strftime", lambda _: "2030-01-01T000000")
+    native.install(None, lambda line: None)
+    assert (native.copies()[-1] / "data/neo4j/databases/store").read_text() == "weeks later"
