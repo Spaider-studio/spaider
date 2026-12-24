@@ -11,10 +11,12 @@ vi.mock("next/link", () => ({
 }));
 
 vi.mock("@/lib/api", () => ({ countReviews: vi.fn(), whoAmI: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ signOut: vi.fn() }));
 
 import { useWaitingReviews } from "@/hooks/useWaitingReviews";
 import { useMe } from "@/hooks/useAccess";
 import { countReviews, whoAmI } from "@/lib/api";
+import { signOut } from "@/lib/auth";
 import Sidebar from "./Sidebar";
 
 beforeEach(() => {
@@ -78,6 +80,21 @@ describe("Sidebar and roles", () => {
     vi.mocked(whoAmI).mockResolvedValue({ org_actions: ["org.admin"] } as never);
     render(<Sidebar />);
     expect(await screen.findByText("Multiverse")).toBeTruthy();
+  });
+});
+
+describe("Signing out", () => {
+  it("says so if it did not work, and offers to try again", async () => {
+    vi.mocked(whoAmI).mockResolvedValue({ name: "Ada", org_actions: [] } as never);
+    vi.mocked(signOut).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<Sidebar />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out Ada" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("Signing out did not work");
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(signOut).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -56,6 +56,27 @@ test("signing out leads to the plain sign-in page, whatever the menu is told mea
   expect([...visited]).toEqual(["/login"]);
 });
 
+test("signing out says so if the server cannot be reached, and works once it can", async ({ page }) => {
+  await login(page, "reader");
+  await openCounted(page, "/settings");
+  const signOut = page.getByRole("button", { name: /^Sign out/ });
+  await page.route("**/auth/session", (route) => route.abort("connectionrefused"));
+
+  await signOut.click();
+  const failed = page.getByRole("dialog", { name: "Signing out did not work" });
+  await expect(failed).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\/?$/);
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(failed.getByRole("button", { name: "Try again" })).toBeEnabled();
+
+  await page.unroute("**/auth/session");
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(page).toHaveURL(/\/login\/?$/);
+  // The session is really over.
+  await page.goto("/settings");
+  await expect(page).toHaveURL(/\/login/);
+});
+
 test("the sign-in page says why, and what to do", async ({ page }) => {
   const owner = rig().keys.owner;
   const person = await api<{ id: string; api_key: string }>("POST", "/users", owner, { name: `Gone ${Date.now()}`, clearance_level: 1 });

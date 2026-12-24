@@ -58,12 +58,33 @@ describe("signing in", () => {
     }
   });
 
-  it("leaves nothing behind when signing out, also if the server is gone", async () => {
+  it("ends the session on the server, and leaves", async () => {
     const assign = at("/studio");
-    const mock = stubFetch(new TypeError("Failed to fetch"));
-    await auth.signOut();
+    const mock = stubFetch(json(200));
+    await expect(auth.signOut()).resolves.toBe(true);
     expect(mock.mock.calls[0][1]?.method).toBe("DELETE");
-    expect(assign).toHaveBeenCalledWith("/login");
+    expect(assign.mock.calls).toEqual([["/login"]]);
+  });
+
+  it("stays on the page if the server did not end the session, and can be tried again", async () => {
+    const assign = at("/studio");
+    // The Studio's own server answers 500 if the API behind it is gone.
+    stubFetch(new TypeError("Failed to fetch"), json(500), json(200));
+    await expect(auth.signOut()).resolves.toBe(false);
+    await expect(auth.signOut()).resolves.toBe(false);
+    expect(assign).not.toHaveBeenCalled();
+
+    await expect(auth.signOut()).resolves.toBe(true);
+    expect(assign.mock.calls).toEqual([["/login"]]);
+  });
+
+  it("does not wait forever for a server that says nothing", async () => {
+    at("/studio");
+    const given = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    vi.stubGlobal("fetch", async (_: string, init?: RequestInit) => init?.signal?.throwIfAborted());
+    await expect(auth.signOut()).resolves.toBe(false);
+    expect(given).toHaveBeenCalled();
+    given.mockRestore();
   });
 
   for (const [ends, answer] of [["is answered", () => json(200)], ["fails", () => new TypeError("Failed to fetch")]] as const) {

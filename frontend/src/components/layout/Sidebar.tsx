@@ -15,6 +15,7 @@ import {
   Globe2,
   BarChart3, History, UserCog, Share2, Moon, GraduationCap, ClipboardCheck, LogOut } from "lucide-react";
 import { useMe, useOrgMay } from "@/hooks/useAccess";
+import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { signOut } from "@/lib/auth";
 import { useKeepCounting } from "@/hooks/useWaitingReviews";
 import { cn } from "@/lib/utils";
@@ -37,7 +38,14 @@ const NAV_ITEMS = [
 /** Who is signed in, and the way out. */
 function Account({ expanded }: { expanded: boolean }) {
   const me = useMe((state) => state.me);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
   if (!me) return null;
+  async function leave() {
+    setBusy(true);
+    setFailed(!(await signOut()));
+    setBusy(false);
+  }
   const name = me.name || (me.kind === "service_account" ? "An app's key" : "Signed in");
   return (
     <div className={cn("border-t border-white/10 px-3 py-2 flex items-center gap-2", !expanded && "justify-center px-0")}>
@@ -47,13 +55,25 @@ function Account({ expanded }: { expanded: boolean }) {
         </span>
       )}
       <button
-        onClick={() => void signOut()}
+        onClick={() => void leave()}
+        disabled={busy}
         aria-label={`Sign out ${name}`}
         title="Sign out"
-        className="rounded p-1.5 text-[#8B93A3] hover:bg-white/5 hover:text-[#E4E4E7]"
+        className="rounded p-1.5 text-[#8B93A3] hover:bg-white/5 hover:text-[#E4E4E7] disabled:opacity-50"
       >
         <LogOut className="h-3.5 w-3.5" />
       </button>
+      <ConfirmDialog
+        open={failed}
+        onOpenChange={setFailed}
+        title="Signing out did not work"
+        description="The server did not confirm it, so you may still be signed in on this browser. Try again in a moment."
+        confirmLabel="Try again"
+        cancelLabel="Not now"
+        variant="warning"
+        loading={busy}
+        onConfirm={() => void leave()}
+      />
     </div>
   );
 }
