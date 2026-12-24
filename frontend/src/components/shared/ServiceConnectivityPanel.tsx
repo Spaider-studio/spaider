@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { RefreshCw, CheckCircle2, XCircle, Circle, Wifi, Activity } from "lucide-react";
 import { getServiceHealth, getSwarmHealth } from "@/lib/api";
 import type { ServiceHealthResponse, SwarmHealthResponse } from "@/lib/api";
@@ -337,37 +336,30 @@ function SwarmSection({ swarmHealth }: SwarmSectionProps) {
             </span>
           </div>
 
-          {/* Animated worker entries */}
-          <AnimatePresence initial={false}>
-            {swarmHealth.active_agents.map((agentId, i) => (
-              <motion.div
-                key={agentId}
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: 12 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-                className={`flex items-center justify-between py-2.5 px-1 ${
-                  i < swarmHealth.active_agents.length - 1
-                    ? "border-b border-[#1A1A25]"
-                    : ""
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  {/* Pulsing LED dot */}
-                  <div className="relative flex-shrink-0">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" />
-                  </div>
-                  {/* Worker ID */}
-                  <code className="text-[11px] text-[#A1A1AA] font-mono truncate">
-                    {agentId}
-                  </code>
+          {swarmHealth.active_agents.map((agentId, i) => (
+            <div
+              key={agentId}
+              className={`animate-fade-in flex items-center justify-between py-2.5 px-1 ${
+                i < swarmHealth.active_agents.length - 1
+                  ? "border-b border-[#1A1A25]"
+                  : ""
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                {/* Pulsing LED dot */}
+                <div className="relative flex-shrink-0">
+                  <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" />
                 </div>
-                <span className="text-[10px] font-medium text-[#10B981] flex-shrink-0 ml-2">
-                  ● live
-                </span>
-              </motion.div>
-            ))}
-          </AnimatePresence>
+                {/* Worker ID */}
+                <code className="text-[11px] text-[#A1A1AA] font-mono truncate">
+                  {agentId}
+                </code>
+              </div>
+              <span className="text-[10px] font-medium text-[#10B981] flex-shrink-0 ml-2">
+                ● live
+              </span>
+            </div>
+          ))}
         </div>
       )}
     </SectionBlock>
