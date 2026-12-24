@@ -10,7 +10,7 @@ import {
 const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
 
 /** Several people who get their role together. A group is added to a knowledge base like a person. */
-export default function Groups({ onChanged }: { onChanged: () => void }) {
+export default function Groups({ added, onChanged }: { added: number; onChanged: () => void }) {
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [people, setPeople] = useState<Principal[]>([]);
   const [name, setName] = useState("");
@@ -25,7 +25,7 @@ export default function Groups({ onChanged }: { onChanged: () => void }) {
       })
       .catch((e) => setError(reason(e)));
   }, []);
-  useEffect(load, [load]);
+  useEffect(load, [load, added]);
 
   async function act(action: Promise<unknown>) {
     setError("");

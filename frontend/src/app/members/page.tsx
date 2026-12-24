@@ -193,7 +193,7 @@ const KINDS: Record<string, string> = { service_account: "app or agent key", gro
 const clearanceLabel = (level: number) => CLEARANCE_LEVELS.find((item) => item.level === level)?.label ?? `Level ${level}`;
 
 /** Everyone in the organization. Clearance and access to SpAIder itself do not depend on a knowledge base. */
-function Accounts({ onChanged }: { onChanged: () => void }) {
+function Accounts({ added, onChanged }: { added: number; onChanged: () => void }) {
   const me = useMe((state) => state.me);
   const [people, setPeople] = useState<Principal[] | null>(null);
   const [error, setError] = useState("");
@@ -205,7 +205,7 @@ function Accounts({ onChanged }: { onChanged: () => void }) {
       .then((all) => setPeople(all.filter((item) => item.kind !== "group")))
       .catch((e) => setError(reason(e)));
   }, []);
-  useEffect(load, [load]);
+  useEffect(load, [load, added]);
 
   async function act(action: Promise<unknown>) {
     setError("");
@@ -228,7 +228,7 @@ function Accounts({ onChanged }: { onChanged: () => void }) {
       </p>
       {secret && <SecretOnce title={secret.title} value={secret.value} onClose={() => setSecret(null)} />}
       <ErrorNote message={error} />
-      <ul className="divide-y divide-white/10">
+      <ul aria-label="Accounts" className="divide-y divide-white/10">
         {people?.map((person) => {
           const own = person.id === me?.id;
           const why = own ? "Someone else has to change your own account." : undefined;
@@ -301,6 +301,7 @@ function Members({ agentId }: { agentId: string }) {
   const [removing, setRemoving] = useState<Member | null>(null);
   // null until the list is there: "nobody" would be wrong while it loads or is refused.
   const [members, setMembers] = useState<Member[] | null>(null);
+  const [added, setAdded] = useState(0);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -337,11 +338,11 @@ function Members({ agentId }: { agentId: string }) {
   return (
     <>
       <RoleGuide />
-      <AddMember agentId={agentId} memberIds={new Set((members ?? []).map((member) => member.id))} onAdded={load} />
+      <AddMember agentId={agentId} memberIds={new Set((members ?? []).map((member) => member.id))} onAdded={() => { load(); setAdded((n) => n + 1); }} />
       <h2 className="mb-1 text-sm font-medium">Who has access</h2>
       <ErrorNote message={error} />
       {members?.length === 0 && <Empty>Nobody has a role on this knowledge base yet.</Empty>}
-      <ul className="divide-y divide-white/10">
+      <ul aria-label="Who has access" className="divide-y divide-white/10">
         {members?.map((member) => (
           <li key={member.id} className="flex items-center justify-between gap-3 py-2 text-sm">
             <span className="min-w-0 truncate">
@@ -387,8 +388,8 @@ function Members({ agentId }: { agentId: string }) {
           setRemoving(null);
         }}
       />
-      {mayManagePeople && <Groups onChanged={load} />}
-      {mayManagePeople && <Accounts onChanged={load} />}
+      {mayManagePeople && <Groups added={added} onChanged={load} />}
+      {mayManagePeople && <Accounts added={added} onChanged={load} />}
     </>
   );
 }

@@ -21,7 +21,7 @@ beforeEach(() => {
 
 it("shows groups, and changes who is in them", async () => {
   const changed = vi.fn();
-  render(<Groups onChanged={changed} />);
+  render(<Groups added={0} onChanged={changed} />);
 
   expect(await screen.findByText("roles on 2 knowledge bases")).toBeTruthy();
   const select = screen.getByLabelText("Add someone to Backend");
@@ -34,7 +34,7 @@ it("shows groups, and changes who is in them", async () => {
 });
 
 it("creates one, and asks before one is deleted", async () => {
-  render(<Groups onChanged={() => {}} />);
+  render(<Groups added={0} onChanged={() => {}} />);
 
   fireEvent.change(await screen.findByLabelText("New group"), { target: { value: " Design " } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));

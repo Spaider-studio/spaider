@@ -29,7 +29,10 @@ test("J4: add a person, see the key once, change the role, and remove them", asy
   await expect(notice).toBeVisible();
   const key = (await notice.locator("code").innerText()).trim();
   expect(key).toMatch(/^sk-/);
-  await expect(page.getByRole("listitem").filter({ hasText: person })).toBeVisible();
+  const member = page.getByRole("list", { name: "Who has access" }).getByRole("listitem").filter({ hasText: person });
+  const account = page.getByRole("list", { name: "Accounts" }).getByRole("listitem").filter({ hasText: person });
+  await expect(member).toBeVisible();
+  await expect(account).toBeVisible();
   await notice.getByRole("button", { name: "Done" }).click();
   await expect(notice).toHaveCount(0);
 
@@ -51,10 +54,11 @@ test("J4: add a person, see the key once, change the role, and remove them", asy
   await kbPicker(page).selectOption({ label: "rig-alpha" });
   await expect(page.getByLabel(`Role for ${person}`)).toHaveValue("steward");
 
-  // Removing them takes them out of the list.
-  await page.getByRole("listitem").filter({ hasText: person }).getByRole("button", { name: "Remove" }).click();
+  // Removing them takes them out of the list. Their account stays, for other knowledge bases.
+  await member.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: person })).toHaveCount(0);
+  await expect(member).toHaveCount(0);
+  await expect(account).toBeVisible();
 
   expect(seen.consoleErrors).toEqual([]);
   expect(otherSeen.consoleErrors.filter((line) => !line.startsWith("Failed to load resource"))).toEqual([]);

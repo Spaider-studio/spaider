@@ -20,6 +20,7 @@ const PAGES = [
   "/sharing",
   "/learning",
   "/train",
+  "/usage",
   "/audit",
   "/settings",
 ];
@@ -99,7 +100,7 @@ for (const route of PAGES) {
 
 for (const role of ["reader", "contributor", "editor", "steward", "auditor"]) {
   test.describe(`as ${role}`, () => {
-    for (const route of ["/members", "/sharing", "/learning", "/train", "/audit", "/agents", "/reviews", "/settings"]) {
+    for (const route of ["/members", "/sharing", "/learning", "/train", "/usage", "/audit", "/agents", "/reviews", "/settings"]) {
       test(`${route} does not crash`, async ({ page }) => {
         await login(page, role);
         const seen = crashes(page);
