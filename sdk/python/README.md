@@ -38,7 +38,7 @@ There is no hosted SpAIder service; every key comes from an instance you run you
 ```bash
 git clone https://github.com/Spaider-studio/spaider.git
 cd spaider
-pip install -e ./cli         # or: pipx install ./cli
+uv tool install spaider-cli  # or: pipx install spaider-cli
 spaider init                 # ~5 min interactive wizard
 ```
 

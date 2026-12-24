@@ -3,13 +3,13 @@
 Every way to install SpAIder and to connect your coding agents: with or without Docker, with a model in the cloud or fully local. The short way is two commands.
 
 ```bash
-pipx install spaider-cli
+uv tool install spaider-cli  # or: pipx install spaider-cli
 spaider init                 # interactive setup, without Docker on Linux and macOS
 spaider init --docker        # the same with Docker
 spaider studio               # open it in the browser, signed in
 ```
 
-You need Python 3.11 or later. On Windows, SpAIder needs Docker or WSL.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings a fitting Python by itself, or Python 3.11 or later with [pipx](https://pipx.pypa.io). On Windows, SpAIder needs Docker or WSL.
 
 `spaider init` asks for your LLM provider (OpenAI, Anthropic or Ollama) and checks the key, asks whether new statements should wait for your approval, generates the database password and the other secrets, starts SpAIder, creates a knowledge base `dev-<USER>`, and connects Claude Code: the server in `~/.claude.json` and the skill in `~/.claude/skills/spaider/SKILL.md`. Claude Code gets a contributor key of its own, so [reviews](review.md) apply to it. `--review contributors` or `--review off` answers the question beforehand. Restart Claude Code and you're done. Running it again is safe: secrets and keys are kept.
 
@@ -37,7 +37,7 @@ The default compose builds the app images from source (`docker compose up --buil
 
 ## Without Docker
 
-`spaider init --native` runs Neo4j and the API as ordinary processes of your user. It works on Linux and macOS, on x64 and ARM. On Windows, use Docker or WSL.
+`spaider init --native` runs Neo4j and the API as ordinary processes of your user. It works on Linux with x64 and ARM, and on a Mac with an Apple processor, with Python 3.11 to 3.14. On Windows, use Docker or WSL. On a Mac with an Intel processor, use Docker.
 
 ```bash
 spaider init --native        # first time
@@ -48,6 +48,7 @@ spaider logs
 
 - Everything is in `~/.spaider/native`, about 1.5 GB with an empty database. Your data is in `data`, the settings are in `.env`. Changed settings take effect with the next `spaider up --native`.
 - Neo4j 5.23 comes from `dist.neo4j.org` and is checked against a fixed checksum. Java comes from a Python package, so nothing is installed system-wide.
+- The libraries of the API come from PyPI in exactly the versions that this release was tested with, and are checked against their checksums, too.
 - Both listen on this machine only. They need the ports 7474, 7687 and 8000.
 - Inside a checkout the API runs from that code, otherwise from the release that belongs to the CLI.
 - The [Studio](studio.md) is part of it, at `http://localhost:8000`. From a checkout it is built once, which needs Node 20 or later. Without Node everything else works, and `spaider studio` says what is missing.

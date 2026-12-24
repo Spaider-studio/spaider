@@ -4,6 +4,23 @@ What changes when you start a new version of SpAIder on your data, newest first,
 
 Whatever you upgrade from, keep a copy of the data: `spaider export` for one knowledge base, or a dump of the database as in [the first two steps below](#from-docker-to-no-docker-and-back).
 
+## How to upgrade
+
+```bash
+spaider down
+uv tool upgrade spaider-cli     # or: pipx upgrade spaider-cli
+```
+
+Then start the server that belongs to the new command:
+
+| You have | Run |
+|---|---|
+| No Docker | `spaider up --native` |
+| Docker, without a checkout | `spaider init --docker`. It asks for the model again, and keeps data, secrets and keys. |
+| A checkout | `git pull`, and then `docker compose up -d --build` or `spaider up --native` |
+
+At last, `spaider mcp install` brings your clients the current skill.
+
 ## From 0.6 to 0.7
 
 Start 0.7 on your existing data. Nothing has to be migrated. What you will notice:
@@ -65,7 +82,7 @@ echo 'MATCH ()-[r]->() RETURN type(r) AS what, count(*) AS n ORDER BY what;' >> 
 
 docker stop spaider-backend-lite
 docker exec -i spaider-neo4j sh -c 'NEO4J_USERNAME=neo4j NEO4J_PASSWORD="${NEO4J_AUTH#*/}" cypher-shell --format plain' < count.cypher > before.txt
-docker stop spaider-neo4j
+docker stop -t 120 spaider-neo4j     # it writes everything to disk first
 ```
 
 With the full profile, let the texts that wait in Kafka be read first: they are not in the database yet. Then run

@@ -25,10 +25,10 @@ A team works with Claude Code, Cursor and others. Each agent learns things: how 
 
 ## Quickstart
 
-You need Python 3.11 or later and [pipx](https://pipx.pypa.io). Docker is optional on Linux and macOS.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings a fitting Python by itself, or Python 3.11 or later with [pipx](https://pipx.pypa.io). Docker is optional on Linux and on a Mac with an Apple processor.
 
 ```bash
-pipx install spaider-cli
+uv tool install spaider-cli     # or: pipx install spaider-cli
 spaider init
 ```
 

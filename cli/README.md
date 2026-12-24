@@ -3,10 +3,12 @@
 The command-line interface for [SpAIder](https://github.com/Spaider-studio/spaider), the shared memory for coding agents that a person can review.
 
 ```bash
-pipx install spaider-cli
+uv tool install spaider-cli  # or: pipx install spaider-cli
 spaider init                 # without Docker on Linux and macOS, --docker with it
 spaider studio               # open it in the browser, signed in
 ```
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings a fitting Python by itself, or Python 3.11 or later with [pipx](https://pipx.pypa.io).
 
 | Command | |
 |---|---|

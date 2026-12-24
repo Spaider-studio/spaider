@@ -15,7 +15,7 @@ for their released versions. The release process is documented in
 
 The memory now lives in the browser, too, and says where everything it knows comes from.
 
-- **Start in one line.** `pipx install spaider-cli && spaider init` sets everything up, with or without Docker, and
+- **Start in one line.** `uv tool install spaider-cli && spaider init` sets everything up, with or without Docker, and
   `spaider studio` opens the Studio, already signed in.
 - **Decide in the browser.** What agents want to remember waits on a page of its own, next to what it would replace. If a
   new statement contradicts an old one, it is replaced where the wording leaves no doubt, and you are asked where it
@@ -42,7 +42,7 @@ The memory now lives in the browser, too, and says where everything it knows com
   The link holds a code that works once and for a minute, never the key. See [docs/studio.md](docs/studio.md).
 - **The Studio without Docker.** `spaider init --native` includes it, at `http://localhost:8000`. The API serves it, so
   no Node is needed to run it.
-- **`pipx install spaider-cli && spaider init`** is the whole installation, without cloning the repository. Outside a
+- **`uv tool install spaider-cli && spaider init`** is the whole installation (or with `pipx`), without cloning the repository. Outside a
   checkout it sets SpAIder up without Docker on Linux and macOS, and `--docker` chooses Docker. It asks whether new
   statements should wait for approval, and ends with the one next step.
 - Signing in lasts 7 days (`STUDIO_SESSION_DAYS`) and holds in every tab. The browser keeps no key, only a cookie that
@@ -145,6 +145,15 @@ The memory now lives in the browser, too, and says where everything it knows com
 - `POST /api/v1/synthesize` refuses an unknown `strategy` or `output_format` with 422. It used to run something else
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
+### Security
+- **What you get is what was tested.** The images, the package and the setup without Docker install exactly the versions in
+  `backend/uv.lock`, checked against their checksums. They used to take whatever was newest that day, so two
+  installations of one release could differ, and nobody could rebuild an image. The images no longer contain test
+  tools, and no longer look for packages in a second place.
+- The locks are up to date. Of 125 known holes in the versions that the server's lock named, one is left: Pillow can crash
+  on a division in a part of it that SpAIder does not use, and there is no version without it yet. A check looks for new
+  ones every week.
+
 ### Fixed
 - [Upgrading](docs/upgrading.md) has a page of its own, and says how to move everything from Docker to no Docker and back,
   with accounts, keys, reviews and what can be undone.
@@ -155,6 +164,9 @@ The memory now lives in the browser, too, and says where everything it knows com
   "The canteen now closes at 3 pm" left "The canteen closes at 2 pm" as it was. Statements are now compared by their
   wording and their meaning, whether or not a name was found, and a dispute, a replacement and an undo refer to the fact
   itself. "The app" and "app" are one thing.
+- MCP answers at the address that `spaider mcp install` writes. It used to send clients on to the same one with a slash at
+  the end, which behind a proxy for HTTPS was an address that they do not follow.
+- `make install` works again. It asked for a file that no longer exists.
 - `spaider review github --watch` ended when GitHub could not be reached for a moment. It goes on now, and reads the
   answers of that time again. [docs/review.md](docs/review.md#review-on-github) names the access that it needs.
 - One in 64 new Docker installations did not start, because the generated Neo4j password began with "-". `spaider init`
