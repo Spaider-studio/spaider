@@ -169,7 +169,12 @@ export default function LivePheromoneStream() {
             Pheromone Stream
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div
+          role="img"
+          aria-label={connected ? "Connected" : "Not connected"}
+          title={connected ? "Connected" : "Not connected"}
+          className="flex items-center gap-1.5"
+        >
           {connected ? (
             <>
               <div className="w-1.5 h-1.5 rounded-full bg-[#39FF14] animate-pulse shadow-[0_0_6px_rgba(57,255,20,0.8)]" />

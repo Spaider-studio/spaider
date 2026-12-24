@@ -122,6 +122,17 @@ describe("LivePheromoneStream", () => {
     expect(screen.getByText("Awaiting swarm events…")).toBeTruthy();
   });
 
+  it("still says whether it is connected once events have arrived", async () => {
+    await start();
+    act(() => FakeEventSource.all[0].onopen?.());
+    act(() => FakeEventSource.all[0].onmessage?.({ data: JSON.stringify({ type: "boost", message: "boosted" }) }));
+    expect(screen.getByRole("img", { name: "Connected" })).toBeTruthy();
+
+    act(() => FakeEventSource.all[0].onerror?.());
+
+    expect(screen.getByRole("img", { name: "Not connected" })).toBeTruthy();
+  });
+
   it("labels an ACT-R activation event, spelled with plain letters", async () => {
     // The type used to be compared against a word with a Cyrillic letter in it,
     // which no event ever matched.
