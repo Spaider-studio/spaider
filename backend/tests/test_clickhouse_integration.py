@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import pytest
@@ -282,3 +284,41 @@ async def test_deleting_a_fact_empties_old_answers_that_quote_it(auth_world, cli
     assert [event["payload"] for name in ("quotes", "other") for event in await store.get_workflow_events(name)] == [
         {}, {"answer": "Tom is away."},
     ]
+
+
+@pytest.fixture(params=["UTC", "Europe/Berlin", "America/New_York"])
+def machine_in(request, monkeypatch):
+    """The API runs on a machine in this time zone."""
+    monkeypatch.setenv("TZ", request.param)
+    time.tzset()
+    yield request.param
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.asyncio
+async def test_times_are_the_same_wherever_the_api_runs(clickhouse_test, machine_in):
+    """Without a time zone the driver took them for local time, and in Berlin they were stored an hour early."""
+    service = await _started_service()
+    at = "2026-07-01T10:00:00.500000+00:00"
+    await service._insert_event_clickhouse({
+        "event_id": "e", "workflow_id": "w", "agent_id": "kb", "event_type": "query", "payload": {}, "timestamp": at,
+    })
+    moment = datetime.fromisoformat(at)
+
+    async def found(**window):
+        return [event["timestamp"] for event in await service.get_workflow_events("w", **window)]
+
+    assert await found() == [at]
+    assert (await service.list_workflows(limit=1))[0]["last_event"] == at
+    assert await found(start_time=moment, end_time=moment) == [at]
+    # Another way to write the same moment, and one that is a second off on either side.
+    assert await found(start_time=moment.astimezone(timezone(timedelta(hours=5)))) == [at]
+    assert await found(start_time=moment + timedelta(seconds=1)) == await found(end_time=moment - timedelta(seconds=1)) == []
+
+
+@pytest.mark.asyncio
+async def test_usage_is_counted_at_the_right_time(clickhouse_test, machine_in):
+    service = await _recorded_analytics("kb")
+    rows = await service._query("SELECT dateDiff('second', timestamp, now()) AS age FROM spaider.ingest_events")
+    assert [abs(row["age"]) < 60 for row in rows] == [True]

@@ -409,7 +409,9 @@ async def swarm_query(
     t0 = _time.perf_counter()
     _fire_replay_event(
         workflow_id, obs_agent_id, "query_received",
-        {"question_length": len(query), "mode": "swarm", "agent_ids": agent_ids or []},
+        {
+            "question_length": len(query), "mode": "swarm", "agent_ids": agent_ids or [], "actor_id": auth.id,
+        },
     )
     try:
         if agent_ids:

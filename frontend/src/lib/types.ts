@@ -215,6 +215,8 @@ export interface AuditLogEntry {
 export interface ReplayEvent {
   id: string;
   timestamp: string;
+  /** Who did it. */
+  by_name?: string | null;
   /** The event type as the server records it. See lib/auditEvents.ts for its label. */
   type: string;
   agent_id: string;
@@ -251,4 +253,6 @@ export interface WorkflowRun {
   last_type?: string | null;
   /** Where the text came from, if it stored one. */
   source?: string | null;
+  /** Who did it, or decided it last. */
+  by_name?: string | null;
 }

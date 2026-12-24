@@ -65,12 +65,13 @@ describe("WorkflowSelector", () => {
 
   it("says what happened, not an id", () => {
     const runs = [
-      { ...run("6f0b1f5e-1", "kb-1"), last_type: "ingest_completed", source: "cursor" },
+      { ...run("6f0b1f5e-1", "kb-1"), last_type: "ingest_completed", source: "cursor", by_name: "mcp-cursor" },
       { ...run("6f0b1f5e-2", "kb-1"), last_type: "something_new" },
     ];
     const { container } = render(<WorkflowSelector {...props} runs={runs} />);
 
     expect(screen.getByText("Knowledge stored · cursor")).toBeTruthy();
+    expect(screen.getByText("mcp-cursor · Alpha")).toBeTruthy();
     expect(screen.getByText("Something new")).toBeTruthy();
     expect(container.textContent).not.toContain("6f0b1f5e");
   });

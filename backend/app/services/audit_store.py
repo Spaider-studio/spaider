@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from app.services.audit_result import Before, quotes, source_of
+from app.services.audit_result import Before, about, quotes
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +161,7 @@ class AuditStore:
             async for record in result:
                 run = dict(record)
                 ends = run.pop("ends")
-                run["last_type"] = next(kind for at, kind, _ in ends if at == run["last_event"])
-                run["source"] = next((source_of(payload) for at, _, payload in ends if at == run["first_event"]), None)
+                run["last_type"], last = next((kind, payload) for at, kind, payload in ends if at == run["last_event"])
+                run |= about(next(payload for at, _, payload in ends if at == run["first_event"]), last)
                 runs.append(run)
             return runs

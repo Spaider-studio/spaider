@@ -8,6 +8,7 @@ vi.mock("@/components/shared/Toast", () => ({ useToast: () => ({ toast: vi.fn() 
 vi.mock("@/components/layout/Sidebar", () => ({ default: () => null }));
 vi.mock("@/components/layout/Header", () => ({ default: () => null }));
 
+import { useGraph } from "@/hooks/useGraph";
 import { getAgents, synthesize, whoAmI } from "@/lib/api";
 import SynthesizerPage from "./page";
 
@@ -37,4 +38,13 @@ it("sends what was chosen, and offers the path length only where it matters", as
   // The answer is shown, too.
   expect(await screen.findByText("Total Examples")).toBeTruthy();
   expect(screen.getByText(/^20261223/)).toBeTruthy();
+});
+
+it("does not offer to generate where nobody may", async () => {
+  vi.mocked(getAgents).mockResolvedValue([{ id: "kb-1", name: "Alpha", actions: ["kb.read"] }] as never);
+  useGraph.setState({ agents: [], agentsLoaded: false });
+  render(<SynthesizerPage />);
+
+  expect((await screen.findByRole("note")).textContent).toContain("Only editors and stewards");
+  expect((screen.getByRole("button", { name: "Generate Dataset" }) as HTMLButtonElement).disabled).toBe(true);
 });

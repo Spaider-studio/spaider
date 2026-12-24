@@ -106,3 +106,32 @@ async def test_a_made_up_page_is_refused(auth_world):
         URL, params={"before": "yesterday"}, headers=auth_world.headers(auth_world.owner_key)
     )
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_the_list_names_who_did_it(auth_world):
+    """Whoever decided counts, not whoever proposed. Someone who is gone since keeps their name."""
+    kb = (await auth_world.create_kb("kb"))["id"]
+    agent, person = await auth_world.user("Agent"), await auth_world.user("Person")
+    await _event(auth_world, kb, "review:1", "review_opened", {"actor_id": agent["id"]}, second=1)
+    await _event(auth_world, kb, "review:1", "review_accepted", {"actor_id": person["id"]}, second=2)
+    await _event(auth_world, kb, "ingest", "ingest_received", {"actor_id": agent["id"]}, second=3)
+    await _event(auth_world, kb, "ingest", "ingest_completed", second=4)
+    await _event(auth_world, kb, "older", "query_answered", second=5)
+    await auth_world.identity.disable_principal(auth_world.org_id, person["id"])
+
+    runs = (await _runs(auth_world, agent_id=kb))["workflows"]
+    events = await auth_world.client.get(f"{URL}/review:1/events", headers=auth_world.headers(auth_world.owner_key))
+
+    assert {run["workflow_id"]: run["by_name"] for run in runs} == {"review:1": "Person", "ingest": "Agent", "older": None}
+    assert [event["by_name"] for event in events.json()["events"]] == ["Agent", "Person"]
+
+
+@pytest.mark.asyncio
+async def test_a_page_can_tell_whether_to_ask_for_the_audit_log(auth_world):
+    kb = (await auth_world.create_kb("kb"))["id"]
+    may = {}
+    for role in ("reader", "editor", "steward", "auditor"):
+        key = (await auth_world.member(kb, role))["api_key"]
+        may[role] = (await auth_world.client.get("/api/v1/auth/whoami", headers=auth_world.headers(key))).json()["may_audit"]
+    assert may == {"reader": False, "editor": False, "steward": True, "auditor": True}

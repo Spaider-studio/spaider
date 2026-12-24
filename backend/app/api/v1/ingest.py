@@ -293,7 +293,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
             job_id,
             request.agent_id,
             "ingest_queued",
-            {"text_length": len(request.text), "source": request.source},
+            {"text_length": len(request.text), "source": request.source, "actor_id": auth.id},
         )
         return IngestQueuedResponse(status="queued", message_id=job_id, agent_id=request.agent_id)
 
@@ -313,7 +313,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
             message_id,
             request.agent_id,
             "ingest_queued",
-            {"text_length": len(request.text), "source": request.source},
+            {"text_length": len(request.text), "source": request.source, "actor_id": auth.id},
         )
     except Exception as exc:
         logger.error("Failed to queue ingest message: %s", exc)
@@ -352,7 +352,7 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
     # Replay: pipeline started
     _fire_replay_event(
         workflow_id, request.agent_id, "ingest_received",
-        {"text_length": len(request.text), "source": request.source},
+        {"text_length": len(request.text), "source": request.source, "actor_id": auth.id},
     )
 
     try:
@@ -601,7 +601,10 @@ async def _run_stream_ingest(request: IngestRequest, job_id: str, author: Option
     # Replay: pipeline started (job_id == workflow_id)
     _fire_replay_event(
         job_id, request.agent_id, "ingest_received",
-        {"text_length": len(request.text), "source": request.source},
+        {
+            "text_length": len(request.text), "source": request.source,
+            "actor_id": author.id if author else None,
+        },
     )
 
     try:

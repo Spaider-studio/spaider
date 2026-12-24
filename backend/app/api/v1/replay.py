@@ -23,6 +23,7 @@ from app.core.authz import (
     resolve_kb,
 )
 from app.services.audit_result import AuditResult, AuditStoreUnavailable, Before
+from app.services.identity_service import get_identity_service
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,8 @@ class WorkflowSummary(BaseModel):
     event_count: int
     last_type: Optional[str] = Field(default=None, description="What happened last, as an event type.")
     source: Optional[str] = Field(default=None, description="Where the text came from, if the run stored one.")
+    by: Optional[str] = Field(default=None, description="Who did it, or decided it last. Recorded since 0.7.0.")
+    by_name: Optional[str] = None
 
 
 class WorkflowListResponse(BaseModel):
@@ -254,6 +257,8 @@ async def list_workflows(
         )
         runs = sorted(found, key=lambda run: (_moment(run["last_event"]), run["workflow_id"]), reverse=True)
         shown = runs[:limit]
+        names = await get_identity_service().names([run.get("by") for run in shown])
+        shown = [{**run, "by_name": names.get(run.get("by") or "")} for run in shown]
         return WorkflowListResponse(
             workflows=shown,
             total=len(shown),
@@ -301,6 +306,9 @@ async def get_workflow_events(
             if await can(auth, kb, Action.AUDIT)
         }
         events = [e for e in found if (e.get("agent_id") or "") in allowed]
+        actors = [(e.get("payload") or {}).get("actor_id") for e in events]
+        names = await get_identity_service().names(actors)
+        events = [{**event, "by_name": names.get(actor or "")} for event, actor in zip(events, actors)]
         return WorkflowEventsResponse(
             workflow_id=workflow_id,
             events=events,

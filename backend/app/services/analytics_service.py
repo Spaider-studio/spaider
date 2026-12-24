@@ -362,7 +362,7 @@ class AnalyticsService:
 
     async def _insert_ingest(self, **kwargs) -> None:
         try:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(timezone.utc)
             data = [[
                 now,
                 kwargs["agent_id"],
@@ -381,7 +381,7 @@ class AnalyticsService:
 
     async def _insert_query(self, **kwargs) -> None:
         try:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(timezone.utc)
             data = [[
                 now,
                 kwargs["agent_id"],
@@ -403,7 +403,7 @@ class AnalyticsService:
 
     async def _insert_extraction_failed(self, **kwargs) -> None:
         try:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(timezone.utc)
             # ClickHouse String columns reject NULLs here; coerce to empty string.
             last_error = (kwargs.get("last_error") or "")[:1000]
             data = [[

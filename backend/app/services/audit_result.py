@@ -11,14 +11,21 @@ Before = Optional[tuple[str, str]]
 FINAL_EVENTS = ("ingest_completed", "ingest_failed", "query_answered", "query_failed")
 
 
-def source_of(payload: Any) -> Optional[str]:
-    """Where a run says its text came from, if it does."""
+def _field(payload: Any, name: str) -> Optional[str]:
     try:
         found = json.loads(payload) if isinstance(payload, str) else payload
     except ValueError:
         return None
-    source = found.get("source") if isinstance(found, dict) else None
-    return source if isinstance(source, str) and source else None
+    value = found.get(name) if isinstance(found, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def about(first_payload: Any, last_payload: Any) -> dict:
+    """Where a run says its text came from, and who did it: whoever decided last, else whoever began."""
+    return {
+        "source": _field(first_payload, "source"),
+        "by": _field(last_payload, "actor_id") or _field(first_payload, "actor_id"),
+    }
 
 
 def quotes(payload: Any, text: str) -> bool:

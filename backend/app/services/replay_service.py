@@ -28,7 +28,7 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from app.config import settings
 from app.core.clickhouse import BACKLOG_RETRY_SECONDS, WriteBuffer, log_write_failure
 from app.core.throttled_log import warn_throttled
-from app.services.audit_result import FINAL_EVENTS, AuditResult, AuditStoreUnavailable, Before, source_of
+from app.services.audit_result import FINAL_EVENTS, AuditResult, AuditStoreUnavailable, Before, about
 
 logger = logging.getLogger(__name__)
 
@@ -257,12 +257,9 @@ class ReplayService:
     async def _insert_event_clickhouse(self, event: dict) -> None:
         try:
             ts = self._parse_event_ts(event.get("timestamp", ""))
-            ts_naive = (
-                ts.astimezone(timezone.utc).replace(tzinfo=None)
-                if ts else datetime.now(timezone.utc).replace(tzinfo=None)
-            )
+            # With its time zone. The driver takes a time without one for local time.
             data = [[
-                ts_naive,
+                ts.astimezone(timezone.utc) if ts else datetime.now(timezone.utc),
                 event.get("event_id", ""),
                 event.get("workflow_id", ""),
                 event.get("agent_id") or "",
@@ -368,11 +365,11 @@ class ReplayService:
         )
         params: dict = {"wf": workflow_id, "lim": limit}
         if start_time is not None:
-            sql += " AND timestamp >= {start:DateTime64(3)}"
-            params["start"] = start_time.replace(tzinfo=None)
+            sql += " AND timestamp >= parseDateTime64BestEffort({start:String}, 6, 'UTC')"
+            params["start"] = self._ensure_utc(start_time).isoformat()
         if end_time is not None:
-            sql += " AND timestamp <= {end:DateTime64(3)}"
-            params["end"] = end_time.replace(tzinfo=None)
+            sql += " AND timestamp <= parseDateTime64BestEffort({end:String}, 6, 'UTC')"
+            params["end"] = self._ensure_utc(end_time).isoformat()
         if event_types:
             sql += " AND event_type IN {types:Array(String)}"
             params["types"] = list(event_types)
@@ -535,7 +532,8 @@ class ReplayService:
             "min(timestamp) AS first_event, max(timestamp) AS last_event, "
             "count() AS event_count, "
             "argMax(event_type, (timestamp, event_type IN {final:Array(String)})) AS last_type, "
-            "argMin(payload, timestamp) AS first_payload "
+            "argMin(payload, timestamp) AS first_payload, "
+            "argMax(payload, (timestamp, event_type IN {final:Array(String)})) AS last_payload "
             "FROM spaider.workflow_events"
         )
         params: dict = {"lim": limit, "final": list(FINAL_EVENTS)}
@@ -575,7 +573,7 @@ class ReplayService:
                 "last_event": _iso(record.get("last_event")),
                 "event_count": int(record.get("event_count") or 0),
                 "last_type": record.get("last_type"),
-                "source": source_of(record.get("first_payload")),
+                **about(record.get("first_payload"), record.get("last_payload")),
             })
         return out
 
@@ -633,17 +631,19 @@ class ReplayService:
                                 "last_event": ts,
                                 "event_count": 0,
                                 "last_type": event.get("event_type"),
-                                "source": source_of(event.get("payload")),
+                                "first": event.get("payload"),
+                                "last": event.get("payload"),
                             }
 
                         wf = workflows[wf_id]
                         wf["event_count"] += 1
                         if ts < wf["first_event"]:
                             wf["first_event"] = ts
-                            wf["source"] = source_of(event.get("payload"))
+                            wf["first"] = event.get("payload")
                         if ts > wf["last_event"]:
                             wf["last_event"] = ts
                             wf["last_type"] = event.get("event_type")
+                            wf["last"] = event.get("payload")
 
         except Exception as exc:
             logger.error("Error listing workflows: %s", exc)
@@ -651,6 +651,8 @@ class ReplayService:
         finally:
             await consumer.stop()
 
+        for run in workflows.values():
+            run |= about(run.pop("first"), run.pop("last"))
         found = sorted(workflows.values(), key=lambda run: (run["last_event"], run["workflow_id"]), reverse=True)
         if before:
             found = [run for run in found if (run["last_event"], run["workflow_id"]) < before]

@@ -2,7 +2,7 @@
 
 import type { ReplayEvent } from "@/lib/types";
 import { eventLabel } from "@/lib/auditEvents";
-import { FileText, Hash, Clock, Bot } from "lucide-react";
+import { FileText, Hash, Clock, Bot, User } from "lucide-react";
 
 interface EventDetailProps {
   event: ReplayEvent | null;
@@ -70,6 +70,12 @@ export default function EventDetail({ event }: EventDetailProps) {
             <Clock className="w-3 h-3 text-[#8B93A3]" />
             {new Date(event.timestamp).toLocaleString("en-US")}
           </span>
+          {event.by_name && (
+            <span className="flex items-center gap-2">
+              <User className="w-3 h-3 text-[#8B93A3]" />
+              {event.by_name}
+            </span>
+          )}
           <span className="flex items-center gap-2">
             <Bot className="w-3 h-3 text-[#8B93A3]" />
             {event.agent_name || event.agent_id || "—"}
@@ -99,10 +105,6 @@ export default function EventDetail({ event }: EventDetailProps) {
           </dl>
         )}
       </div>
-
-      <p className="mt-4 text-[10px] text-[#8B93A3] leading-relaxed">
-        Events are kept in the audit store. Re-running a query against the graph as it was at the time is not possible yet.
-      </p>
     </div>
   );
 }

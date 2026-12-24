@@ -143,3 +143,15 @@ test("runs have a title, and older ones can be reached", async ({ page }) => {
   await expect(page.getByText("Statement approved")).toBeVisible();
   await expect(page.getByRole("button", { name: "Load older entries" })).toHaveCount(0);
 });
+
+test("someone who may not read the audit log is told who may", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await login(page, "reader");
+  const asked = countListRequests(page);
+  await page.goto("/audit");
+
+  await expect(page.getByRole("note")).toHaveText("Only stewards and auditors can read the audit log.");
+  await expect(page.getByText("could not be loaded")).toHaveCount(0);
+  expect(asked()).toBe(0);
+  await page.context().close();
+});

@@ -66,6 +66,7 @@ export default function SynthesizerPage() {
     void loadAgents();
   }, [loadAgents]);
 
+  const nobody = agents.length > 0 && !agents.some((agent) => agent.actions?.includes("kb.edit") ?? true);
   const mayGenerate = (id: string) => agents.find((agent) => agent.id === id)?.actions?.includes("kb.edit") ?? true;
 
   async function handleSynthesize(e: React.FormEvent) {
@@ -300,9 +301,14 @@ export default function SynthesizerPage() {
                 )}
               </div>
 
+              {nobody && (
+                <p role="note" className="mb-2 text-xs text-[#A1A1AA]">
+                  Only editors and stewards of a knowledge base can generate a dataset from it.
+                </p>
+              )}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !config.agent_id}
                 className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
               >
                 {loading ? (

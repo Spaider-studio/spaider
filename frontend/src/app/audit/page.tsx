@@ -7,8 +7,10 @@ import Header from "@/components/layout/Header";
 import WorkflowSelector from "@/components/audit/WorkflowSelector";
 import ReplayTimeline from "@/components/audit/ReplayTimeline";
 import EventDetail from "@/components/audit/EventDetail";
+import { useMe } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
 import { useReplay } from "@/hooks/useReplay";
+import { WHY_NOT } from "@/lib/access";
 import { eventLabel } from "@/lib/auditEvents";
 
 export default function AuditPage() {
@@ -31,9 +33,14 @@ export default function AuditPage() {
   // Which knowledge base is chosen in the header. Null is all of them.
   const agentId = useGraph((s) => s.agentId);
 
+  const { me, failed } = useMe();
+  const agent = useGraph((s) => s.agents.find((one) => one.id === agentId));
+  // An auditor may not see the knowledge base itself, so one that is not in the list is asked for.
+  const allowed = agentId ? (agent?.actions?.includes("kb.audit") ?? true) : failed || (me?.may_audit ?? (me ? true : undefined));
+
   useEffect(() => {
-    void fetchRuns(agentId ?? undefined);
-  }, [agentId, fetchRuns]);
+    if (allowed) void fetchRuns(agentId ?? undefined);
+  }, [agentId, allowed, fetchRuns]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#0A0A0F]">
@@ -84,8 +91,14 @@ export default function AuditPage() {
           </div>
         )}
 
+        {allowed === false && (
+          <p role="note" className="px-6 py-4 text-sm text-zinc-400">
+            {WHY_NOT["kb.audit"]}
+          </p>
+        )}
+
         {/* Three-panel layout */}
-        <div className="flex-1 flex overflow-hidden">
+        <div className={allowed === false ? "hidden" : "flex-1 flex overflow-hidden"}>
           {/* Left: Workflow selector */}
           <div className="w-72 flex-shrink-0 border-r border-[#2A2A35] bg-[#12121A]/50 overflow-hidden">
             <WorkflowSelector

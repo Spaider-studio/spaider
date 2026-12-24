@@ -65,6 +65,7 @@ export default function WorkflowSelector({
     return (
       titleOf(run).toLowerCase().includes(q) ||
       kbName(run).toLowerCase().includes(q) ||
+      run.by_name?.toLowerCase().includes(q) ||
       run.workflow_id.toLowerCase().includes(q)
     );
   });
@@ -137,7 +138,7 @@ export default function WorkflowSelector({
                   </div>
                   <div className="flex items-center gap-2 ml-5.5">
                     <span className="text-[10px] text-[#8B93A3]">
-                      {kbName(run)}
+                      {[run.by_name, kbName(run)].filter(Boolean).join(" · ")}
                     </span>
                     <span className="text-[10px] text-[#8B93A3]">
                       {formatTime(run.finished_at ?? run.started_at)}

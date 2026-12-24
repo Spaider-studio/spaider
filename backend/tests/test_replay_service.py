@@ -412,8 +412,8 @@ class TestClickHouseAuditStore:
         first = datetime(2026, 6, 10, 11, 0, 0)
         last = datetime(2026, 6, 10, 12, 0, 0)
         svc._ch_client.query.return_value = _ch_result(
-            ["workflow_id", "run_agent_id", "first_event", "last_event", "event_count", "last_type", "first_payload"],
-            [["wf-1", "agent-a", first, last, 4, "ingest_completed", '{"source": "cursor"}']],
+            ["workflow_id", "run_agent_id", "first_event", "last_event", "event_count", "last_type", "first_payload", "last_payload"],
+            [["wf-1", "agent-a", first, last, 4, "ingest_completed", '{"source": "cursor", "actor_id": "p1"}', "{}"]],
         )
 
         workflows = await svc.list_workflows(agent_ids=["agent-a"], limit=10)
@@ -426,6 +426,7 @@ class TestClickHouseAuditStore:
             "event_count": 4,
             "last_type": "ingest_completed",
             "source": "cursor",
+            "by": "p1",
         }]
         params = svc._ch_client.query.call_args[1]["parameters"]
         assert params["agents"] == ["agent-a"]
