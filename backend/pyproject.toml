@@ -11,8 +11,8 @@ requires-python = ">=3.11"
 # Runtime dependencies — same set previously listed in requirements.txt,
 # minus pytest/aiosqlite (now under [project.optional-dependencies] dev).
 dependencies = [
-    "fastapi==0.162.0",
-    "uvicorn[standard]==0.54.0",
+    "fastapi==0.168.1",
+    "uvicorn[standard]==0.58.0",
     # pydantic >=2.10 is the first release with Python 3.13 support.
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.6",
@@ -23,11 +23,11 @@ dependencies = [
     "fakeredis>=2.26.0",
     "aiosqlite>=0.20.0",
     "neo4j==6.4.1",
-    "networkx==3.6.1",
+    "networkx==3.6.1",  # 3.7 needs Python 3.12, and SpAIder still runs on 3.11
     "numpy>=2.2.0",
     "pandas>=2.2.3",
-    "python-multipart==0.0.33",
-    "httpx==0.28.1",
+    "python-multipart==0.0.34",
+    "httpx==0.29.0",
     "Levenshtein>=0.26.0",
     "rapidfuzz>=3.10.0",
     "clickhouse-connect>=0.7.0",
@@ -46,13 +46,12 @@ dependencies = [
 spaider-mcp = "app.mcp_stdio:main"
 
 [project.optional-dependencies]
-# Installed in Docker images via `uv pip install --system .[dev]` so
-# `python -m pytest` works inside the running container. Adds ~12 MB.
-# ruff / mypy / pre-commit are dev-host tools but live here too so a
-# single `pip install -e .[dev]` on a workstation gets everything.
+# Java for Neo4j where there is no Docker. Neo4j 5.23 runs on Java 17 and 21.
+native = ["jdk4py>=21.0.13,<22"]
+# For a workstation and CI: `uv sync --extra dev` in backend/. Not in the images.
 dev = [
     "pytest==9.2.0",
-    "pytest-asyncio==1.4.1.post1",
+    "pytest-asyncio==1.5.0",
     "pytest-mock==3.17.0",
     "pytest-cov>=5.0",
     "aiosqlite>=0.20.0",
@@ -68,7 +67,8 @@ exclude = ["tests*", "scripts*"]
 
 [tool.setuptools.package-data]
 # The Studio is there if scripts/build_studio.py ran before the package was built.
-app = ["prompts/*.txt", "studio/**/*"]
+# The locked versions are there if scripts/export_lock.py ran.
+app = ["prompts/*.txt", "studio/**/*", "locked.txt"]
 
 [tool.pytest.ini_options]
 # A test over a list that turned out empty would only be "skipped".

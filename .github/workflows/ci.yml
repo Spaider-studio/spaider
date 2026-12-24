@@ -9,7 +9,7 @@ name: CI
 # file replaced: backend-ci, frontend-ci, cli-ci, sdk-ci):
 #
 #   backend-lint     ruff check (E, F, W, I) over backend/app. ~15s.
-#   backend-deps     installs the backend on each supported Python and
+#   backend-deps     installs the locked versions on each supported Python and
 #                    byte-compiles every module; catches a dependency without
 #                    wheels for a new Python (a common dependency-bump break).
 #   backend-tests    throwaway Neo4j and Redis from tests/docker-compose.test.yml
@@ -17,6 +17,7 @@ name: CI
 #                    runs locally. The regression wall.
 #   frontend-build   `npm ci && npm run build` for the Next.js app, so a
 # dependency bump can't silently break the build.
+#   images           builds the three images that a release publishes.
 #   cli-tests        lint + pytest for spaider-cli on 3.11-3.14. Self-contained.
 #   sdk-tests        lint + pytest for spaider-client on 3.11-3.14, including
 #                    the OpenAPI contract guard (tests/test_contract.py) that
@@ -65,6 +66,8 @@ jobs:
               - 'docker-compose.yml'
               - 'docker-compose.dev.yml'
               - '.env.example'
+              - 'scripts/export_lock.py'
+              - '.github/workflows/containers-release.yml'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
@@ -82,6 +85,8 @@ jobs:
               - 'scripts/build_studio.py'
               - 'cli/pyproject.toml'
               - 'backend/pyproject.toml'
+              - 'backend/uv.lock'
+              - 'scripts/export_lock.py'
               - 'scripts/check_native.py'
               - '.github/workflows/ci.yml'
             sdk:
@@ -122,8 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.14 added once its wheel ecosystem for the native deps completes.
-        python: ["3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
       - name: Set up Python ${{ matrix.python }}
@@ -131,12 +135,19 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - name: Install backend (resolves all wheels on this Python)
+      # As the images and `spaider init` do it: the versions in uv.lock, with their checksums, and nothing to be built.
+      - name: Install the locked versions on this Python
+        run: |
+          pip install uv==0.13.17
+          python scripts/export_lock.py --output /tmp/locked.txt
+          pip install --require-hashes --only-binary :all: -r /tmp/locked.txt
+          pip install --no-deps ./backend
+          pip check
+      - name: Byte-compile every module, and load the app
         working-directory: backend
-        run: pip install .[dev]
-      - name: Byte-compile every module
-        working-directory: backend
-        run: python -m compileall -q app
+        env:
+          SPAIDER_INSECURE_DEV: "true"
+        run: python -m compileall -q app && python -c "import app.main, app.worker"
 
   backend-tests:
     needs: changes
@@ -153,8 +164,8 @@ jobs:
       - name: Install backend
         working-directory: backend
         run: |
-          python -m venv .venv
-          .venv/bin/pip install -q -e ".[dev]"
+          pip install -q uv==0.13.17
+          uv sync --locked --extra dev
 
       # Throwaway databases on their own ports. The test guard refuses any
       # database that lacks its marker, so the app compose stack cannot be used.
@@ -244,7 +255,12 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install
-        run: pip install -e "./backend" -e "./cli"
+        run: |
+          pip install -q uv==0.13.17
+          uv export --quiet --frozen --no-dev --no-emit-project --project backend --output-file /tmp/locked.txt
+          pip install -q --require-hashes -r /tmp/locked.txt
+          pip install -q --no-deps -e ./backend
+          pip install -q -e ./cli
       - name: Compose stack bundled in the CLI is current
         run: python scripts/sync_cli_stack.py --check
       - name: API docs and SDK contract are current
@@ -306,8 +322,8 @@ jobs:
       - name: Install backend
         working-directory: backend
         run: |
-          python -m venv .venv
-          .venv/bin/pip install -q -e ".[dev]"
+          pip install -q uv==0.13.17
+          uv sync --locked --extra dev
       - name: Install Studio and browser
         working-directory: frontend
         run: |
@@ -333,6 +349,24 @@ jobs:
             frontend/test-results
             backend/tests/rig/logs
           retention-days: 7
+
+  # A release builds these. Here it is seen before there is one: an image leaves out files that a checkout has.
+  images:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: backend, context: backend, file: backend/Dockerfile}
+          - {image: worker, context: backend, file: backend/Dockerfile.worker}
+          - {image: frontend, context: frontend, file: frontend/Dockerfile}
+    name: images (${{ matrix.image }})
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --build-context frontend=./frontend --file ${{ matrix.file }} ${{ matrix.context }}
 
   cli-tests:
     needs: changes

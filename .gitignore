@@ -110,4 +110,6 @@ backend/data/
 
 # The Studio as plain files, built by scripts/build_studio.py
 backend/app/studio/
+# The versions in backend/uv.lock, written by scripts/export_lock.py for the package
+backend/app/locked.txt
 frontend/out/

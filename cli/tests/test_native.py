@@ -5,11 +5,13 @@ import hashlib
 import io
 import os
 import re
+import signal
 import socket
 import stat
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 
 import httpx
@@ -49,15 +51,15 @@ def archive(monkeypatch):
     monkeypatch.setattr(native, "NEO4J_SHA256", hashlib.sha256(content).hexdigest())
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=content))
     monkeypatch.setattr(httpx, "stream", lambda *a, **k: httpx.Client(transport=transport).stream(a[0], a[1]))
-    monkeypatch.setattr(native, "_install_python", lambda source, log: _fake_python(source))
+    monkeypatch.setattr(native, "_install_python", lambda checkout, log: _fake_python(checkout))
     return content
 
 
 INSTALLED: list = []
 
 
-def _fake_python(source):
-    INSTALLED.append(source)
+def _fake_python(checkout):
+    INSTALLED.append(checkout)
     native._python().parent.mkdir(parents=True, exist_ok=True)
     native._python().touch()
 
@@ -104,16 +106,90 @@ def test_it_installs_once_and_again_for_another_source(archive, tmp_path):
     native.write_settings()
     native.install(None, lambda line: None)
     native.install(None, lambda line: None)
-    version = native.SERVER_VERSION
-    assert len(INSTALLED) == 1 and INSTALLED[0][0].endswith(f"/v{version}/spaider_backend-{version}-py3-none-any.whl")
+    assert INSTALLED == [None]
     (tmp_path / "src/backend").mkdir(parents=True)
     (tmp_path / "src/backend/pyproject.toml").touch()
     (tmp_path / "src/docker-compose.yml").touch()
+    (tmp_path / "src/backend/uv.lock").write_text("one")
+    for _ in range(2):
+        native.install(native.find_checkout(tmp_path / "src"), lambda line: None)
+    assert INSTALLED == [None, tmp_path / "src"]
+    # A checkout that was updated has other versions.
+    (tmp_path / "src/backend/uv.lock").write_text("two")
     native.install(native.find_checkout(tmp_path / "src"), lambda line: None)
-    assert INSTALLED[1] == ["-e", str(tmp_path / "src/backend")]
+    assert INSTALLED == [None, tmp_path / "src", tmp_path / "src"]
     # It can build the Studio, so a release and a checkout differ in where it comes from, not in having one.
     with pytest.raises(native.NativeError, match="not a checkout"):
         native.find_checkout(tmp_path / "empty")
+
+
+LOCKED = "fastapi==1.2.3 \\\n    --hash=sha256:00\n"
+
+
+@pytest.fixture
+def commands(monkeypatch):
+    """What would be run, with the content of the file that a command reads its versions from."""
+    ran: list[tuple[list[str], str]] = []
+
+    def run(command, what, **options):
+        read = Path(command[command.index("-r") + 1]).read_text() if "-r" in command else ""
+        ran.append((command, read))
+        if "--output-file" in command:
+            Path(command[command.index("--output-file") + 1]).write_text(LOCKED)
+        return ""
+
+    monkeypatch.setattr(native, "_run", run)
+    native.home().mkdir(parents=True)
+    return ran
+
+
+def _installs(commands) -> list[tuple[list[str], str]]:
+    return [(command[command.index("install") + 1:], read) for command, read in commands if "install" in command]
+
+
+def test_a_release_brings_the_versions_it_was_tested_with(commands, monkeypatch):
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w") as content:
+        content.writestr("app/locked.txt", LOCKED)
+    asked = []
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=package.getvalue()))
+
+    def stream(method, url, **options):
+        asked.append(url)
+        return httpx.Client(transport=transport).stream(method, url)
+
+    monkeypatch.setattr(httpx, "stream", stream)
+    monkeypatch.setattr(native.shutil, "which", lambda name: None)
+    native._install_python(None, lambda line: None)
+    version = native.SERVER_VERSION
+    [address] = asked
+    assert address.endswith(f"/v{version}/spaider_backend-{version}-py3-none-any.whl")
+    [(libraries, read), (server, _)] = _installs(commands)
+    assert "--require-hashes" in libraries and read == LOCKED
+    assert libraries[libraries.index("--only-binary") + 1] == ":all:"
+    # The package itself says "or later" about its libraries, so it may not choose.
+    assert "--no-deps" in server and server[-1].endswith(f"spaider_backend-{version}-py3-none-any.whl")
+
+
+@pytest.mark.parametrize("uv", ["/usr/bin/uv", None])
+def test_a_checkout_brings_the_versions_in_its_lock(commands, monkeypatch, tmp_path, uv):
+    monkeypatch.setattr(native.shutil, "which", lambda name: uv)
+    native._install_python(tmp_path, lambda line: None)
+    [export] = [command for command, _ in commands if "export" in command]
+    assert "--frozen" in export and export[export.index("--project") + 1] == str(tmp_path / "backend")
+    *first, (libraries, read), (server, _) = _installs(commands)
+    assert "--require-hashes" in libraries and read == LOCKED
+    assert server[-3:] == ["--no-deps", "-e", str(tmp_path / "backend")]
+    assert [command for command, _ in first if native.UV_PACKAGE in command] == ([] if uv else [[native.UV_PACKAGE]])
+
+
+def test_a_mac_with_an_intel_processor_is_sent_to_docker(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(native.platform, "machine", lambda: "arm64")
+    native.supported()
+    monkeypatch.setattr(native.platform, "machine", lambda: "x86_64")
+    with pytest.raises(native.NativeError, match="Intel.*Docker"):
+        native.supported()
 
 
 def test_a_reused_process_number_is_not_ours():
@@ -157,6 +233,37 @@ def test_down_stops_what_is_running(monkeypatch):
     monkeypatch.setattr(native, "running", lambda: False)
     assert runner.invoke(app, ["down"]).exit_code == 0
     assert calls == ["native", "docker"]
+
+
+def _stands_in_for_neo4j(program):
+    (native.home() / "run").mkdir(parents=True, exist_ok=True)
+    process = subprocess.Popen([sys.executable, "-c", program, str(native.home())], stdout=subprocess.PIPE)
+    process.stdout.readline()
+    (native.home() / "run" / "neo4j.pid").write_text(str(process.pid))
+    return process
+
+
+def test_down_does_not_wait_for_a_process_that_has_ended():
+    """In a container without an init process nothing clears it away, as here, where the test does not."""
+    process = _stands_in_for_neo4j("import time; print(flush=True); time.sleep(60)")
+    assert native.running()
+    native.stop(lambda line: None)
+    assert not native.running() and not (native.home() / "run" / "neo4j.pid").exists()
+    assert process.wait(5) == -signal.SIGTERM
+
+
+def test_down_never_kills_the_database(monkeypatch):
+    process = _stands_in_for_neo4j(
+        "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(flush=True); time.sleep(60)"
+    )
+    monkeypatch.setattr(native.time, "sleep", lambda seconds: None)
+    try:
+        with pytest.raises(native.NativeError, match="still stopping"):
+            native.stop(lambda line: None)
+        assert process.poll() is None and native.running()
+    finally:
+        process.kill()
+        process.wait()
 
 
 def test_a_stopped_one_is_not_mistaken_for_docker(monkeypatch):

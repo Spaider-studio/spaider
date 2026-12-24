@@ -1,6 +1,6 @@
 """``spaider init`` — first-time install wizard.
 
-Takes a machine from "pipx install spaider-cli" to a running Studio and a
+Takes a machine from "uv tool install spaider-cli" to a running Studio and a
 connected Claude Code in one command. The questions can be answered with
 flags, so it also runs in scripts.
 
@@ -109,7 +109,7 @@ def run(
     # 1. How it runs
     checkout = (repo / ".env.example").exists()
     if without_docker is None:
-        without_docker = not checkout and sys.platform in ("linux", "darwin")
+        without_docker = not checkout and native_lib.obstacle() is None
     if without_docker:
         console.print("\n[bold][1/6] Checking this machine[/]")
         try:

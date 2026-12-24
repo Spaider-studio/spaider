@@ -89,7 +89,7 @@ cli-test:
 
 # Run every hook in .pre-commit-config.yaml against every tracked file.
 # Bootstrap (one-time on a fresh checkout):
-#   pip install -e backend[dev]
+#   cd backend && uv sync --frozen --extra dev
 #   pre-commit install
 precommit:
 	pre-commit run --all-files
@@ -118,8 +118,8 @@ kafka-topics:
 # ── Install / Setup ───────────────────────────────────────────────────────────
 
 install:
-	cd backend && pip install -r requirements.txt
-	cd frontend && npm install
+	cd backend && uv sync --frozen --extra dev
+	cd frontend && npm ci
 
 setup: install
 	cp -n .env.example .env 2>/dev/null || true

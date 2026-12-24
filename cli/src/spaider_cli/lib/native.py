@@ -4,15 +4,17 @@ Everything is below ``~/.spaider/native``: programs, settings, data and logs.
 Nothing is installed system-wide and nothing starts by itself after a reboot.
 
 * Neo4j is the archive its vendor publishes, checked against a fixed checksum.
-* Java comes from the ``jdk4py`` package, which carries the Temurin runtime.
 * The API is installed into a virtual environment of its own, from the release
   that matches this command or from a checkout.
+* With it come exactly the versions of its libraries that were tested, checked
+  against the checksums in its lock, and Java from the ``jdk4py`` package.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import platform
 import shutil
 import signal
 import socket
@@ -21,6 +23,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zipfile
 from importlib import resources
 from pathlib import Path
 from typing import Callable, Optional
@@ -39,8 +42,8 @@ NEO4J_VERSION = "5.23.0"
 NEO4J_URL = f"https://dist.neo4j.org/neo4j-community-{NEO4J_VERSION}-unix.tar.gz"
 # The checksum the vendor's own Docker image for this version verifies.
 NEO4J_SHA256 = "ba71776c80ff5882524e6a535c942776249cffdcd0036baf9e1a1a257722285f"
-# Neo4j 5.23 runs on Java 17 and 21.
-JAVA_PACKAGE = "jdk4py>=21.0.13,<22"
+# Reads the lock of a checkout, if there is no uv on this machine.
+UV_PACKAGE = "uv==0.13.17"
 
 API_PORT = 8000
 BOLT_PORT = 7687
@@ -66,9 +69,21 @@ def installed() -> bool:
     return (home() / "installed.json").exists()
 
 
-def supported() -> None:
+def obstacle() -> Optional[str]:
+    """Why this machine needs Docker, if it does."""
     if sys.platform not in ("linux", "darwin"):
-        raise NativeError("Starting without Docker works on Linux and macOS. On Windows, use Docker or WSL.")
+        return "Starting without Docker works on Linux and macOS. On Windows, use Docker or WSL."
+    if sys.platform == "darwin" and platform.machine() == "x86_64":
+        return (
+            "On a Mac with an Intel processor, SpAIder needs Docker: the cryptography library is no longer offered for "
+            "it. If yours has an Apple processor, this Python was made for Intel. Use one for Apple silicon."
+        )
+    return None
+
+
+def supported() -> None:
+    if reason := obstacle():
+        raise NativeError(reason)
 
 
 # Settings
@@ -119,11 +134,12 @@ def _python() -> Path:
     return home() / "venv" / "bin" / "python"
 
 
-def _server_source(checkout: Optional[Path]) -> tuple[list[str], str]:
-    """What to install, and a name for it that changes when it has to be installed again."""
-    if checkout is not None:
-        return ["-e", str(checkout / "backend")], f"checkout:{checkout}"
-    return [f"spaider-backend @ {_SERVER_PACKAGE.format(version=SERVER_VERSION)}"], f"release:{SERVER_VERSION}"
+def _server_name(checkout: Optional[Path]) -> str:
+    """A name for what is installed, which changes when it has to be installed again."""
+    if checkout is None:
+        return f"release:{SERVER_VERSION}"
+    lock = hashlib.sha256((checkout / "backend" / "uv.lock").read_bytes()).hexdigest()
+    return f"checkout:{checkout}:{lock[:16]}"
 
 
 def find_checkout(directory: Optional[Path]) -> Optional[Path]:
@@ -135,20 +151,61 @@ def find_checkout(directory: Optional[Path]) -> Optional[Path]:
     return None
 
 
-def _install_python(source: list[str], log: Log) -> None:
-    log("Installing the API and Java (a few hundred MB the first time)")
+def _installer() -> list[str]:
+    uv = shutil.which("uv")
+    return [uv, "pip", "install", "--python", str(_python())] if uv else [str(_python()), "-m", "pip", "install"]
+
+
+def _create_environment() -> None:
     venv, uv = home() / "venv", shutil.which("uv")
-    if not _python().exists():
-        shutil.rmtree(venv, ignore_errors=True)
-        if uv:
-            _run([uv, "venv", "--python", sys.executable, str(venv)], "Creating the Python environment")
+    if _python().exists():
+        return
+    shutil.rmtree(venv, ignore_errors=True)
+    if uv:
+        _run([uv, "venv", "--python", sys.executable, str(venv)], "Creating the Python environment")
+    else:
+        _run([sys.executable, "-m", "venv", str(venv)], "Creating the Python environment (python3-venv installed?)")
+
+
+def _lock_of_checkout(checkout: Path, target: Path) -> None:
+    """What scripts/export_lock.py writes into a release."""
+    uv = shutil.which("uv")
+    if not uv:
+        _run([*_installer(), UV_PACKAGE], "Installing uv, which reads the lock")
+        uv = str(_python().with_name("uv"))
+    _run(
+        [uv, "export", "--quiet", "--frozen", "--no-dev", "--no-emit-project", "--no-annotate", "--no-header",
+         "--extra", "native", "--project", str(checkout / "backend"), "--output-file", str(target)],
+        "Reading backend/uv.lock",
+    )
+
+
+def _lock_of_package(package: Path, target: Path) -> None:
+    with zipfile.ZipFile(package) as content:
+        target.write_bytes(content.read("app/locked.txt"))
+
+
+def _install_python(checkout: Optional[Path], log: Log) -> None:
+    log("Installing the API and Java (a few hundred MB the first time)")
+    _create_environment()
+    with tempfile.TemporaryDirectory(dir=home()) as scratch:
+        locked = Path(scratch) / "locked.txt"
+        if checkout is not None:
+            _lock_of_checkout(checkout, locked)
+            server = ["-e", str(checkout / "backend")]
         else:
-            _run([sys.executable, "-m", "venv", str(venv)], "Creating the Python environment (python3-venv installed?)")
-    install = [uv, "pip", "install", "--python", str(_python())] if uv else [str(_python()), "-m", "pip", "install"]
-    _run([*install, JAVA_PACKAGE, *source], "Installing the API")
+            url = _SERVER_PACKAGE.format(version=SERVER_VERSION)
+            package = Path(scratch) / url.rsplit("/", 1)[1]
+            _download(url, None, package)
+            _lock_of_package(package, locked)
+            server = [str(package)]
+        # Nothing but what was tested, and nothing that would first have to be built on this machine.
+        libraries = ["--require-hashes", "--only-binary", ":all:", "-r", str(locked)]
+        _run([*_installer(), *libraries], "Installing the libraries of the API")
+        _run([*_installer(), "--no-deps", *server], "Installing the API")
 
 
-def _download(url: str, sha256: str, target: Path) -> None:
+def _download(url: str, sha256: Optional[str], target: Path) -> None:
     digest = hashlib.sha256()
     try:
         with httpx.stream("GET", url, follow_redirects=True, timeout=60) as response, target.open("wb") as handle:
@@ -158,7 +215,7 @@ def _download(url: str, sha256: str, target: Path) -> None:
                 handle.write(chunk)
     except httpx.HTTPError as exc:
         raise NativeError(f"Could not download {url}: {exc}") from exc
-    if digest.hexdigest() != sha256:
+    if sha256 is not None and digest.hexdigest() != sha256:
         raise NativeError(f"{url} does not have the expected checksum. Nothing was installed.")
 
 
@@ -218,8 +275,7 @@ def _neo4j_env() -> dict[str, str]:
 
 def install(checkout: Optional[Path], log: Log) -> None:
     supported()
-    source, name = _server_source(checkout)
-    wanted = {"server": name, "neo4j": NEO4J_VERSION, "java": JAVA_PACKAGE}
+    wanted = {"server": _server_name(checkout), "neo4j": NEO4J_VERSION}
     marker = home() / "installed.json"
     try:
         present = json.loads(marker.read_text(encoding="utf-8"))
@@ -231,7 +287,7 @@ def install(checkout: Optional[Path], log: Log) -> None:
         raise NativeError("Another version is running. Stop it first: spaider down")
     marker.unlink(missing_ok=True)
     _install_neo4j(log)
-    _install_python(source, log)
+    _install_python(checkout, log)
     _configure_neo4j()
     marker.write_text(json.dumps(wanted), encoding="utf-8")
 
@@ -396,9 +452,20 @@ def _stop_api(log: Log) -> None:
 
 def stop(log: Log) -> None:
     _stop_api(log)
-    if _neo4j_pid():
+    pid = _neo4j_pid()
+    if pid:
         log("Stopping Neo4j")
-        _run([str(_neo4j() / "bin" / "neo4j"), "stop"], "Stopping Neo4j", env=_neo4j_env())
+        # What `neo4j stop` does. That one waits for the number of the process to be free, which it never is in a
+        # container where nothing clears away what has ended.
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(240):
+            if not _neo4j_pid():
+                break
+            time.sleep(0.5)
+        else:
+            # Never by force: it is writing data.
+            raise NativeError(f"Neo4j is still stopping (process {pid}). Try again in a minute: spaider down")
+    (home() / "run" / "neo4j.pid").unlink(missing_ok=True)
 
 
 def log_files(service: Optional[str]) -> list[Path]:

@@ -133,9 +133,12 @@ jobs:
       - name: Build the Studio into the package
         run: |
           python scripts/build_studio.py --force
-          pip install build
+          pip install build uv==0.13.17
+          python scripts/export_lock.py
           python -m build --wheel backend
           python scripts/check_server_package.py backend/dist/*.whl
+          pip install ./cli
+          python scripts/check_native.py --package backend/dist/*.whl
 
       - name: Attach it to the release
         if: ${{ github.ref_type == 'tag' && github.event.inputs.dry_run != 'true' }}

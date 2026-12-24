@@ -164,6 +164,10 @@ def test_init_chooses_how_to_run(server, monkeypatch, tmp_path):
 
     monkeypatch.setattr(init.docker_lib, "compose_up", compose_up)
     monkeypatch.setattr(init.sys, "platform", "darwin")
+    monkeypatch.setattr(native.platform, "machine", lambda: "x86_64")
+    assert runner.invoke(app, ["init", "--skip-mcp"]).exit_code == 0
+    assert used.pop() != "native"  # an older Mac
+    monkeypatch.setattr(native.platform, "machine", lambda: "arm64")
 
     assert runner.invoke(app, ["init", "--skip-mcp"]).exit_code == 0
     assert used.pop() == "native"
