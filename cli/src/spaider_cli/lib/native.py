@@ -30,7 +30,7 @@ import httpx
 from spaider_cli.lib import env as env_lib
 
 # The release of the API this command installs. Kept equal to backend/pyproject.toml by a test.
-SERVER_VERSION = "0.6.0"
+SERVER_VERSION = "0.7.0"
 # The package of a release carries the Studio.
 _SERVER_PACKAGE = (
     "https://github.com/Spaider-studio/spaider/releases/download/v{version}/spaider_backend-{version}-py3-none-any.whl"

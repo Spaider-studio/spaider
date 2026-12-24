@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The client fits the server again: datasets, the graph and the LangChain and LlamaIndex parts work, and are tested against
+the real API and the real libraries. Results say where they come from.
+
 ### Added
 - `ingest(..., wait=True)` returns when the text is stored, with the counts of created and merged nodes and edges.
 - `synthesize()` takes `output_format`, `min_confidence` and `min_path_length`.

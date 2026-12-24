@@ -11,6 +11,32 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+The memory now lives in the browser, too, and says where everything it knows comes from.
+
+- **Start in one line.** `pipx install spaider-cli && spaider init` sets everything up, with or without Docker, and
+  `spaider studio` opens the Studio, already signed in.
+- **Decide in the browser.** What agents want to remember waits on a page of its own, next to what it would replace. If a
+  new statement contradicts an old one, it is replaced where the wording leaves no doubt, and you are asked where it
+  does. Everything can be undone.
+- **Answers you can check.** Each one says when it was written, by whom, and who approved it. If nothing stored fits,
+  that is the answer, and what a language model only knows from elsewhere is not used.
+- **Nothing in it that should not be.** A text with a key or password in it is refused. Facts that nobody used for
+  half a year are listed, to keep or retire.
+- **More to do in the Studio:** accounts and groups, usage, what is shared and until when, comparing a trained model.
+
+**Upgrading:** no data migration. Everyone signs in to the Studio once more, recall returns less but what fits, and
+`spaider mcp install` brings your agents the new skill. Read
+[Upgrading from 0.6](docs/operations.md#upgrading-from-06) first. The new commands need `spaider-cli` 0.5.0.
+
+### Breaking changes
+- `POST /recall` and `query` return nothing if nothing stored fits. `RECALL_MIN_RELEVANCE=0` returns the nearest again.
+- A text with a credential in any field is refused with 422. `REFUSE_SECRETS=false` accepts it again.
+- `expires_at` of a grant has to be a date with a time zone. Grants with any other text have ended.
+- `POST /synthesize` refuses an unknown `strategy` or `output_format` with 422.
+- What an MCP client writes has the name of the client as its `source`, not `claude-code-session`.
+
 ### Added
 - **`spaider studio`** opens the Studio in the browser, already signed in, and starts SpAIder first if it is not running.
   The link holds a code that works once and for a minute, never the key. See [docs/studio.md](docs/studio.md).
@@ -92,8 +118,9 @@ for their released versions. The release process is documented in
   have. It costs one request to the language model per new statement that may put an older one out of date.
   `DEFAULT_SUPERSESSION` still sets it for all new ones.
 - **Supersede updates** asks only where it is worth it: the new sentence says that something changed, or differs from
-  the old one in one value. Two people with the same job, two projects described in the same words, and sentences that
-  begin with "It" or "They" are not compared, whatever a model says. The same sentence written again joins the open
+  the old one in one value. "Since May", "rewritten", "has a new number", "we left" and "again" count as saying so. Two
+  people with the same job, two projects described in the same words, and sentences that begin with "It" or "They" are
+  not compared, whatever a model says. The same sentence written again joins the open
   question. See [docs/review.md](docs/review.md#disputes).
 - **Supersede updates** no longer asks a model first whether a statement is a state at all. Small models said no to
   "The office moved from Bonn to Berlin", and the old fact stayed without anyone being asked. Every contradiction the
@@ -119,10 +146,15 @@ for their released versions. The release process is documented in
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
 ### Fixed
+- The graph in the Studio fits into the part that no panel covers, and again when you choose something else to look at,
+  but not while you move it. Many nodes were outside of the picture. Things carry their names, the colors are
+  explained, and are the same in 3D and 2D.
 - With **Supersede updates** on, a statement in which the model recognised no name was never compared with anything:
   "The canteen now closes at 3 pm" left "The canteen closes at 2 pm" as it was. Statements are now compared by their
   wording and their meaning, whether or not a name was found, and a dispute, a replacement and an undo refer to the fact
   itself. "The app" and "app" are one thing.
+- `spaider review github --watch` ended when GitHub could not be reached for a moment. It goes on now, and reads the
+  answers of that time again. [docs/review.md](docs/review.md#review-on-github) names the access that it needs.
 - One in 64 new Docker installations did not start, because the generated Neo4j password began with "-". `spaider init`
   replaces such a password, and `spaider doctor` names it.
 - With **Supersede updates** on, "The portal used to run on Oracle" could replace "The portal runs on MySQL", and
