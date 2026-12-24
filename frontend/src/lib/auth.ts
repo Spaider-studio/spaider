@@ -40,6 +40,16 @@ export async function signIn(proof: { api_key: string } | { code: string }): Pro
 }
 
 let leaving = false;
+// Another tab is signing out, or has done so. Whoever signs in here next did not ask for the page that is open now.
+let endedElsewhere = false;
+
+/** What the tabs of this browser tell each other about signing out. The one that says it does not hear it. */
+type SigningOut = "begins" | "done" | "failed";
+const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spaider-sign-out");
+tabs?.addEventListener("message", ({ data }: MessageEvent<SigningOut>) => {
+  endedElsewhere = data !== "failed";
+  if (data === "done") toSignIn();
+});
 
 /**
  * Ends the session on the server and in this browser, in every tab.
@@ -49,10 +59,19 @@ let leaving = false;
  */
 export async function signOut(): Promise<void> {
   leaving = true;
-  // The back button can bring the page back as it was. Then it has to ask who is signed in.
-  window.addEventListener("pageshow", (event) => event.persisted && window.location.reload(), { once: true });
-  await fetch(`${API}/auth/session`, { method: "DELETE", headers: STUDIO }).catch(() => undefined);
+  askAgainWhenBroughtBack();
+  tabs?.postMessage("begins" satisfies SigningOut);
+  const ended = await fetch(`${API}/auth/session`, { method: "DELETE", headers: STUDIO }).then(
+    (response) => response.ok || response.status === 401,
+    () => false,
+  );
+  tabs?.postMessage((ended ? "done" : "failed") satisfies SigningOut);
   leaveFor("/login");
+}
+
+/** The back button can bring the page back as it was. Then it has to ask who is signed in. */
+function askAgainWhenBroughtBack(): void {
+  window.addEventListener("pageshow", (event) => event.persisted && window.location.reload(), { once: true });
 }
 
 /** A real navigation, not the router's: nothing of the person who was signed in stays in memory. */
@@ -80,6 +99,11 @@ function toSignIn(): void {
   if (leaving || staying) return;
   const { pathname, search } = window.location;
   if (pathname.startsWith("/login")) return;
+  if (endedElsewhere) {
+    askAgainWhenBroughtBack();
+    leaveFor("/login");
+    return;
+  }
   const from = pathname === "/" ? "" : `?${new URLSearchParams({ next: pathname + search })}`;
   leaveFor(`/login${from}`);
 }

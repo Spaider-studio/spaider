@@ -20,7 +20,9 @@ test("the address from `spaider studio` signs in once, for every tab, until some
 
   await page.getByRole("button", { name: /^Sign out/ }).click();
   await expect(page).toHaveURL(/\/login\/?$/);
-  // A new one, because the open one may be on its way to the sign-in page by itself.
+  // The open one follows, and does not lead whoever signs in next to the page that was open.
+  await expect(tab.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(tab).toHaveURL(/\/login\/?$/);
   const later = await context.newPage();
   await later.goto("/members");
   await expect(later).toHaveURL(/\/login\/?\?next=/);
