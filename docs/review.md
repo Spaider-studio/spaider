@@ -20,7 +20,7 @@ Stewards can also change it in the Studio, on the **Reviews** page.
 
 ## Decide
 
-In the Studio, **Reviews** lists what is waiting, what was decided, and what was replaced without asking. The number in the menu counts what waits for you in all your knowledge bases. Open an entry to read it in full, next to what the memory says now, then accept or reject it. Those without edit rights see their own proposals there, with the reason if one was rejected.
+In the Studio, **Reviews** lists what is waiting, what was decided, and what was replaced without asking. The number in the menu counts what waits for you in all your knowledge bases. A proposal that contradicts something current is marked. Open an entry to read it in full, next to what the memory says now, with who wrote and approved that, then accept or reject it. Those without edit rights see their own proposals there, with the reason if one was rejected.
 
 The same works in the terminal:
 
@@ -80,6 +80,24 @@ The check runs after a statement was stored, so writing does not get slower. It 
 How well it works with your model, you can measure: [`run_replacing.py`](../backend/tests/eval/run_replacing.py) sends made-up changes, special cases and ordinary notes through your server and counts what was replaced, asked and missed.
 
 To be certain, name the old fact yourself with `--replaces`.
+
+## Still true?
+
+A fact can go out of date without anyone saying so. **Reviews → Still true?** lists the facts that nobody wrote, confirmed or used in an answer for 180 days, oldest first. Nothing happens to them by itself, and they don't count in the menu's number. For each one, say **Still true** or **No longer true**. The second withholds it like a fact that was replaced. Both can be undone.
+
+```bash
+spaider review still-true                  # what is old
+spaider review still-true --keep ID
+spaider review still-true --retire ID
+```
+
+Stewards choose the time for each knowledge base, or switch it off. `STILL_TRUE_AFTER_DAYS` sets it for all that have none of their own. It is on by default because it only lists: a fact that expires by itself would take away what still holds.
+
+## Keys and passwords
+
+A text that contains an API key, a private key, a token or a password is refused, whichever way it comes. It is not stored, not held for review, not sent to a language model and not logged. The answer says what kind it is and where in the text, never the value. A question with one is answered, but not remembered.
+
+It recognizes the shapes of common keys, and long random values that are called a password or token. A short password, or one without its name, it can't tell from any other word. `REFUSE_SECRETS=false` switches it off.
 
 ## Who may decide
 

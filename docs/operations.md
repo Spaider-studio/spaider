@@ -67,9 +67,25 @@ docker exec spaider-clickhouse sh -c 'for t in text_log trace_log metric_log asy
 To see where the space is: `SELECT table, formatReadableSize(sum(bytes_on_disk)) FROM system.parts WHERE active
 GROUP BY database, table ORDER BY sum(bytes_on_disk) DESC LIMIT 10`.
 
+## Upgrading from 0.6
+
+Start 0.7 on your existing data. Nothing has to be migrated. What you will notice:
+
+- **Everyone signs in to the Studio once more.** The browser used to keep the key and now keeps a session.
+- **Fewer results.** Recall and `query` used to return whatever was nearest. Now they return what fits, and say so if
+  nothing does. `RECALL_MIN_RELEVANCE=0` in `.env` brings the old behavior back.
+- **More questions** on the review page, if **Supersede updates** is on. A contradiction that was not certain used to
+  disappear.
+- **Some descriptions are gone.** At the first start, descriptions that a model wrote about a name are removed if the
+  text they came from does not say so. The texts themselves are not touched. The log says how many it were.
+- **A text with a key in it is refused.** `REFUSE_SECRETS=false` in `.env` switches that off.
+- **A grant whose end is not a date has ended.** Any text used to be accepted there, and "tomorrow" never came.
+- Run `spaider mcp install` once more for your clients. They then say who they are, and get the current skill.
+- To build the images yourself, you need Docker Compose 2.17 or later.
+
 ## Upgrading from 0.5
 
-Start 0.6 on your existing data. Nothing has to be migrated, and two things are worth knowing.
+Start 0.7 on your existing data. Nothing has to be migrated, and two things are worth knowing.
 
 **Facts that 0.5 replaced.** With **Supersede updates** switched on, 0.5 marked an outdated relation but left
 other copies of the sentence in place, so it can still be recalled. The API says so in its log when it starts.
@@ -101,6 +117,12 @@ SameSite=Strict, Secure over HTTPS). The sessions are kept on the server. `STUDI
 
 If the Studio and the API run on different addresses, name the Studio's in `CORS_ORIGINS`. The session belongs to the
 address of the API, so both have to be on the same host name for the browser to send it.
+
+## Who used it
+
+**Usage** in the Studio, and `GET /api/v1/analytics/usage`, count per day and per person how often a knowledge base was
+written to and asked. The numbers come from the audit log, with and without ClickHouse. Stewards and auditors see them.
+What agents do through MCP is in the audit log since 0.7: that they asked, searched or wrote, never what.
 
 ## Copy or restore one knowledge base
 

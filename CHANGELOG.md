@@ -48,8 +48,24 @@ for their released versions. The release process is documented in
 - **Learning** explains each step of a sleep cycle and says when the next one is. **Train** says which model answers,
   and a model that was active before can be promoted again.
 
+- **Every result says where it comes from**: when it was written, by whom and from which source, and who approved it. In
+  recall, `query`, the MCP tools, the CLI and the Studio. Through a grant, names stay with the knowledge base they
+  belong to.
+- **Keys stay out.** A text with an API key, a private key, a token or a password is refused, whichever way it comes,
+  and the value is not logged. `REFUSE_SECRETS=false` switches it off. See [docs/review.md](docs/review.md#keys-and-passwords).
+- **Still true?** lists facts that nobody wrote, confirmed or used for 180 days, to keep or retire, on the review page and
+  with `spaider review still-true`. Nothing happens by itself, and both can be undone.
+- A proposal that contradicts something current is marked, and the reviewer sees who wrote and approved the older
+  statement.
 - **Members** shows and changes everyone's clearance, and disabled accounts, which can be enabled again with a new key
-  (`PUT /principals/{id}/clearance`, `POST /principals/{id}/enable`).
+  (`PUT /principals/{id}/clearance`, `POST /principals/{id}/enable`). Groups can be made, filled and deleted there.
+- **Usage** shows how often a knowledge base was written to and asked, by day and by whom, with and without ClickHouse
+  (`GET /analytics/usage`).
+- **Sharing** shows and sets when a grant ends, names both sides for readers, too, and proposes knowledge from another
+  knowledge base. That needed `spaider kpr create`.
+- **Train** compares a trained model with the default one on your own questions, shows the scores, and cancels a training.
+- **Settings** replaces your own key. **Agents** downloads the offline snapshot for devices.
+- Browser tests run in CI for every pull request, against a stub model (`backend/tests/rig/small.py`).
 
 ### Changed
 - **Only what somebody said is evidence.** A model describes the names it finds, and small ones add what they know from
@@ -74,7 +90,10 @@ for their released versions. The release process is documented in
   "The office moved from Bonn to Berlin", and the old fact stayed without anyone being asked. Every contradiction the
   model finds is now either replaced or asked about. More wordings settle it without a question: "instead of", "from X
   to Y", "postponed to", "renamed", "wird jetzt von", "statt". See [docs/review.md](docs/review.md#disputes).
-- The audit log says who did something, and tells readers why they can't see it.
+- The audit log says who did something, and tells readers why they can't see it. What agents do through MCP is in it
+  now, which it was not at all: that they asked, searched or wrote, never what.
+- A grant ends on a date with a time zone, in the future. Any text was accepted, and one such as "tomorrow" never ended.
+- `GET /analytics/top-agents` ranks only knowledge bases of the caller's organization.
 - The Studio offers only what your role allows, and says who could do the rest. People who may not see all knowledge
   bases together start with their first one instead of a refusal.
 - The audit log no longer records the text of answers. It outlived the deletion of the facts it was made from, and

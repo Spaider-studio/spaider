@@ -19,8 +19,9 @@ A team works with Claude Code, Cursor and others. Each agent learns things: how 
 - **Nothing is believed unseen.** New statements can wait for approval, in the Studio, on the command line or as comments on a GitHub issue. [How reviews work](docs/review.md)
 - **Outdated means gone.** A replaced fact is withheld from answers, recall, the graph, saved answers and training exports, and its history stays readable by date.
 - **Decisions can be undone.** Undoing an approval takes back everything it changed.
-- **Answers show their sources.** Every claim links back to the fact it came from.
-- **It stays yours.** One server for all your agents, a key per client, roles and clearance levels. Runs fully local with Ollama.
+- **Answers show their sources.** Every claim links back to the statement it came from, with when it was written, by whom, and who approved it. What a model only knows from elsewhere is not an answer.
+- **Keys stay out.** A text with an API key, a private key or a password is refused before it is stored.
+- **It stays yours.** Self-hosted, with or without Docker. One memory for nine clients, a key for each, roles and clearance levels. Runs fully local with Ollama.
 
 ## Quickstart
 
@@ -87,6 +88,6 @@ Methods and full results: [benchmarks](docs/benchmarks.md).
 
 ## More
 
-[All documentation](docs/README.md) · [Upgrading to 0.5](docs/migrating-to-0.5.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[All documentation](docs/README.md) · [Upgrading](docs/operations.md#upgrading-from-06) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Backend and Studio are AGPL-3.0, with a [commercial license](docs/licensing.md) available. The CLI and SDKs are Apache-2.0.

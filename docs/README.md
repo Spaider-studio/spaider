@@ -10,7 +10,7 @@
 | **[Benchmarks](benchmarks.md)** | Accuracy, cost and continual learning, with methods |
 | **[API reference](api.md)** | All REST endpoints |
 | **[Operations](operations.md)** | Docker services, backup, scaling, embedding providers, graph maintenance |
-| **[Upgrading to 0.5](migrating-to-0.5.md)** | Data migration and breaking changes |
+| **[Upgrading](operations.md#upgrading-from-06)** | From 0.6 and [0.5](operations.md#upgrading-from-05), and [to 0.5](migrating-to-0.5.md) with its data migration |
 | **[Training-data export](finetuning-export.md)** | Export your graph as fine-tuning data |
 | **[Token economics](token-economics.md)** | What grounding answers costs |
 | **[Developer guide](developer-guide.md)** | Internals |

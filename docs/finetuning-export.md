@@ -53,4 +53,4 @@ Threshold tuning (`--chosen-energy`, `--rejected-energy`) and the full training 
 - **ChatML:** upload to OpenAI fine-tuning, or train locally with any SFT stack.
 - **Evaluate honestly:** run your fine-tuned model through the [benchmark harness](../benchmarks/README.md) against the base model: same tasks, same judge.
 
-Managed in-product fine-tuning (kick off a training job from SpAIder, provider-agnostic via LiteLLM) is on the roadmap.
+- **Or train from SpAIder:** **Train** in the Studio, or `spaider finetune create`, sends public knowledge of one knowledge base to OpenAI, Together or Tinker, compares the result with the default model on your own questions, and serves it only if it measurably beats it.
