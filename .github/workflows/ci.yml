@@ -23,6 +23,8 @@ name: CI
 #                    the OpenAPI contract guard (tests/test_contract.py) that
 #                    fails when SDK models drift from the committed snapshot.
 #   ci-ok            sums up all of the above. The one check that main requires.
+#
+# macOS and Safari's engine are tested at night, in nightly.yml.
 
 on:
   push:
@@ -405,9 +407,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Hosted macOS runners are sometimes not available at all, and the job then fails without having started. In
-        # a pull request it is run again. On main, which only gets what passed there, it would be red for no reason.
-        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]') }}
+        # macOS runs in nightly.yml: its machines are often not available, and a pull request waited for them.
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v7
 

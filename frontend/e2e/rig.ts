@@ -28,13 +28,26 @@ export type Watch = {
   apiRequests: string[];
 };
 
+/**
+ * Reports exceptions that a page did not catch.
+ *
+ * WebKit also reports the parts of a page that were still loading when the test left it for the next one. Parts that
+ * are really missing show in Chromium, which runs the same tests in every pull request.
+ */
+export function onUncaught(page: Page, report: (message: string) => void): void {
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
+  page.on("pageerror", (error) => {
+    if (!(webkit && error.message.startsWith("ChunkLoadError"))) report(error.message);
+  });
+}
+
 /** Records console errors, 4xx/5xx API answers and every API request of a page. */
 export function watch(page: Page): Watch {
   const seen: Watch = { consoleErrors: [], failedRequests: [], apiRequests: [] };
   page.on("console", (message) => {
     if (message.type() === "error") seen.consoleErrors.push(message.text());
   });
-  page.on("pageerror", (error) => seen.consoleErrors.push(`pageerror: ${error.message}`));
+  onUncaught(page, (message) => seen.consoleErrors.push(`pageerror: ${message}`));
   page.on("response", (response) => {
     const url = new URL(response.url());
     if (!url.pathname.startsWith("/api/") && !url.port.startsWith("18")) return;

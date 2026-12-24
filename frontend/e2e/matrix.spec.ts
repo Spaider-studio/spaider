@@ -8,7 +8,7 @@
  * expected in these states and are not counted.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { login } from "./rig";
+import { login, onUncaught } from "./rig";
 
 const PAGES = [
   "/studio",
@@ -28,7 +28,7 @@ const PAGES = [
 /** Exceptions the page did not catch, and React's own error reports. */
 function crashes(page: Page): string[] {
   const seen: string[] = [];
-  page.on("pageerror", (error) => seen.push(`uncaught: ${error.message}`));
+  onUncaught(page, (message) => seen.push(`uncaught: ${message}`));
   page.on("console", (message) => {
     const text = message.text();
     if (message.type() === "error" && !text.startsWith("Failed to load resource") && /error occurred|Uncaught|is not a function|undefined/i.test(text)) {
@@ -46,7 +46,7 @@ for (const route of PAGES) {
   test.describe(route, () => {
     test("works for the owner without console errors", async ({ page }) => {
       const seen: string[] = [];
-      page.on("pageerror", (error) => seen.push(error.message));
+      onUncaught(page, (message) => seen.push(message));
       page.on("console", (message) => {
         if (message.type() === "error") seen.push(message.text().slice(0, 160));
       });

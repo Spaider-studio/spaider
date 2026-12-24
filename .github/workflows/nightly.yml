@@ -1,0 +1,83 @@
+name: Nightly
+
+# What takes too long, or waits too long for a machine, to hold up every pull request: the start without Docker on
+# macOS, and the browser tests in WebKit, the engine of Safari. Every night, and by hand before a release is published.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  # A run by hand before a release is not cancelled by the one at night.
+  cancel-in-progress: false
+
+jobs:
+  native-start-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      # From a checkout, the Studio is built on the spot.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Install spaider-cli
+        run: pip install -e ./cli
+      - name: Start without Docker, review, restart
+        run: python scripts/check_native.py
+
+  # On Linux, because the test databases need Docker, which the macOS machines do not have.
+  browser-tests-webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [pages, journeys]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend
+        working-directory: backend
+        run: |
+          pip install -q uv==0.13.17
+          uv sync --locked --extra dev
+      - name: Install Studio and browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps webkit
+      - name: Start test databases
+        working-directory: backend
+        run: docker compose -p spaider-test -f tests/docker-compose.test.yml up -d --wait neo4j redis
+      - name: Browser tests
+        run: |
+          if [ "${{ matrix.part }}" = pages ]; then
+            tests="e2e/matrix.spec.ts e2e/layout.spec.ts"
+          else
+            tests=$(cd frontend && ls e2e/*.spec.ts | grep -v 'matrix\|layout' | tr '\n' ' ')
+          fi
+          backend/.venv/bin/python backend/tests/rig/small.py --static -- --browser=webkit $tests
+      - name: Keep what the failures looked like
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: webkit-${{ matrix.part }}
+          path: |
+            frontend/test-results
+            backend/tests/rig/logs
+          retention-days: 7
