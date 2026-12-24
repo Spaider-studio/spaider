@@ -1,10 +1,12 @@
 """Starting at login. What is written is checked here; CI and the machine of a person run the real thing."""
 from __future__ import annotations
 
+import json
 import plistlib
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -55,9 +57,8 @@ def test_macos_starts_it_at_login_and_no_longer(machine, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     assert runner.invoke(app, ["up", "--native", "--at-login"]).exit_code == 0
     written = plistlib.loads(autostart.file().read_bytes())
-    assert written["ProgramArguments"] == [str(machine), "up", "--native"]
+    assert written["ProgramArguments"] == [str(machine), "up", "--native", "--as-installed"]
     assert written["RunAtLoad"] is True and written["AbandonProcessGroup"] is True
-    assert str(machine.parent) in written["EnvironmentVariables"]["PATH"].split(":")
     assert runner.invoke(app, ["up", "--native", "--no-at-login"]).exit_code == 0
     assert not autostart.enabled()
 
@@ -65,8 +66,8 @@ def test_macos_starts_it_at_login_and_no_longer(machine, monkeypatch):
 def test_linux_starts_it_at_login_and_no_longer(machine, systemctl):
     assert runner.invoke(app, ["up", "--native", "--at-login"]).exit_code == 0
     unit = dict(line.split("=", 1) for line in autostart.file().read_text().splitlines() if "=" in line)
-    assert shlex.split(unit["ExecStart"]) == [str(machine), "up", "--native"]
-    assert shlex.split(unit["ExecStop"]) == [str(machine), "down"]
+    assert shlex.split(unit["ExecStart"]) == [str(machine), "up", "--native", "--as-installed"]
+    assert shlex.split(unit["ExecStop"]) == [str(machine), "down", "--native"]
     # Without these two, systemd ends what the command has started.
     assert (unit["Type"], unit["RemainAfterExit"]) == ("oneshot", "yes")
     assert runner.invoke(app, ["up", "--native", "--no-at-login"]).exit_code == 0
@@ -81,13 +82,37 @@ def test_without_systemd_nothing_is_left_behind(systemctl):
     assert not autostart.enabled()
 
 
-def test_a_checkout_is_named_because_a_login_has_no_directory(machine, systemctl, tmp_path):
-    for path in ("backend/pyproject.toml", "docker-compose.yml"):
-        (tmp_path / path).parent.mkdir(exist_ok=True)
-        (tmp_path / path).touch()
-    autostart.enable(tmp_path)
-    start = next(line for line in autostart.file().read_text().splitlines() if line.startswith("ExecStart="))
-    assert shlex.split(start.removeprefix("ExecStart="))[-2:] == ["--dir", str(tmp_path)]
+def test_a_login_never_becomes_an_update(monkeypatch):
+    started = []
+    monkeypatch.setattr(native, "install", lambda *_: pytest.fail("installed something"))
+    monkeypatch.setattr(native, "_build_studio", lambda *_: pytest.fail("built something"))
+    monkeypatch.setattr(native, "_start_neo4j", lambda log: None)
+    monkeypatch.setattr(native, "_start_api", lambda log, checkout: started.append(checkout))
+    assert "not installed completely" in runner.invoke(app, ["up", "--native", "--as-installed"]).output
+    native.home().mkdir(parents=True)
+    for server in ("release:0.0.1", "checkout:/srv/a:b:0123456789abcdef"):
+        (native.home() / "installed.json").write_text(json.dumps({"server": server, "neo4j": "5"}))
+        assert runner.invoke(app, ["up", "--native", "--as-installed"]).exit_code == 0
+    assert started == [None, Path("/srv/a:b")]
+
+
+def test_it_can_be_ended_although_nothing_can_be_started(systemctl, monkeypatch):
+    autostart.enable()
+    monkeypatch.setattr(native, "start", lambda *_: pytest.fail("started something"))
+    assert runner.invoke(app, ["up", "--native", "--no-at-login"]).exit_code == 0
+    assert not autostart.enabled()
+
+
+def test_a_name_that_systemd_cannot_run_is_said_and_a_percent_sign_is_fine(machine, systemctl, monkeypatch):
+    odd = machine.parent / "50% off" / "spaider"
+    odd.parent.mkdir()
+    odd.touch()
+    monkeypatch.setattr(sys, "argv", [str(odd)])
+    autostart.enable()
+    assert autostart.command() == odd
+    monkeypatch.setattr(autostart, "_program", lambda: machine.parent / "Mia's" / "spaider")
+    with pytest.raises(native.NativeError, match="Mia's"):
+        autostart.enable()
 
 
 def test_it_is_only_for_the_one_without_docker():
@@ -99,7 +124,7 @@ def test_it_is_only_for_the_one_without_docker():
 def test_doctor_notices_a_command_that_has_moved(platform, machine, systemctl, monkeypatch):
     monkeypatch.setattr(sys, "platform", platform)
     assert doctor.check_login_start() is None
-    autostart.enable(None)
+    autostart.enable()
     assert doctor.check_login_start().status == "ok"
     machine.unlink()
     assert doctor.check_login_start().status == "fail"

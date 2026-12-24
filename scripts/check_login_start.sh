@@ -2,6 +2,7 @@
 # Starts SpAIder the way a login does, and sees whether it is still there afterwards. For a machine of CI only:
 # it works in the real home folder, because launchd and systemd know no other.
 set -eu
+[ "${CI:-}" = true ] || { echo "Only in CI: this stops and changes the SpAIder of whoever runs it."; exit 1; }
 healthy() { curl -fsS -o /dev/null http://localhost:8000/health; }
 
 if [ "$(uname)" = Linux ]; then
@@ -30,5 +31,5 @@ else
   spaider down
 fi
 spaider up --native --no-at-login
-spaider down
+[ ! -e "$HOME/.config/systemd/user/spaider.service" ] && [ ! -e "$HOME/Library/LaunchAgents/studio.spaider.plist" ]
 echo "ok: it no longer starts at login"

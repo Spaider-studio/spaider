@@ -1,11 +1,11 @@
 """Starting without Docker at every login: a launchd agent on macOS, a systemd user unit on Linux.
 
-Both only run ``spaider up --native``. Nothing in them is a secret, and nothing needs administrator rights.
+Both only run ``spaider up --native --as-installed``, so that a login never becomes an update.
+Nothing in them is a secret, and nothing needs administrator rights.
 """
 from __future__ import annotations
 
 import plistlib
-import shlex
 import shutil
 import subprocess
 import sys
@@ -16,6 +16,9 @@ from spaider_cli.lib import native
 
 _NAME = "studio.spaider"
 _UNIT = "spaider.service"
+_START = ("up", "--native", "--as-installed")
+# At login there is no shell that sets PATH.
+_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 def file() -> Path:
@@ -38,41 +41,34 @@ def _program() -> Path:
     raise native.NativeError("The command spaider is not in your PATH, so nothing could start it at login.")
 
 
-def _path(program: Path) -> str:
-    """At login there is no shell that sets PATH, and an update needs uv, or npm in a checkout."""
-    found = [program, *(Path(tool) for tool in map(shutil.which, ("uv", "npm", "node")) if tool)]
-    system = ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-    return ":".join(dict.fromkeys([*(str(tool.absolute().parent) for tool in found), *system]))
-
-
-def _launchd(command: list[str], path: str) -> bytes:
+def _launchd(program: Path) -> bytes:
     log = str(native.home() / "logs" / "login.log")
     return plistlib.dumps({
         "Label": _NAME,
-        "ProgramArguments": command,
+        "ProgramArguments": [str(program), *_START],
         "RunAtLoad": True,
         # The command ends once everything runs. Without this, launchd would end what it started, too.
         "AbandonProcessGroup": True,
-        "EnvironmentVariables": {"PATH": path},
+        "EnvironmentVariables": {"PATH": _PATH},
         "StandardOutPath": log,
         "StandardErrorPath": log,
     })
 
 
-def _systemd(command: list[str], path: str) -> bytes:
-    def quoted(words: list[str]) -> str:
-        return " ".join(shlex.quote(word).replace("%", "%%") for word in words)
-
+def _systemd(program: Path) -> bytes:
+    if set("'\"\\$\n") & set(str(program)):
+        raise native.NativeError(f"systemd cannot start a command with such a name: {program}")
+    quoted = '"' + str(program).replace("%", "%%") + '"'
     return f"""[Unit]
 Description=SpAIder, the memory for AI agents
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-TimeoutStartSec=900
-Environment={quoted([f"PATH={path}"])}
-ExecStart={quoted(command)}
-ExecStop={quoted([command[0], "down"])}
+TimeoutStartSec=600
+Environment=PATH={_PATH}
+ExecStart={quoted} {' '.join(_START)}
+ExecStop={quoted} down --native
 
 [Install]
 WantedBy=default.target
@@ -88,13 +84,11 @@ def _systemctl(*arguments: str) -> None:
         raise native.NativeError(f"systemctl --user {' '.join(arguments)} failed: {result.stderr.strip()}")
 
 
-def enable(checkout: Optional[Path]) -> Path:
-    program = _program()
-    command = [str(program), "up", "--native", *(["--dir", str(checkout)] if checkout else [])]
-    make = _launchd if sys.platform == "darwin" else _systemd
+def enable() -> Path:
+    content = (_launchd if sys.platform == "darwin" else _systemd)(_program())
     target, before = file(), file().read_bytes() if file().exists() else None
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(make(command, _path(program)))
+    target.write_bytes(content)
     if sys.platform != "darwin":
         try:
             _systemctl("daemon-reload")
@@ -122,6 +116,6 @@ def command() -> Optional[Path]:
         if sys.platform == "darwin":
             return Path(plistlib.loads(file().read_bytes())["ProgramArguments"][0])
         line = next(line for line in file().read_text().splitlines() if line.startswith("ExecStart="))
-        return Path(shlex.split(line.removeprefix("ExecStart="))[0])
+        return Path(line.split('"')[1].replace("%%", "%"))
     except (OSError, ValueError, KeyError, IndexError, StopIteration, plistlib.InvalidFileException):
         return None

@@ -425,6 +425,22 @@ def _start_api(log: Log, checkout: Optional[Path] = None) -> None:
     _wait(_healthy, _api_pid, 120, "api")
 
 
+def _installed_from() -> Optional[Path]:
+    """The checkout that is installed, or None for a release."""
+    try:
+        name = json.loads((home() / "installed.json").read_text(encoding="utf-8"))["server"]
+    except (OSError, ValueError, KeyError) as exc:
+        raise NativeError("It is not installed completely. Run: spaider up --native") from exc
+    return Path(name.removeprefix("checkout:").rsplit(":", 1)[0]) if name.startswith("checkout:") else None
+
+
+def start_as_installed(log: Log) -> None:
+    """Start what is there, also if this command belongs to a newer version. Nothing is downloaded or built."""
+    checkout = _installed_from()
+    _start_neo4j(log)
+    _start_api(log, checkout)
+
+
 def start(checkout: Optional[Path], log: Log) -> None:
     supported()
     if not env_file().exists():
