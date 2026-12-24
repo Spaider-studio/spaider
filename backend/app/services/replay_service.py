@@ -99,7 +99,7 @@ class ReplayService:
                 await producer.stop()
             except Exception:  # noqa: BLE001 - the start error is the one that matters
                 pass
-            logger.warning("ReplayService: Kafka is not reachable (%s); events go to ClickHouse only for now", exc)
+            logger.warning("ReplayService: Kafka is not reachable (%s); events go to ClickHouse only until it is", exc)
             return
         self._producer = producer
         logger.info("ReplayService producer started")

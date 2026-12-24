@@ -50,9 +50,9 @@ spaider review accept 3f2a --replaces "We deploy with Heroku."
 
 If **Supersede updates** is on for the knowledge base, new facts are compared with older ones about the same. In a knowledge base made with 0.7 or later it is on while reviews are. In older ones it stays as it was. A switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`, sets it either way.
 
-First the wording decides whether a question is worth asking. The new sentence says that something changed ("now", "no longer", "instead of", "moved to"), or it differs from the old one in one value: "Refunds take 10 days" and "Refunds take 5 days". Two people with the same job, two projects described in the same words, a sentence that begins with "It" or "They", and something that somebody once did are not compared. Then a language model says which of the old ones are outdated, which takes one request per new fact that has any. Whatever it suggests is either replaced or asked about. Nothing it finds disappears silently.
+First the wording decides whether a question is worth asking. The new sentence says that something changed ("now", "no longer", "instead of", "moved to", "since May", "rewritten", "has a new number: …", "we left …", "allowed again"), or it differs from the old one in one value: "Refunds take 10 days" and "Refunds take 5 days". Two people with the same job, two projects described in the same words, a sentence that begins with "It" or "They", and something that somebody once did are not compared. Then a language model says which of the old ones are outdated, which takes one request per new fact that has any. Whatever it suggests is either replaced or asked about. Nothing it finds disappears silently.
 
-A change that is told in quite different words, without a word that says so, is not noticed: "The password rule asks for 8 characters" and "Passwords need 12 characters". Name what a statement replaces when you know it.
+A change that is told in quite different words, without a word that says so, is not noticed: "The password rule asks for 8 characters" and "Passwords need 12 characters". Neither is one in which only the name at the beginning differs, "Nadia signs off the budgets" and "Olek signs off the budgets", unless it is about an owner or a CEO. Name what a statement replaces when you know it.
 
 An old fact is replaced without asking only when all of this holds:
 
@@ -111,23 +111,32 @@ It recognizes the shapes of common keys, and long random values that are called 
 
 ## Review on GitHub
 
-The bridge posts open proposals as comments on one issue or pull request, and acts on the answers.
+The bridge posts open proposals as comments on one issue or pull request, and acts on the answers. It is a command that runs where SpAIder can be reached, such as your own machine. It only connects outwards. There is no workflow file, no webhook and no GitHub App to set up, and the token of a GitHub Actions run does not work.
+
+1. Turn reviews on: `spaider review mode contributors`.
+2. Sign the CLI in with a key that may decide, one of an editor who is a person or of a steward: `spaider login`.
+3. Give it access to GitHub, in one of these ways:
+   - `gh auth login`, if you use the GitHub CLI.
+   - `GITHUB_TOKEN` with a fine-grained token for that one repository, with **Issues: read and write**, for a pull request also **Pull requests: read and write**. **Metadata: read** comes with it.
+   - `GITHUB_TOKEN` with a classic token that has the scope `repo`, or `public_repo` for a public repository.
+4. Choose an issue or a pull request, 42 here, and start it:
 
 ```bash
 spaider review github --repo acme/shop --issue 42            # once
-spaider review github --repo acme/shop --issue 42 --watch    # keep going
+spaider review github --repo acme/shop --issue 42 --watch    # keep going, every 60 seconds
 ```
 
-Answer with a comment:
+Answer with a new comment. Each posted proposal shows the lines that fit it:
 
 ```
 /spaider approve 3f2a
-/spaider reject 3f2a
+/spaider approve 3f2a replaces 9c1b07
+/spaider reject 3f2a We moved in March.
 /spaider keep-both 3f2a
 /spaider undo 3f2a
 ```
 
-It only connects outwards, so it also works for a SpAIder on your own machine. It uses `GITHUB_TOKEN` or a logged-in `gh`.
+`replaces` takes the code in front of a sentence under "The memory now says". `keep-both` is for contradictions. The bridge answers below, with what is no longer current. With `--watch` it goes on after a failure, and `--interval` sets the seconds between two looks, at least 15.
 
 - Whoever may write to the repository may decide. `--approver LOGIN` narrows that to the people you name.
 - Decisions are made with the SpAIder key of whoever runs the bridge. The GitHub login and the comment are stored with the decision.

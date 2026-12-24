@@ -81,7 +81,7 @@ Experimental, and not where the work goes right now: [on-device memory for robot
 ## What is proven, and what is not
 
 - That retired and deleted facts stay gone, and who may retire them, is covered by [tests](backend/tests/core) against a real Neo4j. There is no independent benchmark of it yet.
-- SpAIder does not answer questions better than its competitors. On private data a model can't already know (16 questions), `gpt-4o-mini` alone scores **0.00** and with SpAIder **0.96** (95% CI 0.89 to 1.00, judged by `gpt-4o`, measured on 0.5.0). In earlier head-to-head tests, Mem0 and Cognee came out statistically tied.
+- SpAIder does not answer questions better than its competitors. On private data a model can't already know (16 questions), `gpt-4o-mini` alone scores **0.00** and with SpAIder **0.96** (95% CI 0.89 to 1.00, judged by `gpt-4o`, measured on 0.5.0). In earlier head-to-head tests it was statistically tied with two of them.
 - Whether reviewed memory makes coding agents better has not been measured.
 
 Methods and full results: [benchmarks](docs/benchmarks.md).
