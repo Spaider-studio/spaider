@@ -145,7 +145,7 @@ test("what was replaced without asking is listed, and undoing it opens a dispute
   expect(await memorySays("CEO of Zephyr")).toContain("is Ana Roth");
 });
 
-test("a dispute can be settled with the keyboard alone", async ({ page }) => {
+test("a dispute can be settled with the keyboard alone", async ({ page, browserName }) => {
   const { keys, say, memorySays } = await world("off", true);
   await say("editor", "The owner of the billing service is Team Falcon.");
   await say("writer", "The owner of the billing service is Team Heron.");
@@ -158,8 +158,10 @@ test("a dispute can be settled with the keyboard alone", async ({ page }) => {
   await page.keyboard.press("Enter");
   const use = page.getByRole("button", { name: "Use the new one" });
   await expect(use).toBeVisible();
+  // On a Mac, Tab in Safari only goes to text fields, unless a setting says otherwise. With Alt it goes to buttons too.
+  const next = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   for (let i = 0; i < 10 && !(await use.evaluate((node) => node === document.activeElement)); i++) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(next);
   }
   await page.keyboard.press("Enter");
 
