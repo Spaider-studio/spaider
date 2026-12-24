@@ -260,6 +260,39 @@ async def _note_conflicts(driver, proposal: dict) -> None:
         logger.warning("Proposal %s was not compared: %s", proposal["id"], type(exc).__name__)
 
 
+def _digest(draft: Draft) -> str:
+    content = json.dumps(draft.content, default=str)
+    return hashlib.sha256(f"{draft.kind}\0{content}".encode()).hexdigest()
+
+
+async def propose_each(driver, agent_id: str, author: Author, drafts: list[Draft]) -> list[dict]:
+    """Like ``propose``, but one that is refused does not stop the others, and nothing is asked a second time."""
+    before = await _rows(
+        driver,
+        """
+        MATCH (p:Proposal {agent_id: $kb, created_by: $by}) WHERE p.digest IN $digests
+        RETURN p.id AS id, p.digest AS digest
+        """,
+        kb=agent_id, by=author.id, digests=[_digest(draft) for draft in drafts],
+    )
+    known = {row["digest"]: row["id"] for row in before}
+    answers = []
+    for draft in drafts:
+        digest = _digest(draft)
+        if digest in known:
+            answers.append({"status": "known", "id": known[digest]})
+            continue
+        try:
+            refuse_secrets(draft.source)
+            [held] = await propose(driver, agent_id, author, [draft])
+        except HTTPException as exc:
+            answers.append({"status": "refused", "reason": str(exc.detail)})
+            continue
+        known[digest] = held["id"]
+        answers.append({"status": "waiting", "id": held["id"]})
+    return answers
+
+
 async def propose(driver, agent_id: str, author: Author, drafts: list[Draft]) -> list[dict]:
     """Hold these for review. The same text from the same author is held once."""
     waiting = await _rows(
@@ -274,7 +307,7 @@ async def propose(driver, agent_id: str, author: Author, drafts: list[Draft]) ->
         refuse_secrets(content)
         if len(content) > MAX_CONTENT_CHARS:
             raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Too large to review. Split it up.")
-        digest = hashlib.sha256(f"{draft.kind}\0{content}".encode()).hexdigest()
+        digest = _digest(draft)
         if digest in known:
             held.append({"id": known[digest], "duplicate": True})
             continue

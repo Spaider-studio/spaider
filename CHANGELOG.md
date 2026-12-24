@@ -11,6 +11,11 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Added
+
+- **Bring the notes you already have.** `spaider import-notes` finds CLAUDE.md, AGENTS.md, Cursor's rules and what Claude
+  Code has written down about a project, and proposes them one statement at a time. Nothing is used before you approve it.
+
 ## [0.7.1] - 2026-12-25
 
 Small repairs around signing in and the live feed.

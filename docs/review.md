@@ -18,6 +18,17 @@ spaider review mode contributors
 
 Stewards can also change it in the Studio, on the **Reviews** page.
 
+## Bring the notes you already have
+
+```bash
+spaider import-notes --show     # only print the statements
+spaider import-notes            # choose files, and propose what is in them
+```
+
+Run it in a project. It finds `CLAUDE.md`, `AGENTS.md`, Cursor's rules, Copilot's instructions, and what Claude Code has written down about the project on this machine. Any other text file can be named: `spaider import-notes NOTES.md`. Each bullet and each paragraph becomes one proposal, with the headings above it, the file, and the day it last changed.
+
+They always wait for approval, even if reviews are off, and no language model reads them before. Accept what still holds and reject the rest. What you have decided on once is not proposed again, and the files stay as they are. In a team, a second person decides, as with every proposal.
+
 ## Decide
 
 In the Studio, **Reviews** lists what is waiting, what was decided, and what was replaced without asking. The number in the menu counts what waits for you in all your knowledge bases. A proposal that contradicts something current is marked. Open an entry to read it in full, next to what the memory says now, with who wrote and approved that, then accept or reject it. Those without edit rights see their own proposals there, with the reason if one was rejected.

@@ -101,6 +101,8 @@ _MAY_CONTAIN_ONE: dict[str, Optional[frozenset[str]]] = {
     "/query/cypher": frozenset({"cypher"}),
     "/recall": frozenset({"query"}),
     "/swarm/query": frozenset({"query"}),
+    # Checked one by one in propose_each: a key in one note does not hold up the others.
+    "/reviews": frozenset({"statements"}),
 }
 
 

@@ -7,13 +7,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.core.authorship import Author
+from app.core.authorship import Author, author_for
 from app.core.authz import Action, Principal, authorize, can, get_principal, resolve_kb
 from app.core.review_mode import ReviewMode, get_review_mode
 from app.models.responses import PendingReviewResponse
 from app.services import still_true
 from app.services.graph_service import get_graph_service
-from app.services.review_service import APPLYING, GROUPS, STATUSES, Draft, ReviewService, propose, set_review_mode
+from app.services.review_service import (
+    APPLYING,
+    GROUPS,
+    STATUSES,
+    Draft,
+    ReviewService,
+    propose,
+    propose_each,
+    set_review_mode,
+    text_draft,
+)
 
 router = APIRouter()
 
@@ -87,6 +97,33 @@ async def list_reviews(
     agent_id = _kb(auth, agent_id)
     page = await _service().list_for(auth, agent_id, wanted=status, limit=limit, before=before)
     return {"agent_id": agent_id, **page}
+
+
+class Statement(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+    source: Optional[str] = Field(default=None, max_length=300, description="Where it is from, e.g. a file and a date.")
+
+
+class ProposeBody(BaseModel):
+    agent_id: Optional[str] = None
+    statements: list[Statement] = Field(min_length=1, max_length=100)
+
+
+@router.post("")
+async def propose_statements(body: ProposeBody, auth: Principal = Depends(get_principal)):
+    """
+    Propose statements for approval, also in a knowledge base that does not review what is written.
+
+    For what somebody brings along, such as old notes. No language model reads them before a person approves them.
+    The answer has one entry per statement, in the same order. `status` is `waiting`, `known` if you proposed the
+    same text before, whatever was decided, or `refused` with a `reason`, for example because it contains a key.
+    """
+    agent_id = _kb(auth, body.agent_id)
+    await authorize(auth, agent_id, Action.WRITE)
+    author = await author_for(auth, agent_id)
+    drafts = [text_draft(item.text, item.source) for item in body.statements]
+    answers = await propose_each(get_graph_service()._driver, agent_id, author, drafts)
+    return {"agent_id": agent_id, "statements": answers}
 
 
 @router.get("/count")
