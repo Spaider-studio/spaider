@@ -23,12 +23,14 @@ from app.api.v1 import (
     system_settings,
 )
 from app.core.authz import get_principal  # noqa: E402
+from app.core.secret_guard import no_credentials  # noqa: E402
 
 api_router = APIRouter()
 # Deny by default: a route added here is authenticated even if its handler
 # forgets to ask. /auth/bootstrap is the one deliberate exception.
-_authenticated = [Depends(get_principal)]
-api_router.include_router(identity.public_router, tags=["identity"])
+# And nothing is stored that contains a credential, whichever field it is in.
+_authenticated = [Depends(get_principal), Depends(no_credentials)]
+api_router.include_router(identity.public_router, tags=["identity"], dependencies=[Depends(no_credentials)])
 api_router.include_router(identity.router, tags=["identity"], dependencies=_authenticated)
 
 api_router.include_router(ingest.router, prefix="/ingest", tags=["ingest"], dependencies=_authenticated)

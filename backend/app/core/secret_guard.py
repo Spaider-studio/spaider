@@ -12,11 +12,13 @@ rule asks for 12 characters" is knowledge.
 """
 from __future__ import annotations
 
+import json
 import math
 import re
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional
+from urllib.parse import unquote
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 
 from app.config import settings
 
@@ -70,6 +72,14 @@ def find_secret(text: str) -> Optional[tuple[str, int]]:
     return None
 
 
+def _refuse(kind: str, where: str) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=f"This contains what looks like {kind}, {where}. Nothing was stored. Everyone who shares this "
+        "memory could read it. Say where it is kept instead, for example in which password manager.",
+    )
+
+
 def refuse_secrets(*texts: Optional[str]) -> None:
     """Raise 422 if one of ``texts`` contains a credential. Off with ``REFUSE_SECRETS=false``."""
     if not settings.refuse_secrets:
@@ -77,12 +87,66 @@ def refuse_secrets(*texts: Optional[str]) -> None:
     for number, text in enumerate(texts, 1):
         if text and (found := find_secret(text)):
             kind, at = found
-            where = f"at character {at + 1}" + (f" of text {number}" if len(texts) > 1 else "")
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"This contains what looks like {kind}, {where}. Nothing was stored. Everyone who shares this "
-                "memory could read it. Say where it is kept instead, for example in which password manager.",
-            )
+            raise _refuse(kind, f"at character {at + 1}" + (f" of text {number}" if len(texts) > 1 else ""))
+
+
+# Where a credential belongs, or where the text is only read: a question that contains one is answered, but not
+# remembered. None is the whole request.
+_MAY_CONTAIN_ONE: dict[str, Optional[frozenset[str]]] = {
+    "/auth/session": None,
+    "/ingest/mcp": frozenset({"env", "headers", "args", "command", "server_url"}),
+    "/ingest/sql": frozenset({"dsn"}),
+    "/query": frozenset({"question"}),
+    "/query/stream": frozenset({"question"}),
+    "/query/cypher": frozenset({"cypher"}),
+    "/recall": frozenset({"query"}),
+    "/swarm/query": frozenset({"query"}),
+}
+
+
+def _fields(value: Any, name: str = "") -> Iterable[tuple[str, str]]:
+    """Every text in a request, with the name of the field it is in. Names can be a credential, too."""
+    if isinstance(value, str):
+        yield name, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield name, str(key)
+            yield from _fields(item, name if name and find_secret(str(key)) else f"{name}.{key}".lstrip("."))
+    elif isinstance(value, list):
+        for number, item in enumerate(value, 1):
+            yield from _fields(item, f"{name}[{number}]")
+
+
+async def no_credentials(request: Request) -> None:
+    """Refuse a request that would store a credential, whichever field it is in.
+
+    For all routes at once, so that a new field cannot be forgotten.
+    """
+    if not settings.refuse_secrets or request.method not in ("POST", "PUT", "PATCH"):
+        return
+    path = request.url.path.removeprefix("/api/v1").rstrip("/")
+    ignored = _MAY_CONTAIN_ONE.get(path, frozenset())
+    if ignored is None:
+        return
+    fields: list[tuple[str, str]] = [("the address", unquote(path)), *request.query_params.multi_items()]
+    kind = request.headers.get("content-type", "")
+    if kind.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):
+        # What is in the files is checked once it has been read.
+        fields += [
+            (name, value if isinstance(value, str) else value.filename or "")
+            for name, value in (await request.form()).multi_items()
+        ]
+    elif body := await request.body():
+        try:
+            sent = json.loads(body)
+        except ValueError:
+            sent = None  # the route says what is wrong with it
+        if isinstance(sent, dict):
+            sent = {key: value for key, value in sent.items() if key not in ignored}
+        fields += _fields(sent)
+    for name, text in fields:
+        if found := find_secret(text):
+            raise _refuse(found[0], f"in {name or 'the request'}, at character {found[1] + 1}")
 
 
 def texts_of(payload) -> Iterable[str]:

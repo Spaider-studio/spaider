@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 import pytest
 
 from app.config import settings
-from app.core.secret_guard import find_secret
+from app.core.secret_guard import _MAY_CONTAIN_ONE, find_secret
+from app.main import app
 from app.services.learning import record_exchange
 from tests.core.test_retired_facts import _rows, judge  # noqa: F401
 from tests.core.test_reviews import reviewed  # noqa: F401
@@ -90,3 +92,53 @@ async def test_it_can_be_switched_off(auth_world, judge, monkeypatch):  # noqa: 
     kb = await auth_world.create_kb()
     body = {"agent_id": kb["id"], "text": SECRETS[6]}
     assert (await auth_world.client.post("/api/v1/ingest/sync", json=body, headers=auth_world.headers(kb["api_key"]))).status_code == 200
+
+
+def _writing_routes():
+    for path, methods in app.openapi()["paths"].items():
+        yield from ((method.upper(), path) for method in methods if method in ("post", "put", "patch"))
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(route for route in _writing_routes() if _MAY_CONTAIN_ONE.get(route[1].removeprefix("/api/v1"), ()) is not None))
+async def test_no_route_takes_one_in_any_field(auth_world, method, path):
+    """Also for routes and fields that are added later: the check does not know them, and need not."""
+    target, body = re.sub(r"{[^}]+}", "x", path), {"some": [{"field": {"that": f"holds {KEY}"}}]}
+    response = await auth_world.client.request(method, target, json=body, headers=auth_world.headers(auth_world.owner_key))
+    assert response.status_code == 422 and "in some[1].field.that, at character 7" in response.text, response.text
+    assert KEY not in response.text
+
+
+async def test_one_in_another_field_is_not_stored(auth_world, judge):  # noqa: F811
+    kb, headers = await auth_world.create_kb(), auth_world.headers(auth_world.owner_key)
+    fine, call = "The canteen closes at 2 pm.", auth_world.client.request
+    ways = [
+        ("POST", "/ingest/sync", {"text": fine, "source": KEY}), ("POST", "/ingest", {"text": fine, "metadata": {"a": {"b": KEY}}}),
+        ("POST", "/ingest/sync", {"text": fine, "metadata": {KEY: "x"}}),
+        *(("POST", "/episodes", {"episodes": [{"content": fine, name: value}]}) for name, value in (
+            ("source", KEY), ("session_id", KEY), ("idempotency_key", KEY), ("metadata", {"note": KEY}))),
+        ("POST", "/agents", {"name": KEY}), ("PUT", f"/agents/{kb['id']}", {"name": "x", "description": KEY}),
+        ("POST", "/users", {"name": KEY}), ("POST", "/groups", {"name": KEY}), ("POST", f"/agents/{kb['id']}/service-accounts", {"name": KEY}),
+        ("POST", "/federation/kpr", {"source_kb": kb["id"], "target_kb": "x", "node_ids": ["n"], "title": KEY}),
+        ("POST", "/federation/grants", {"source_kb": kb["id"], "target_kb": "x", "reason": KEY}),
+        ("POST", "/reviews/abc/reject", {"reason": KEY}), ("POST", "/query", {"question": "When?", "session_id": KEY}),
+        ("POST", f"/system/consolidate?agent_id={KEY}", {}),
+    ]
+    for method, path, body in ways:
+        response = await call(method, f"/api/v1{path}", json={"agent_id": kb["id"], **body}, headers=headers)
+        assert response.status_code == 422 and "what looks like an API key" in response.text, (path, response.status_code, response.text)
+        assert KEY not in response.text, path
+    for form in ({"data": {"agent_id": kb["id"], "source": KEY}, "files": {"file": ("a.txt", b"Fine.")}},
+                 {"data": {"agent_id": kb["id"]}, "files": {"file": (f"{KEY}.txt", b"Fine.")}}):
+        response = await auth_world.client.post("/api/v1/ingest/file", headers=headers, **form)
+        assert response.status_code == 422 and KEY not in response.text
+    with pytest.raises(ValueError, match="what looks like an API key"):
+        await _mcp(auth_world, kb, "spaider.remember", kb["api_key"], content=fine, session_id=KEY)
+    assert KEY not in await _stored(auth_world)
+
+
+async def test_where_one_belongs_it_is_taken(auth_world):
+    signed_in = await auth_world.client.post("/api/v1/auth/session", json={"api_key": auth_world.owner_key})
+    assert signed_in.status_code == 201, signed_in.text
+    kb = await auth_world.create_kb()
+    found = await auth_world.client.post("/api/v1/recall", json={"agent_id": kb["id"], "query": f"Is {KEY} still in use?"}, headers=auth_world.headers(auth_world.owner_key))
+    assert found.status_code == 200
