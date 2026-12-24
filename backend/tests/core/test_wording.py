@@ -228,3 +228,23 @@ def test_reading_takes_no_time():
 ])
 def test_one_changed_value_is_worth_a_question(old, new):
     assert may_outdate(new, old)
+
+
+@pytest.mark.parametrize(("old", "new"), _ANYTHING["told"])
+def test_other_ways_to_say_that_something_changed_are_noticed(old, new):
+    assert may_outdate(new, old)
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    # The same words, and nothing that changed.
+    ("Priya has worked at Vexa since 2021.", "Olivia has worked at Vexa since 2019."),
+    ("Omar has led the web team since June.", "Lea has led the data team since May."),
+    ("Seit Juni leitet Omar das Webteam.", "Seit Mai leitet Lea das Datenteam."),
+    ("The build runs on Jenkins.", "The build failed again."),
+    ("Mira flew to Rome in March.", "Mira is back in Oslo again."),
+    ("Tess likes tea.", "Tess left the company."),
+    ("Sprint 13 has 20 tickets.", "Sprint 14 has a new goal: fewer bugs."),
+    ("The new server has 64 GB.", "The old Zebra server is gone."),
+])
+def test_the_same_words_do_not_always_mean_a_change(old, new):
+    assert not may_outdate(new, old)

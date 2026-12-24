@@ -40,6 +40,48 @@ _SWAPPED = re.compile(
     r"\b(?:replace[sd]?|swapped|dropped|abandoned|abgeschafft|ersetz(?:t|te|ten|en)|abgelöst|ausgetauscht)\b",
     re.IGNORECASE,
 )
+# What follows only says that it is worth asking. None of it settles anything by itself.
+_REDONE = re.compile(
+    r"\b(?:rewritten|rewrote|rebuilt|redesigned|reworked|refactored|reorgani[sz]ed|restructured|reassigned|"
+    r"(?:neu|um)(?: |-)?(?:geschrieben|gebaut|gestaltet|aufgesetzt|entwickelt|organisiert|vergeben|besetzt)|"
+    r"überarbeitet)\b",
+    re.IGNORECASE,
+)
+_UNITS = "week|month|year|quarter|sprint|spring|summer|autumn|fall|winter"
+_EINHEITEN = "woche|monat|jahr|quartal|sprint|frühjahr|frühling|sommer|herbst|winter"
+_MONTHS = (
+    "january|february|march|april|may|june|july|august|september|october|november|december|"
+    "januar|februar|märz|mai|juni|juli|oktober|dezember"
+)
+_DAYS = (
+    "monday|tuesday|wednesday|thursday|friday|saturday|sunday|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag"
+)
+# "since May", "seit letzter Woche", and not "since the launch"
+_SINCE = re.compile(
+    rf",? ?\b(?:since|seit) (?:(?:early|mid|late|anfang|mitte|ende|letzte[nmr]|diese[nmr]|dem|der|last|this|the|"
+    rf"start of|beginning of) )*(?:{_MONTHS}|{_DAYS}|{_UNITS}|{_EINHEITEN}|q[1-4]|\d{{4}}|yesterday|today|recently|"
+    r"gestern|heute|kurzem|neuestem)\b(?: \d{4})?,?",
+    re.IGNORECASE,
+)
+# "Dogs are allowed in the office again"
+_AGAIN = re.compile(r"\b(?:again|wieder)\b", re.IGNORECASE)
+# "The hotline has a new number: 555-0143"
+_NEW_VALUE = re.compile(
+    r"^(?P<thing>[^,:;]{2,60}?) (?:has|have|got|gets|hat|haben|bekommt|bekommen|bekam)(?: now| jetzt| nun)? "
+    r"(?:an? |eine?[nrms]? )?(?:new|neue[nrms]?) (?P<what>[^.:,]{2,40}?)(?::|,| [-\u2013]) (?P<value>\S.*)$",
+    re.IGNORECASE,
+)
+# "We left Jira for Linear", "The Zebra tool is gone": what is over is named, and the older sentence is about it.
+_THING = r"(?P<thing>[^,:;]{2,60}?)"
+_GONE = [re.compile(pattern, re.IGNORECASE) for pattern in (
+    r"\bwe(?:'ve| have| just| finally)* (?:left|got rid of|gave up|given up|stopped using|moved away from|moved off) "
+    rf"{_THING}(?: (?:for|in favou?r of|last|this|in|since|because|and)\b.*)?$",
+    rf"^{_THING} (?:is|are|was|were|has been|have been|got) (?:gone|retired|decommissioned|discontinued|shut down|"
+    r"switched off|phased out|removed)\b",
+    rf"\bwir haben {_THING} (?:\w+ )?(?:verlassen|aufgegeben|abgelöst)\b",
+    rf"^{_THING} (?:ist|sind|wurde|wurden) (?:\w+ )?(?:weg|abgeschaltet|ausgemustert|entfernt|stillgelegt)\b",
+    rf"\b(?:nutzen|verwenden|benutzen|haben|brauchen|gibt es)(?: wir)? kein\w* {_THING} mehr\b",
+)]
 # The old statement is over, and nothing has to have taken its place.
 _ENDED = re.compile(
     r"\b(?:no longer|not any ?more|anymore|any more|used to|formerly|nicht mehr|früher|ehemals)\b", re.IGNORECASE
@@ -105,6 +147,7 @@ _BASE_FORM = {
     "kept": "keep", "sent": "send", "held": "hold", "paid": "pay", "built": "build", "written": "write",
     "made": "make", "sold": "sell", "led": "lead", "met": "meet", "given": "give", "taken": "take",
     "chosen": "choose", "bought": "buy", "brought": "bring", "told": "tell", "shown": "show",
+    "rewritten": "write", "rewrote": "write", "rebuilt": "build", "redesigned": "design",
 }
 _TOKEN = re.compile(r"[\w@+#&/%€$'’.:-]*[\w@+#%€$]", re.UNICODE)
 _PARTICIPLE = re.compile(r"^(?:\w{0,4})ge(?=\w{3,}(?:t|en)$)")
@@ -273,11 +316,33 @@ def _plain(text: str) -> str:
     return _HOUR.sub(r"\1\2", _REASON.sub("", re.sub(r"\s+", " ", text).strip().rstrip(".! ")))
 
 
+_MODAL = frozenset(
+    "can can't cannot may must should shall will would darf dürfen kann können muss müssen soll sollen".split()
+)
+# Not "a", as in "4 euros a month".
+_ARTICLE = frozenset("the der die das den dem des ein eine einen einem einer eines".split())
+
+
+def _values(tokens: list[_Token], others: set[str]) -> int:
+    """How many things only one of two sentences names. "leitet Lea das Datenteam" names two."""
+    count, inside, pause = 0, False, False
+    for token in tokens:
+        if token.key is None:
+            inside = inside and not token.separates
+            pause = pause or token.text.lower() in _ARTICLE
+        elif token.key in others:
+            inside = pause = False
+        else:
+            count += not inside or pause
+            inside, pause = True, False
+    return count
+
+
 def _subject(tokens: list[_Token]) -> set[str]:
     """What a sentence is about: what comes before "is" or "uses", or else the name or word it begins with."""
     found: list[_Token] = []
     for token in tokens:
-        if token.text.lower() in _LINKS:
+        if token.text.lower() in _LINKS or token.text.lower() in _MODAL:
             if found:
                 return {token.key for token in found}
         elif token.key:
@@ -291,17 +356,41 @@ def _subject(tokens: list[_Token]) -> set[str]:
     return {token.key for token in name}
 
 
+def _is_an_event(text: str) -> bool:
+    return bool(_DID.match(text) or _DID_GERMAN.search(text))
+
+
+def _says_so(text: str) -> bool:
+    return names_what_it_replaces(text) or any(
+        sign.search(text) for sign in (_ENDED, _NOW, _CHANGE_VERB, _SWAPPED, _REDONE, *_GONE)
+    )
+
+
+def _hints_at_it(text: str) -> bool:
+    """"Since May", "again". That is also said of what never was different: "Olivia has worked here since May"."""
+    return bool(_SINCE.search(text) or _AGAIN.search(text) and not _is_an_event(text))
+
+
 def says_it_changed(text: str) -> bool:
     """Whether the sentence itself tells that something is no longer as it was."""
-    return bool(
-        names_what_it_replaces(text)
-        or any(sign.search(text) for sign in (_ENDED, _NOW, _CHANGE_VERB, _SWAPPED))
-    )
+    return _says_so(text) or _hints_at_it(text) or bool(_NEW_VALUE.search(text))
+
+
+def _names_the_old_one(new: str, old: str) -> bool:
+    """Whether ``new`` says what is over, or has a new value, and ``old`` is about just that."""
+    there = _keys(old)
+    if any((match := sign.search(new)) and _keys(match["thing"]) and _keys(match["thing"]) <= there for sign in _GONE):
+        return True
+    if (match := _NEW_VALUE.search(new)) and _keys(match["thing"]) and _keys(match["thing"]) <= there:
+        kind = _kind(match["value"])
+        same_kind = kind != "name" and any(_kind(word) == kind for word in old.split())
+        return same_kind or bool(_keys(match["what"]) & there)
+    return False
 
 
 def stands_alone(text: str) -> bool:
     """Whether the sentence says what it is about, so that it can be compared with others at all."""
-    text = _plain(text)
+    text = _SINCE.sub("", _plain(text)).strip()
     if text.count("(") != text.count(")"):
         return False  # cut in the middle
     return bool(_keys(text)) and not _POINTS_ELSEWHERE.match(text) and not _NO_SUBJECT.match(text)
@@ -319,14 +408,18 @@ def may_outdate(new: str, old: str) -> bool:
     if not (stands_alone(new) and stands_alone(old)):
         return False
     new, old = _plain(new), _plain(old)
-    first, second = _tokens(new), _tokens(old)
+    if _names_the_old_one(new, old):
+        return True
+    says_so, hints = _says_so(new), _hints_at_it(new)
+    # When something began is not what it is about.
+    first, second = _tokens(_SINCE.sub("", new)), _tokens(_SINCE.sub("", old))
     here, there = ({token.key for token in tokens if token.key} for tokens in (first, second))
     common = len(here & there)
     if not common or here == there:
         return False
-    added, gone = _runs(first, there), _runs(second, here)
-    one_value = len(added) <= 1 and len(gone) <= 1
-    if says_it_changed(new):
+    added, gone = _values(first, there), _values(second, here)
+    one_value = added <= 1 and gone <= 1
+    if says_so:
         begins = [next(token.key for token in tokens if token.key) for tokens in (first, second)]
         about_others = begins[0] not in there and begins[1] not in here
         if (before := _replaced_value(new)) and _keys(before[0]) & there:
@@ -335,10 +428,14 @@ def may_outdate(new: str, old: str) -> bool:
             return True
         return 2 * common >= min(len(here), len(there)) and (one_value or not about_others)
     about_others = bool(_subject(first) - there) and bool(_subject(second) - here)
-    if about_others or any(_DID.match(text) or _DID_GERMAN.search(text) for text in (new, old)):
+    if about_others:
+        return False
+    if hints and 2 * common >= min(len(here), len(there)):
+        return True
+    if _is_an_event(new) or _is_an_event(old):
         return False
     return one_value or (
-        common >= 2 and 2 * common >= max(len(here), len(there)) and len(added) + len(gone) <= 3
+        common >= 2 and 2 * common >= max(len(here), len(there)) and added + gone <= 3
     )
 
 

@@ -8,7 +8,7 @@ notes into one knowledge base and counts the questions, and measures whether wri
     SPAIDER_API_KEY=... python backend/tests/eval/run_replacing.py --api http://localhost:8000/api/v1
 
 Needs an organization key, httpx and PyYAML. Every pair gets a knowledge base of its own, which is
-deleted afterwards. With a paid model this costs about 350 small calls.
+deleted afterwards. With a paid model this costs about 450 small calls.
 """
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ async def main() -> int:
     ) as client:
         memory = Memory(client, args.patience)
         if args.only in (None, "updates"):
-            results = await pairs(memory, cases["updates"] + cases["unsettled"] + cases["reworded"], slots)
+            results = await pairs(memory, cases["updates"] + cases["unsettled"] + cases["told"] + cases["reworded"], slots)
             show("Updates", results, "nothing")
             failed |= sum(result[0] != "nothing" for result in results) < 0.88 * len(results)
         if args.only in (None, "different"):
