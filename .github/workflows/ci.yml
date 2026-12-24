@@ -22,6 +22,7 @@ name: CI
 #   sdk-tests        lint + pytest for spaider-client on 3.11-3.14, including
 #                    the OpenAPI contract guard (tests/test_contract.py) that
 #                    fails when SDK models drift from the committed snapshot.
+#   ci-ok            sums up all of the above. The one check that main requires.
 
 on:
   push:
@@ -460,3 +461,31 @@ jobs:
           pip install -e "./sdk/python[dev,all]"
           python -c "import langchain_classic, llama_index.core"
           cd sdk/python && python -m pytest -v --tb=short tests/test_integrations.py
+
+  # The one check that main requires. A part that did not change is skipped, and a skipped job cannot be required by
+  # itself. When a job is added, it belongs in this list.
+  ci-ok:
+    if: always()
+    needs:
+      - changes
+      - backend-lint
+      - backend-deps
+      - backend-tests
+      - edge-tests
+      - typescript-tests
+      - docs-gates
+      - frontend-build
+      - browser-tests
+      - images
+      - cli-tests
+      - native-start
+      - sdk-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Everything that ran has passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped") and .changes.result == "success"'
