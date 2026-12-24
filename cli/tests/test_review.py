@@ -339,6 +339,45 @@ def test_github_errors_are_readable_and_keep_the_token_out(world, monkeypatch):
     assert "Bad credentials" in output and "gh-token" not in output
 
 
+def test_watching_goes_on_after_a_failure_and_misses_nothing(world, monkeypatch):
+    world.reviews |= {"3f2a91c0de": _review(), "77aa00bb11": _review("77aa00bb11")}
+    bridge()
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    world.say("maintainer", "/spaider reject 77aa00bb11")
+    rounds, answer = [], world.handle
+
+    def down_after_the_first_decision(method, url, **options):
+        if not rounds and world.decisions and url.startswith("https://api.github.com"):
+            raise httpx.ConnectError("no route to host")
+        return answer(method, url, **options)
+
+    def wait(seconds):
+        rounds.append(seconds)
+        # A later round only asks GitHub for what is new, unless the one before did not get through.
+        if len(rounds) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(httpx, "request", down_after_the_first_decision)
+    monkeypatch.setattr("time.sleep", wait)
+    output = bridge("--watch", "--interval", "15")
+    assert "Could not reach GitHub" in output and "Trying again in 15 seconds" in output and rounds == [15, 15, 15]
+    assert sorted(set(world.verbs)) == [("3f2a91c0de", "accept"), ("77aa00bb11", "reject")]
+    assert world.reviews["3f2a91c0de"]["status"] == "accepted" and world.reviews["77aa00bb11"]["status"] == "rejected"
+
+
+def test_a_round_that_failed_reads_the_same_time_again(world, monkeypatch):
+    from spaider_cli.lib.github_review import Bridge
+
+    one = Bridge("o/r", 7, "kb1", approvers=[], log=lambda line: None)
+    one.check()
+    one.tick()
+    before = one._since
+    monkeypatch.setattr(one, "_post_new", lambda: (_ for _ in ()).throw(RuntimeError("stopped")))
+    with pytest.raises(RuntimeError):
+        one.tick()
+    assert one._since == before
+
+
 def test_the_fence_is_longer_than_any_in_the_text():
     assert github_review.fenced(["a ```` b"]).startswith("`````text\n")
     assert json.loads(json.dumps(github_review.commands_in("/spaider approve ABCD1234"))) == [["accept", "abcd1234", ""]]

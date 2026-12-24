@@ -307,7 +307,13 @@ def github(
         )
         bridge.check()
         while True:
-            bridge.tick()
+            try:
+                bridge.tick()
+            except (github_review.BridgeError, client.ApiError) as exc:
+                if not watch:
+                    raise
+                # GitHub or SpAIder is away for a moment. Nothing is lost: all state is in the issue.
+                console.print(f"[yellow]•[/] {escape(str(exc))} Trying again in {interval} seconds.")
             if not watch:
                 return
             time.sleep(interval)

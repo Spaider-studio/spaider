@@ -196,6 +196,15 @@ class Bridge:
     # One round
 
     def tick(self) -> None:
+        since = self._since
+        try:
+            self._round()
+        except BaseException:
+            # Some answers may not have been read. Look at all of this time again.
+            self._since = since
+            raise
+
+    def _round(self) -> None:
         comments = self._comments()
         for comment in comments:
             if (comment.get("user") or {}).get("login", "").lower() != self._me:
