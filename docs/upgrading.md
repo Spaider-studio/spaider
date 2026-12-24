@@ -19,6 +19,20 @@ Then start the server that belongs to the new command:
 | Docker, without a checkout | `spaider init --docker`. It asks for the model again, and keeps data, secrets and keys. |
 | A checkout | `git pull`, and then `docker compose up -d --build` or `spaider up --native` |
 
+Without Docker, `spaider up --native` copies your data to `~/.spaider/native/copies` before a new version touches it, and keeps the last three copies. With Docker, make one yourself, as in [the first two steps below](#from-docker-to-no-docker-and-back).
+
+To go back to such a copy, install the version of the CLI that belongs to it (`spaider --version` before the update; 0.7.1 of the server came with 0.5.1), and put the copy in place of the data. What was added since then is not in it:
+
+```bash
+spaider down
+uv tool install spaider-cli==0.5.1
+cd ~/.spaider/native
+mv data data-newer
+cp -R copies/2026-12-25T093000-0.7.1/data data
+cp copies/2026-12-25T093000-0.7.1/.env .env
+spaider up --native
+```
+
 At last, `spaider mcp install` brings your clients the current skill.
 
 ## From 0.6 to 0.7

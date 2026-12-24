@@ -11,6 +11,11 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Added
+
+- **A copy of your data before every update.** Without Docker, `spaider up --native` makes it by itself, keeps the last three,
+  and does not update if there is no room for it.
+
 ## [0.7.1] - 2026-12-25
 
 Small repairs around signing in and the live feed.

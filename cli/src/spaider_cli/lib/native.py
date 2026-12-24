@@ -49,6 +49,7 @@ API_PORT = 8000
 BOLT_PORT = 7687
 HTTP_PORT = 7474
 _MAX_LOG = 10_000_000
+_COPIES = 3
 
 Log = Callable[[str], None]
 
@@ -285,11 +286,53 @@ def install(checkout: Optional[Path], log: Log) -> None:
         return
     if running():
         raise NativeError("Another version is running. Stop it first: spaider down")
+    # Without a marker, an update was interrupted. Nothing has run since, so its copy is still the right one.
+    if present or not copies():
+        _copy_data(str((present or {}).get("server", "unknown")), log)
     marker.unlink(missing_ok=True)
     _install_neo4j(log)
     _install_python(checkout, log)
     _configure_neo4j()
     marker.write_text(json.dumps(wanted), encoding="utf-8")
+
+
+# A copy before an update
+
+
+def copies() -> list[Path]:
+    """Oldest first. Only folders that ``_copy_data`` has finished."""
+    return sorted(path for path in (home() / "copies").glob("????-??-??T??????-*") if path.is_dir())
+
+
+def _copy_data(version: str, log: Log) -> None:
+    """Keep the data as the version before left it. Called while nothing runs: a copy of a database in use is broken."""
+    data = home() / "data"
+    if not (data / "neo4j" / "databases").exists():
+        return
+    needed = sum(path.stat().st_size for path in data.rglob("*") if path.is_file())
+    if shutil.disk_usage(home()).free < needed * 1.1:
+        raise NativeError(
+            f"There is no room for a copy of your data before the update ({needed / 1e6:.0f} MB). Nothing was changed."
+        )
+    kept = version.removeprefix("release:") if version.startswith("release:") else version.split(":", 1)[0]
+    target = home() / "copies" / f"{time.strftime('%Y-%m-%dT%H%M%S')}-{kept}"
+    log(f"Copying your data before the update, to {target}")
+    target.parent.mkdir(mode=0o700, exist_ok=True)
+    # Under another name until it is complete, so that a half copy is never taken for a whole one.
+    unfinished = target.with_name("unfinished")
+    shutil.rmtree(unfinished, ignore_errors=True)
+    try:
+        unfinished.mkdir(mode=0o700)
+        # On macOS, and with Btrfs or XFS on Linux, this takes no time and no room until one of the two changes.
+        copy = ["cp", "-cRp"] if sys.platform == "darwin" else ["cp", "-a"]
+        _run([*copy, str(data), str(unfinished / "data")], "Copying")
+        shutil.copy2(env_file(), unfinished / ".env")
+        unfinished.rename(target)
+    except (OSError, NativeError) as exc:
+        shutil.rmtree(unfinished, ignore_errors=True)
+        raise NativeError(f"Your data could not be copied before the update: {exc}. Nothing was changed.") from exc
+    for old in copies()[:-_COPIES]:
+        shutil.rmtree(old, ignore_errors=True)
 
 
 # Running
