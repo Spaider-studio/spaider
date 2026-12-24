@@ -120,7 +120,7 @@ def create() -> None:
 def _env_text() -> str:
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
     values = dict(ENV_OVERRIDES)
-    values["NEO4J_PASSWORD"] = secrets.token_urlsafe(18)
+    values["NEO4J_PASSWORD"] = secrets.token_hex(18)
     values["SPAIDER_BOOTSTRAP_TOKEN"] = secrets.token_hex(32)
     values["CONNECTOR_SECRET_KEY"] = base64.b64encode(secrets.token_bytes(32)).decode()
     for key, value in values.items():

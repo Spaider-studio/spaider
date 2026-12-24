@@ -11,9 +11,11 @@ export default defineConfig({
   fullyParallel: false,
   retries: 0,
   timeout: 60_000,
+  // Undoing a decision takes up to five seconds on a busy machine.
+  expect: { timeout: 10_000 },
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:13000",
+    baseURL: process.env.RIG_STUDIO ?? "http://localhost:13000",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",

@@ -364,6 +364,10 @@ async def test_promoting_a_second_model_retires_the_first(auth_world, dataset):
     statuses = {row["id"]: row["status"] for row in await service.list_for(owner, kb["id"])}
     assert statuses == {first["id"]: "retired", second["id"]: "active"}
 
+    # It passed its evaluation and was active before, so it can be chosen again, also after going back to the default.
+    await service.rollback(owner, kb["id"])
+    assert (await service.promote(owner, first["id"]))["status"] == "active"
+
 
 async def test_deleting_a_kb_removes_fine_tune_artifacts(auth_world, dataset, monkeypatch):
     monkeypatch.setattr(purge_service, "SETTLE_SECONDS", 0)

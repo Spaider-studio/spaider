@@ -1,28 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-  getAgents,
-  createAgent,
-  deleteAgent,
-  rotateAgentKey,
-} from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { deleteAgent, rotateAgentKey } from "@/lib/api";
 import type { Agent } from "@/lib/types";
-import {
-  Users,
-  Plus,
-  Trash2,
-  Copy,
-  RefreshCw,
-  CheckCircle2,
-  Key,
-  Network,
-  Link,
-} from "lucide-react";
+import { Network, Plus, RefreshCw, Users } from "lucide-react";
+import { useOrgMay } from "@/hooks/useAccess";
+import { useGraph } from "@/hooks/useGraph";
+import { WHY_NOT } from "@/lib/access";
 import { useToast } from "@/components/shared/Toast";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import KeyRevealDialog from "@/components/shared/KeyRevealDialog";
-import { formatDate, maskApiKey } from "@/lib/utils";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
@@ -32,7 +19,10 @@ import SwarmConnectionManager from "@/components/agents/SwarmConnectionManager";
 
 export default function AgentsPage() {
   const { toast } = useToast();
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const { agents, agentsError, loadAgents } = useGraph();
+  const mayCreate = useOrgMay("org.create_kb");
+  // A new key is shown on its card until the page is left. The server never tells it again.
+  const [newKeys, setNewKeys] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Agent | null>(null);
@@ -40,31 +30,26 @@ export default function AgentsPage() {
   const [rotating, setRotating] = useState(false);
   const [revealed, setRevealed] = useState<{ agent: Agent; key: string } | null>(null);
   const [activeTab, setActiveTab] = useState<"agents" | "swarm">("agents");
-  const [bridgeRefreshTick, setBridgeRefreshTick] = useState(0);
 
-  async function load() {
+  // The list the whole app shares, so that a new one is in every menu at once.
+  const load = useCallback(async () => {
     setLoading(true);
-    try {
-      setAgents(await getAgents());
-    } catch {
-      toast("Failed to load agents", "error");
-    } finally {
-      setLoading(false);
-    }
-  }
+    await loadAgents(true);
+    setLoading(false);
+  }, [loadAgents]);
 
   useEffect(() => {
-    load();
-  }, []);
+    void load();
+  }, [load]);
 
   async function handleDelete() {
     if (!deleteTarget) return;
     try {
       await deleteAgent(deleteTarget.id);
-      setAgents((prev) => prev.filter((a) => a.id !== deleteTarget.id));
       toast(`Agent "${deleteTarget.name}" deleted`, "success");
-    } catch {
-      toast("Failed to delete agent", "error");
+      await loadAgents(true);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed to delete agent", "error");
     } finally {
       setDeleteTarget(null);
     }
@@ -78,11 +63,7 @@ export default function AgentsPage() {
       const res = await rotateAgentKey(target.id);
       // Surface the raw key inline on the card (create-flow parity) and
       // open the one-time-reveal modal.
-      setAgents((prev) =>
-        prev.map((a) =>
-          a.id === target.id ? { ...a, api_key: res.api_key } : a
-        )
-      );
+      setNewKeys((keys) => ({ ...keys, [target.id]: res.api_key }));
       setRevealed({ agent: { ...target, api_key: res.api_key }, key: res.api_key });
       setRotateTarget(null);
       toast(`Rotated key for "${target.name}"`, "success");
@@ -95,7 +76,8 @@ export default function AgentsPage() {
   }
 
   function handleAgentCreated(agent: Agent) {
-    setAgents((prev) => [agent, ...prev]);
+    if (agent.api_key) setNewKeys((keys) => ({ ...keys, [agent.id]: agent.api_key! }));
+    void loadAgents(true);
     setShowForm(false);
     toast(`Agent "${agent.name}" created`, "success");
   }
@@ -131,7 +113,9 @@ export default function AgentsPage() {
                 </button>
                 <button
                   onClick={() => setShowForm(true)}
-                  className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors"
+                  disabled={!mayCreate}
+                  title={mayCreate === false ? WHY_NOT["org.create_kb"] : undefined}
+                  className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-40"
                 >
                   <Plus className="w-4 h-4" />
                   New Agent
@@ -179,6 +163,10 @@ export default function AgentsPage() {
                   <div className="flex justify-center py-20">
                     <LoadingSpinner size="lg" />
                   </div>
+                ) : agentsError ? (
+                  <p role="alert" className="text-sm text-red-400">
+                    Could not load the agents: {agentsError}
+                  </p>
                 ) : agents.length === 0 ? (
                   <div className="text-center py-20">
                     <div className="w-14 h-14 rounded-xl bg-[#12121A] border border-[#2A2A35] flex items-center justify-center mx-auto mb-4">
@@ -188,7 +176,7 @@ export default function AgentsPage() {
                       No agents registered
                     </p>
                     <p className="text-[#8B93A3] text-xs">
-                      Create your first agent to get started
+                      {mayCreate ? "Create your first agent to get started" : WHY_NOT["org.create_kb"]}
                     </p>
                   </div>
                 ) : (
@@ -196,7 +184,7 @@ export default function AgentsPage() {
                     {agents.map((agent) => (
                       <AgentDetail
                         key={agent.id}
-                        agent={agent}
+                        agent={newKeys[agent.id] ? { ...agent, api_key: newKeys[agent.id] } : agent}
                         onDelete={() => setDeleteTarget(agent)}
                         onRotate={() => setRotateTarget(agent)}
                       />
@@ -215,7 +203,7 @@ export default function AgentsPage() {
                   </a>
                   .
                 </p>
-                <SwarmConnectionManager refreshTrigger={bridgeRefreshTick} />
+                <SwarmConnectionManager />
               </div>
             )}
           </div>

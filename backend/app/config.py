@@ -96,6 +96,25 @@ class Settings(BaseSettings):
     # Rate Limiting
     rate_limit_requests_per_minute: int = 600
 
+    # Recall leaves out what covers less of the question than this, by its words (0 to 1), and what is less similar
+    # than this by its meaning (cosine). 0.4 fits text-embedding-3-small: there, unrelated questions reached 0.39 and
+    # related ones began at 0.44. Other embedding models differ.
+    recall_min_relevance: float = Field(default=0.3, ge=0.0, le=1.0)
+    recall_min_similarity: float = Field(default=0.4, ge=0.0, le=1.0)
+    # A question is only put to the language model if something stored comes this close. Lower than for recall,
+    # because the model can still say that the facts do not answer it.
+    query_min_relevance: float = Field(default=0.2, ge=0.0, le=1.0)
+    query_min_similarity: float = Field(default=0.35, ge=0.0, le=1.0)
+
+    # Refuse texts that contain an API key, a private key or a password. See app/core/secret_guard.py.
+    refuse_secrets: bool = Field(default=True)
+    # After this many days without anyone writing, confirming or using a fact, the review page asks whether it is still
+    # true. Nothing happens by itself. 0 switches it off, and every knowledge base can have its own.
+    still_true_after_days: int = Field(default=180, ge=0, le=3650)
+
+    # How long a browser stays signed in to the Studio.
+    studio_session_days: int = Field(default=7, ge=1, le=90)
+
     # Web origins that may call the API from a browser, comma separated. The
     # Studio reaches the API through its own proxy for most calls, but uploads,
     # exports and long LLM calls go to the API directly, and those need the
@@ -305,11 +324,14 @@ class Settings(BaseSettings):
     # relationship (a company's current CEO, a headquarters) marks the prior fact
     # superseded and excludes it from retrieval. Off is the archive behaviour
     # (keep the full history); on is the working-memory behaviour (current state
-    # only). This global is just the DEFAULT for new agents.
+    # only). This global is just the DEFAULT for new agents. Without it, a new
+    # agent follows its reviews: on while they are, because somebody then
+    # answers what the wording leaves open, and can undo the rest.
     # ------------------------------------------------------------------
-    default_supersession: bool = Field(
-        default=False,
-        description="Default SystemAgent.supersede for new agents. Env: DEFAULT_SUPERSESSION.",
+    default_supersession: Optional[bool] = Field(
+        default=None,
+        description="Default SystemAgent.supersede for new agents. Unset: on while reviews are. "
+        "Env: DEFAULT_SUPERSESSION.",
     )
     supersession_max_candidates: int = Field(
         default=10,

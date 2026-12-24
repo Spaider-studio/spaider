@@ -199,7 +199,8 @@ class FineTuneService:
 
     async def promote(self, principal: Principal, version_id: str) -> dict:
         version = await self.get(principal, version_id, Action.MANAGE)
-        if version["status"] != "evaluated":
+        # A retired one was active before, so going back to the default model can be undone.
+        if version["status"] not in ("evaluated", "retired"):
             raise HTTPException(status.HTTP_409_CONFLICT, detail="The model has not been evaluated.")
         params = json.loads(version.get("eval_params") or "null")
         result = json.loads(version.get("eval_result") or "null")

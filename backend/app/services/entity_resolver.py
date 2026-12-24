@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import TYPE_CHECKING, Literal, Optional
 
 from fastapi import HTTPException
@@ -61,6 +62,14 @@ def build_embed_text(node: Node) -> str:
     if source_text and source_text != description:
         text += f" — {source_text[:300]}"
     return text
+
+
+_ARTICLE = re.compile(r"^(?:the|an?|der|die|das|den|dem|des|eine?[rnms]?) (?=\S)", re.IGNORECASE)
+
+
+def _bare(label: str) -> str:
+    """"The app" and "app" are one thing."""
+    return _ARTICLE.sub("", " ".join(label.lower().split()))
 
 
 def _best_fuzzy(label: str, candidates: list[Node]) -> Optional[Node]:
@@ -238,7 +247,7 @@ class EntityResolver:
         # 4 sees the embedding-nearest candidates which is precisely what it
         # wants.
         existing_nodes: list[Node] = await graph_service.resolver_candidates(
-            agent_id, [node.label for node in payload.nodes if node.type != "FACT"],
+            agent_id, [_bare(node.label) for node in payload.nodes if node.type != "FACT"],
         )
         first_seen_in_payload: dict[str, str] = {}
 
@@ -263,7 +272,7 @@ class EntityResolver:
                 continue
 
             # Two mentions in one document are one entity even when it is new.
-            label_key = new_node.label.lower()
+            label_key = _bare(new_node.label)
             if label_key in first_seen_in_payload:
                 id_map[new_node.id] = first_seen_in_payload[label_key]
                 continue
@@ -371,12 +380,9 @@ class EntityResolver:
         cared about.
         """
         # ── Phase 1: deterministic label strategies on the full graph ──
-        new_label_lower = new_node.label.lower()
+        name = _bare(new_node.label)
         for existing in label_only_existing:
-            if existing.label.lower() == new_label_lower:
-                return existing
-            aliases = [a.lower() for a in existing.properties.get("aliases", [])]
-            if new_label_lower in aliases:
+            if name in (_bare(known) for known in (existing.label, *existing.properties.get("aliases", []))):
                 return existing
         if new_node._exact_only:
             return None

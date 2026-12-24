@@ -310,8 +310,8 @@ class AnalyticsService:
             "query": query_rows[0] if query_rows else {},
         }
 
-    async def get_top_agents(self, limit: int = 10) -> list[dict]:
-        """Most active agents by ingest count."""
+    async def get_top_agents(self, limit: int = 10, agent_ids: Optional[list[str]] = None) -> list[dict]:
+        """Most active agents by ingest count, among ``agent_ids`` if given."""
         if not self._ready:
             return []
         sql = """
@@ -321,11 +321,12 @@ class AnalyticsService:
                 sum(nodes_created) AS nodes_created,
                 avg(latency_ms)    AS avg_latency_ms
             FROM spaider.ingest_events
+            WHERE {all:UInt8} = 1 OR agent_id IN {agents:Array(String)}
             GROUP BY agent_id
             ORDER BY ingests DESC
             LIMIT {limit:UInt16}
         """
-        return await self._query(sql, {"limit": limit})
+        return await self._query(sql, {"limit": limit, "all": int(agent_ids is None), "agents": agent_ids or []})
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -362,7 +363,7 @@ class AnalyticsService:
 
     async def _insert_ingest(self, **kwargs) -> None:
         try:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(timezone.utc)
             data = [[
                 now,
                 kwargs["agent_id"],
@@ -381,7 +382,7 @@ class AnalyticsService:
 
     async def _insert_query(self, **kwargs) -> None:
         try:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(timezone.utc)
             data = [[
                 now,
                 kwargs["agent_id"],
@@ -403,7 +404,7 @@ class AnalyticsService:
 
     async def _insert_extraction_failed(self, **kwargs) -> None:
         try:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(timezone.utc)
             # ClickHouse String columns reject NULLs here; coerce to empty string.
             last_error = (kwargs.get("last_error") or "")[:1000]
             data = [[

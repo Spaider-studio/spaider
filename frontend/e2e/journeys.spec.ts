@@ -10,7 +10,6 @@ const kbPicker = (page: Page) => page.getByLabel("Knowledge base", { exact: true
 async function openFor(page: Page, route: string, kbName: string) {
   await page.goto(route);
   await kbPicker(page).selectOption({ label: kbName });
-  await page.waitForLoadState("networkidle");
 }
 
 test("J4: add a person, see the key once, change the role, and remove them", async ({ page, browser }) => {
@@ -29,7 +28,10 @@ test("J4: add a person, see the key once, change the role, and remove them", asy
   await expect(notice).toBeVisible();
   const key = (await notice.locator("code").innerText()).trim();
   expect(key).toMatch(/^sk-/);
-  await expect(page.getByRole("listitem").filter({ hasText: person })).toBeVisible();
+  const member = page.getByRole("list", { name: "Who has access" }).getByRole("listitem").filter({ hasText: person });
+  const account = page.getByRole("list", { name: "Accounts" }).getByRole("listitem").filter({ hasText: person });
+  await expect(member).toBeVisible();
+  await expect(account).toBeVisible();
   await notice.getByRole("button", { name: "Done" }).click();
   await expect(notice).toHaveCount(0);
 
@@ -39,21 +41,25 @@ test("J4: add a person, see the key once, change the role, and remove them", asy
   await other.goto("/login");
   await other.getByLabel("API key").fill(key);
   await other.getByRole("button", { name: "Sign in" }).click();
-  await expect(other).toHaveURL(/\/studio/);
+  await expect(other).toHaveURL(/\/(studio|start)/);
   await other.goto("/members");
   await other.waitForLoadState("networkidle");
   await expect(other.locator('a[href="/studio"]').first()).toBeVisible();
 
   // The owner raises the role. The list keeps the person and shows the new role.
   const roleSelect = page.getByLabel(`Role for ${person}`);
+  const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().includes("/members/"));
   await roleSelect.selectOption({ label: "Steward" });
+  expect((await saved).ok()).toBe(true);
   await page.reload();
   await kbPicker(page).selectOption({ label: "rig-alpha" });
   await expect(page.getByLabel(`Role for ${person}`)).toHaveValue("steward");
 
-  // Removing them takes them out of the list.
-  await page.getByRole("listitem").filter({ hasText: person }).getByRole("button", { name: "Remove" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: person })).toHaveCount(0);
+  // Removing them takes them out of the list. Their account stays, for other knowledge bases.
+  await member.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(member).toHaveCount(0);
+  await expect(account).toBeVisible();
 
   expect(seen.consoleErrors).toEqual([]);
   expect(otherSeen.consoleErrors.filter((line) => !line.startsWith("Failed to load resource"))).toEqual([]);

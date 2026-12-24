@@ -85,6 +85,12 @@ async def get_graph(
         )
         nodes = payload.nodes
         edges = payload.edges
+        total = offset + len(nodes)
+        if len(nodes) == limit or (offset and not nodes):
+            total = await graph.count_nodes(
+                agent_id, as_of=to_utc_iso(as_of),
+                max_clearance=auth.clearance_level, include_superseded=include_superseded,
+            )
 
         serialized_nodes = [
             {
@@ -125,6 +131,7 @@ async def get_graph(
             agent_id=agent_id,
             limit=limit,
             offset=offset,
+            total_nodes=total,
         )
     except Exception as exc:
         logger.exception("Error retrieving graph for agent_id=%s: %s", agent_id, exc)
@@ -147,9 +154,13 @@ async def get_multiverse_graph(
     await require_org(auth, OrgAction.ADMIN)
     graph = _get_graph_service()
     try:
+        agent_ids = await accessible_kbs(auth)
         payload = await graph.get_all_agents_graph(
-            limit=limit, agent_ids=await accessible_kbs(auth), max_clearance=auth.clearance_level
+            limit=limit, agent_ids=agent_ids, max_clearance=auth.clearance_level
         )
+        total = sum(node.type != "agent_core" for node in payload.nodes)
+        if total == limit:
+            total = await graph.count_all_nodes(agent_ids=agent_ids, max_clearance=auth.clearance_level)
 
         serialized_nodes = [
             {
@@ -180,6 +191,8 @@ async def get_multiverse_graph(
             node_count=len(payload.nodes),
             edge_count=len(payload.edges),
             agent_id="multiverse",
+            limit=limit,
+            total_nodes=total,
         )
     except Exception as exc:
         logger.exception("Error building multiverse graph: %s", exc)

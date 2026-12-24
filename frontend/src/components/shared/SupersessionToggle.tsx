@@ -91,7 +91,7 @@ export default function SupersessionToggle({
           disabled={busy || !ready}
           className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 ${
             on
-              ? "bg-amber-600 text-white shadow-[0_0_8px_rgba(245,158,11,0.5)]"
+              ? "bg-amber-700 text-white shadow-[0_0_8px_rgba(245,158,11,0.5)]"
               : "text-[#8B93A3] hover:text-[#A1A1AA]"
           }`}
         >

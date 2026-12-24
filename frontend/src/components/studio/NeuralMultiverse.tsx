@@ -11,26 +11,12 @@ import SwarmDashboard from "./SwarmDashboard";
 import { getMultiverseGraph } from "@/lib/api";
 import { useGraph } from "@/hooks/useGraph";
 import type { GraphNode, GraphEdge } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { countKnowledge, totalKnowledge } from "@/lib/graphCounts";
+import { agentColor, cn, formatCount } from "@/lib/utils";
 
-// ---------------------------------------------------------------------------
-// Agent colour palette — must match MultiverseCanvas
-// ---------------------------------------------------------------------------
-
-const AGENT_PALETTE = [
-  "#8B5CF6", "#EC4899", "#06B6D4", "#10B981",
-  "#F59E0B", "#EF4444", "#3B82F6", "#84CC16",
-  "#F97316", "#A78BFA",
-];
-
-function agentColor(agentId: string | undefined | null): string {
-  if (!agentId) return "#6B7280";
-  let hash = 0;
-  for (let i = 0; i < agentId.length; i++) {
-    hash = (Math.imul(31, hash) + agentId.charCodeAt(i)) | 0;
-  }
-  return AGENT_PALETTE[Math.abs(hash) % AGENT_PALETTE.length];
-}
+/** "1,983 of 5,190", or just "1,983" if that is all. */
+const partOf = (part: number, all: number) =>
+  all > part ? `${formatCount(part)} of ${formatCount(all)}` : formatCount(part);
 
 // ---------------------------------------------------------------------------
 // NeuralMultiverse — parent component
@@ -94,11 +80,12 @@ export default function NeuralMultiverse() {
           memberIds.has(e.target as string) &&
           e.relation !== "BELONGS_TO_AGENT"
       );
+      const all = totalKnowledge([core]);
       return {
         agentId: core.agent_id ?? core.id,
         name: core.label,
-        nodeCount: memberNodes.length,
-        edgeCount: clusterEdges.length,
+        nodeCount: all?.nodes ?? memberNodes.length,
+        edgeCount: all?.edges ?? clusterEdges.length,
         color: agentColor(core.agent_id),
       };
     });
@@ -134,8 +121,8 @@ export default function NeuralMultiverse() {
     setHoveredNode((prev) => (prev?.id === node.id ? null : node));
   }
 
-  const dataNodes = nodes.filter((n) => n.type !== "agent_core");
-  const dataEdges = edges.filter((e) => e.relation !== "BELONGS_TO_AGENT");
+  const drawn = countKnowledge(nodes, edges);
+  const all = totalKnowledge(nodes) ?? drawn;
 
   // Resolve swarm banner names from loaded agents
   const swarmSourceCluster = selectedSwarm
@@ -156,8 +143,9 @@ export default function NeuralMultiverse() {
             agents={agents}
             selectedAgentId={selectedAgentId}
             selectedSwarm={selectedSwarm}
-            totalNodes={dataNodes.length}
-            totalEdges={dataEdges.length}
+            totalNodes={all.nodes}
+            totalEdges={all.edges}
+            unavailable={loading || error !== null}
             onSelectAgent={handleSelectAgent}
             onSelectSwarm={handleSelectSwarm}
           />
@@ -205,7 +193,7 @@ export default function NeuralMultiverse() {
 
         {/* Error banner */}
         {error && !loading && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-red-500/10 border border-red-500/30 text-red-300 text-xs px-4 py-2 rounded-lg backdrop-blur-sm">
+          <div role="alert" className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-red-500/10 border border-red-500/30 text-red-300 text-xs px-4 py-2 rounded-lg backdrop-blur-sm">
             {error}
           </div>
         )}
@@ -256,7 +244,7 @@ export default function NeuralMultiverse() {
                     {cluster.name}
                   </p>
                   <p className="text-white/55 text-[10px]">
-                    {cluster.nodeCount} nodes · {cluster.edgeCount} relations
+                    {formatCount(cluster.nodeCount)} nodes · {formatCount(cluster.edgeCount)} relations
                   </p>
                 </div>
                 <button
@@ -348,8 +336,8 @@ export default function NeuralMultiverse() {
 
         {/* Bottom-left: status */}
         <div className="absolute bottom-3 left-3 z-10 text-white/55 text-[10px] font-mono pointer-events-none">
-          Neural Multiverse · {nodes.length} nodes · {edges.length} edges · refreshed{" "}
-          {lastRefresh.toLocaleTimeString()}
+          Neural Multiverse · {partOf(drawn.nodes, all.nodes)} nodes · {partOf(drawn.edges, all.edges)} edges · refreshed{" "}
+          {lastRefresh.toLocaleTimeString("en-US")}
         </div>
       </div>
     </div>

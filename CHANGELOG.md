@@ -11,6 +11,206 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+The memory now lives in the browser, too, and says where everything it knows comes from.
+
+- **Start in one line.** `uv tool install spaider-cli && spaider init` sets everything up, with or without Docker, and
+  `spaider studio` opens the Studio, already signed in.
+- **Decide in the browser.** What agents want to remember waits on a page of its own, next to what it would replace. If a
+  new statement contradicts an old one, it is replaced where the wording leaves no doubt, and you are asked where it
+  does. Everything can be undone.
+- **Answers you can check.** Each one says when it was written, by whom, and who approved it. If nothing stored fits,
+  that is the answer, and what a language model only knows from elsewhere is not used.
+- **Nothing in it that should not be.** A text with a key or password in it is refused. Facts that nobody used for
+  half a year are listed, to keep or retire.
+- **More to do in the Studio:** accounts and groups, usage, what is shared and until when, comparing a trained model.
+
+**Upgrading:** no data migration. Everyone signs in to the Studio once more, recall returns less but what fits, and
+`spaider mcp install` brings your agents the new skill. Read
+[From 0.6 to 0.7](docs/upgrading.md#from-06-to-07) first. The new commands need `spaider-cli` 0.5.0.
+
+### Breaking changes
+- `POST /recall` and `query` return nothing if nothing stored fits. `RECALL_MIN_RELEVANCE=0` returns the nearest again.
+- A text with a credential in any field is refused with 422. `REFUSE_SECRETS=false` accepts it again.
+- `expires_at` of a grant has to be a date with a time zone. Grants with any other text have ended.
+- `POST /synthesize` refuses an unknown `strategy` or `output_format` with 422.
+- What an MCP client writes has the name of the client as its `source`, not `claude-code-session`.
+
+### Added
+- **`spaider studio`** opens the Studio in the browser, already signed in, and starts SpAIder first if it is not running.
+  The link holds a code that works once and for a minute, never the key. See [docs/studio.md](docs/studio.md).
+- **The Studio without Docker.** `spaider init --native` includes it, at `http://localhost:8000`. The API serves it, so
+  no Node is needed to run it.
+- **`uv tool install spaider-cli && spaider init`** is the whole installation (or with `pipx`), without cloning the repository. Outside a
+  checkout it sets SpAIder up without Docker on Linux and macOS, and `--docker` chooses Docker. It asks whether new
+  statements should wait for approval, and ends with the one next step.
+- Signing in lasts 7 days (`STUDIO_SESSION_DAYS`) and holds in every tab. The browser keeps no key, only a cookie that
+  scripts can't read, and there is a **Sign out**. The page says whether a key is unknown, was replaced, belongs to a
+  disabled account, or the server does not answer.
+- An empty memory opens with its first three steps, which are ticked off as they happen.
+- Recall takes `min_relevance` and `meaning`, and answers of `query` say whether something that was asked is missing
+  (`complete`).
+- `backend/tests/eval/run_replacing.py` measures how well your language model notices that a fact is out of date.
+- `spaider review` accepts `--agent` in every subcommand.
+- **Reviews** in the Studio: accept, reject with a reason, keep both or undo, with the older statements next to the new
+  one. The menu shows how many proposals wait for you in all your knowledge bases. Stewards choose there who has to
+  wait. See [docs/review.md](docs/review.md#decide).
+- The review API says what the caller may do with each proposal (`actions`), who wrote the older statement of a dispute
+  and when, and how many proposals wait for the caller in all knowledge bases (`GET /api/v1/reviews/count`). Lists can
+  be paged with `before`, and `status=decided` returns everything that was decided.
+- `POST /api/v1/reviews/{id}/accept` with `"wait": false` answers before the language model is done.
+- [Three examples](docs/use-cases.md) of how SpAIder is used: several agents with one memory, a decision that changes,
+  and separate areas.
+- `GET /api/v1/graph` and `/graph/multiverse` say how many nodes there are in total (`total_nodes`). The Studio shows it
+  when it loads only a part of a graph.
+- The synthesizer writes ShareGPT conversations (`output_format: "sharegpt"`), and `strategy: "all"` runs every
+  strategy.
+
+- `GET /api/v1/node/{id}` reads one node.
+- The audit log says in words what happened and where a text came from, and older entries can be loaded
+  (`before` and `next` in `GET /api/v1/replay/workflows`).
+- `GET /api/v1/agents` and `/auth/whoami` say what the caller may do (`actions`, `org_actions`).
+- **Learning** explains each step of a sleep cycle and says when the next one is. **Train** says which model answers,
+  and a model that was active before can be promoted again.
+
+- **Every result says where it comes from**: when it was written, by whom and from which source, and who approved it. In
+  recall, `query`, the MCP tools, the CLI and the Studio. Through a grant, names stay with the knowledge base they
+  belong to.
+- **Keys stay out.** A text with an API key, a private key, a token or a password is refused, whichever way it comes and
+  whichever field it is in, and the value is not logged. `REFUSE_SECRETS=false` switches it off. See [docs/review.md](docs/review.md#keys-and-passwords).
+- **Still true?** lists facts that nobody wrote, confirmed or used for 180 days, to keep or retire, on the review page and
+  with `spaider review still-true`. Nothing happens by itself, and both can be undone.
+- A proposal that contradicts something current is marked, and the reviewer sees who wrote and approved the older
+  statement.
+- **Members** shows and changes everyone's clearance, and disabled accounts, which can be enabled again with a new key
+  (`PUT /principals/{id}/clearance`, `POST /principals/{id}/enable`). Groups can be made, filled and deleted there.
+- **Usage** shows how often a knowledge base was written to and asked, by day and by whom, with and without ClickHouse
+  (`GET /analytics/usage`).
+- **Sharing** shows and sets when a grant ends, names both sides for readers, too, and proposes knowledge from another
+  knowledge base. That needed `spaider kpr create`.
+- **Train** compares a trained model with the default one on your own questions, shows the scores, and cancels a training.
+- **Settings** replaces your own key. **Agents** downloads the offline snapshot for devices.
+- Browser tests run in CI for every pull request, against a stub model (`backend/tests/rig/small.py`).
+
+### Changed
+- **Only what somebody said is evidence.** A model describes the names it finds, and small ones add what they know from
+  elsewhere: "a fictional company in the DC Comics universe". Such a description is no longer stored if the text does
+  not say so, and none of them is used for an answer or returned by recall. The statements are. A description that you
+  or a connector gives along with an entity still counts. After the upgrade, descriptions whose text is known and does
+  not support them are removed once. Those from before 0.6 stay visible in the graph, but are not used.
+- An answer no longer completes a date. "June 28" used to become "June 28, 2023".
+- **Recall returns what fits, and nothing if nothing does.** It used to return whatever was nearest: on 25 questions
+  about things that were never stored, it answered all 25, and now none, while it still finds 35 of 35 stored ones.
+  `query` does not ask the language model either if nothing stored is about the question. `score` is now the share of
+  the question that a hit covers, from 0 to 1. `RECALL_MIN_RELEVANCE` and `min_relevance` change the limit. If the
+  words fit poorly, one request to the embedding model compares the meaning, in the API and the CLI as well, and what is
+  closest comes first: "When does Atlas ship?" shares a word with everything about Atlas. `"meaning": false` switches
+  that off, `true` does it every time.
+- Questions that agents asked, and the answers they got, no longer come back as knowledge. Ask for them with
+  `kinds: ["query", "answer"]`. A statement that is stored as text and as a fact comes once, and a description that a
+  model wrote about a thing only if no statement fits.
+- `confidence_score` says how clearly the facts are about the question, also if they answer only a part of it. A right
+  fact used to get 0.2 because more was asked than was stored, and agents then reported it as wrong.
+- The MCP tools tell agents to keep the user's words, to leave out local paths, and to report a failure only for facts
+  that are wrong, not for incomplete answers. Run `spaider mcp install` again for the new skill.
+- **Supersede updates** is on in new knowledge bases while reviews are, until you set it. Existing ones keep what they
+  have. It costs one request to the language model per new statement that may put an older one out of date.
+  `DEFAULT_SUPERSESSION` still sets it for all new ones.
+- **Supersede updates** asks only where it is worth it: the new sentence says that something changed, or differs from
+  the old one in one value. "Since May", "rewritten", "has a new number", "we left" and "again" count as saying so. Two
+  people with the same job, two projects described in the same words, and sentences that begin with "It" or "They" are
+  not compared, whatever a model says. The same sentence written again joins the open
+  question. See [docs/review.md](docs/review.md#disputes).
+- **Supersede updates** no longer asks a model first whether a statement is a state at all. Small models said no to
+  "The office moved from Bonn to Berlin", and the old fact stayed without anyone being asked. Every contradiction the
+  model finds is now either replaced or asked about. More wordings settle it without a question: "instead of", "from X
+  to Y", "postponed to", "renamed", "wird jetzt von", "statt". See [docs/review.md](docs/review.md#disputes).
+- The audit log says who did something, and tells readers why they can't see it. What agents do through MCP is in it
+  now, which it was not at all: that they asked, searched or wrote, never what.
+- A grant ends on a date with a time zone, in the future. Any text was accepted, and one such as "tomorrow" never ended.
+- `GET /analytics/top-agents` ranks only knowledge bases of the caller's organization.
+- The Studio offers only what your role allows, and says who could do the rest. People who may not see all knowledge
+  bases together start with their first one instead of a refusal.
+- The audit log no longer records the text of answers. It outlived the deletion of the facts it was made from, and
+  auditors could read it, who may not see the knowledge itself. Answers that were recorded before are kept until the
+  knowledge base, or a fact they quote, is deleted.
+- Removing a member and going back to the default model ask first.
+- Settings names what the server really uses. The label "Compliant" is gone, because nothing checked it.
+- What an MCP client writes carries the name of that client as its `source`: `claude-code`, `cursor`, or `mcp` if it does
+  not say. It was `claude-code-session` for every client. Run `spaider mcp install` again, so that clients which do
+  not name themselves are recognized.
+- `GET /api/v1/graph/stats` no longer counts facts that were replaced, nor their relations. If **Supersede updates**
+  was on, the numbers are lower than before the upgrade. Nothing was deleted.
+- `POST /api/v1/synthesize` refuses an unknown `strategy` or `output_format` with 422. It used to run something else
+  without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
+
+### Security
+- **What you get is what was tested.** The images, the package and the setup without Docker install exactly the versions in
+  `backend/uv.lock`, checked against their checksums. They used to take whatever was newest that day, so two
+  installations of one release could differ, and nobody could rebuild an image. The images no longer contain test
+  tools, and no longer look for packages in a second place.
+- The locks are up to date. Of 125 known holes in the versions that the server's lock named, one is left: Pillow can crash
+  on a division in a part of it that SpAIder does not use, and there is no version without it yet. A check looks for new
+  ones every week.
+
+### Fixed
+- [Upgrading](docs/upgrading.md) has a page of its own, and says how to move everything from Docker to no Docker and back,
+  with accounts, keys, reviews and what can be undone.
+- The graph in the Studio fits into the part that no panel covers, and again when you choose something else to look at,
+  but not while you move it. Many nodes were outside of the picture. Things carry their names, the colors are
+  explained, and are the same in 3D and 2D.
+- With **Supersede updates** on, a statement in which the model recognised no name was never compared with anything:
+  "The canteen now closes at 3 pm" left "The canteen closes at 2 pm" as it was. Statements are now compared by their
+  wording and their meaning, whether or not a name was found, and a dispute, a replacement and an undo refer to the fact
+  itself. "The app" and "app" are one thing.
+- MCP answers at the address that `spaider mcp install` writes. It used to send clients on to the same one with a slash at
+  the end, which behind a proxy for HTTPS was an address that they do not follow.
+- `make install` works again. It asked for a file that no longer exists.
+- `spaider review github --watch` ended when GitHub could not be reached for a moment. It goes on now, and reads the
+  answers of that time again. [docs/review.md](docs/review.md#review-on-github) names the access that it needs.
+- One in 64 new Docker installations did not start, because the generated Neo4j password began with "-". `spaider init`
+  replaces such a password, and `spaider doctor` names it.
+- With **Supersede updates** on, "The portal used to run on Oracle" could replace "The portal runs on MySQL", and
+  "Dana moved to Berlin" could replace "Dana works at Vexa", if the model suggested it. Now they ask.
+- With ClickHouse, times in the audit log and in the analytics were wrong if the API did not run in UTC.
+- `SPAIDER_API_BASE` without `/api/v1` failed with an error that did not say so. The path is added now.
+- With ClickHouse, erasing a knowledge base left its audit and usage rows there, with the text of answers. They are
+  deleted too now. If ClickHouse does not answer, nothing is deleted and the request can be repeated.
+- With Kafka and ClickHouse, the audit log never showed what people decided: reviews, deletions, grants and imports.
+- An auditor of one knowledge base got only those of its runs that were among the newest 200 of the organization.
+- Deleting a node in the Studio failed for everyone whose key has no default knowledge base.
+- **Learning** said "has not slept yet" when the report could not be loaded.
+- Two datasets that were made in the same second had the same id, and one replaced the other or was downloaded instead
+  of it.
+- The Python client's `synthesize()`, `traverse()` and `get_node()` did not fit the API, its examples did not run, and its
+  LangChain and LlamaIndex parts did not work with current versions. See its own changelog.
+- After adding something that has to be reviewed, the Studio said "0 nodes, 0 edges added". It says now that it is
+  waiting, and links to it.
+- If a model made several relations of one sentence, its replacement or dispute was listed once for each, and undoing
+  one of them left the others. One sentence is one entry now.
+- As soon as one fact had been replaced, the overview of all knowledge bases crashed, which is the first page an
+  owner sees. The API sent edges to facts it does not show, also to those of other organizations or above the
+  caller's clearance (ids only).
+- Searching or filtering the graph in the Studio hid all facts and every custom type.
+- Streamed answers lost the text after a line break. An answer of several lines is sent as the standard for
+  server-sent events has it, with one `data:` line for each.
+- The synthesizer ran all three strategies whichever was chosen in the Studio, wrote OpenAI messages for ShareGPT, and
+  filled only a third of the requested samples with a single strategy.
+- The 3D graph kept drawing after its page was left, once more for each visit.
+- The 3D graph could fail while loading ("Cannot read properties of undefined"), if it was drawn before its data was ready.
+- The overview limited nodes and edges independently, so most edges of a large graph were missing. The numbers beside
+  each other on a page now mean the same, and say if only a part of a graph is loaded.
+- The Studio claimed "No agents yet", "Nobody has a role" or "No graph data" when access was refused, and said nothing
+  when an export or the reflection switch was. It says why now.
+- Settings listed keyboard shortcuts that did nothing, and named Kafka and ClickHouse where neither is used.
+- The Studio's header called most pages "Home". Its menu starts collapsed on narrow screens, where it left no room
+  for the page. The switch for **Supersede updates** and the question before undoing something are easier to read.
+- With **Supersede updates** on, "Tom Beck replaced Ana Roth as CEO of Zephyr" was taken for a past event, so
+  "The CEO of Zephyr is Ana Roth" stayed. It is replaced now, but only if it names the same person.
+- Approving with a language model that took longer than ten minutes counted as interrupted. A second person could then
+  approve it again and undo the first approval while it was still being written.
+
 ## [0.6.0] - 2026-12-23
 
 A person can review what agents want to remember, and SpAIder starts without Docker. Outdated and deleted facts
@@ -18,7 +218,7 @@ stay gone: with **Supersede updates** switched on, a retired fact could still be
 and a writer without edit rights could retire facts they were not allowed to change.
 
 No data migration. If **Supersede updates** was on in 0.5, facts it replaced can still be recalled until you settle
-them once, see [Upgrading from 0.5](docs/operations.md#upgrading-from-05).
+them once, see [From 0.5](docs/upgrading.md#from-05-to-06-or-07).
 
 ### Added
 - Reviews inside one knowledge base. With `spaider review mode contributors` (or `everyone`), a new statement

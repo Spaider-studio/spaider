@@ -23,10 +23,12 @@ from app.core.authorship import Author, Origin, may_change, refuse_unreviewed
 from app.core.jobs import get_job_queue, spawn
 from app.core.kb_lock import kb_write_lock
 from app.core.kv import bump_cache_generation
+from app.core.secret_guard import refuse_secrets
 from app.core.throttled_log import warn_throttled
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services.changes import WRITE, ChangeLog
 from app.services.episode_store import EpisodeInput, EpisodeStore
+from app.services.evidence import keep_what_was_said
 from app.services.retirement import fact_label, restate_episode
 from app.services.supersession import is_comparable, resolve_supersession
 from app.services.wording import named_thing
@@ -234,10 +236,13 @@ class IngestPipeline:
         """Everything before the write lock: the LLM call must not block other writers."""
         refuse_unreviewed(author)
         if episode_id is None:
+            # Whichever way it came. What sleep extracts was stored before.
+            refuse_secrets(text)
             episode_id = await self._record_episode(agent_id, text, source, author, proposal_id)
         payload = await self._compressor.extract(
             text=text, context=context if context is not None else ({"source": source} if source else None)
         )
+        keep_what_was_said(payload, text)
         if on_progress:
             await on_progress(f"Extracted {len(payload.nodes)} entities — resolving duplicates…")
         attach_fact_node(payload, text, source)

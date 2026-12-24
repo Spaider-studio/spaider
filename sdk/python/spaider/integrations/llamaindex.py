@@ -35,7 +35,7 @@ class SpaiderIndex:
 
         # Query
         response = index.query("Wo arbeitet Max?")
-        print(response.text)
+        print(response.answer)
         print(response.subgraph.nodes)
 
         # Traverse from a node
@@ -46,7 +46,6 @@ class SpaiderIndex:
 
     LlamaIndex QueryEngine wrapper::
 
-        from llama_index.core.query_engine import CustomQueryEngine
         from spaider.integrations.llamaindex import SpaiderQueryEngine
 
         engine = SpaiderQueryEngine(api_key="sk-...", agent_id="my-agent")
@@ -57,7 +56,7 @@ class SpaiderIndex:
         self,
         api_key: str,
         agent_id: str = "default",
-        base_url: str = "https://api.spaider.studio",
+        base_url: str = "http://localhost:8000",
         timeout: float = 60.0,
     ) -> None:
         """
@@ -167,14 +166,17 @@ try:
             self,
             api_key: str,
             agent_id: str = "default",
-            base_url: str = "https://api.spaider.studio",
+            base_url: str = "http://localhost:8000",
             top_k: int = 10,
         ) -> None:
             self._index = SpaiderIndex(
                 api_key=api_key, agent_id=agent_id, base_url=base_url
             )
             self._top_k = top_k
-            super().__init__()
+            super().__init__(callback_manager=None)
+
+        def _get_prompt_modules(self) -> dict:
+            return {}
 
         def _query(self, query_bundle: QueryBundle) -> RESPONSE_TYPE:
             result = self._index.query(query_bundle.query_str, top_k=self._top_k)
@@ -183,9 +185,6 @@ try:
         async def _aquery(self, query_bundle: QueryBundle) -> RESPONSE_TYPE:
             # Fall back to sync — override with async client if needed
             return self._query(query_bundle)
-
-        def retrieve(self, query_bundle: QueryBundle) -> list:
-            return []
 
 except ImportError:
     # llama-index not installed — SpaiderQueryEngine is simply not available

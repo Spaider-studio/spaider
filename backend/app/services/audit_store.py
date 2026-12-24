@@ -14,6 +14,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
+from app.services.audit_result import USE, Before, about, quotes
+
 logger = logging.getLogger(__name__)
 
 
@@ -108,22 +110,73 @@ class AuditStore:
             )
             return [_row_to_event(record["e"]) async for record in result]
 
+    async def erase_answers(self, agent_id: str, text: str) -> None:
+        """Empty the entries of a KB in which an answer quotes ``text``. Answers were recorded until 0.7.0."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (e:AuditEvent {agent_id: $kb})
+                WHERE e.event_type = 'query_answered' AND e.payload CONTAINS '"answer"'
+                RETURN e.event_id AS id, e.payload AS payload
+                """,
+                kb=agent_id,
+            )
+            quoting = [record["id"] async for record in result if quotes(record["payload"], text)]
+            if quoting:
+                await session.run(
+                    "MATCH (e:AuditEvent {agent_id: $kb}) WHERE e.event_id IN $ids SET e.payload = '{}'",
+                    kb=agent_id, ids=quoting,
+                )
+
+    async def usage(self, agent_id: str, since: str) -> list[dict]:
+        """How often this KB was written to and asked, by day and by whom. Counts only."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (e:AuditEvent {agent_id: $kb})
+                WHERE e.event_type IN $types AND e.timestamp >= $since
+                WITH substring(e.timestamp, 0, 10) AS day, e.event_type AS type,
+                     split(split(e.payload, '"actor_id": "')[1], '"')[0] AS by, e.workflow_id AS run
+                RETURN day, type, by, count(DISTINCT run) AS n
+                """,
+                kb=agent_id, types=list(USE), since=since,
+            )
+            return [dict(record) async for record in result]
+
     async def list_workflows(
-        self, *, agent_id: Optional[str] = None, limit: int = 50
+        self, *, agent_ids: Optional[list[str]] = None, limit: int = 50, before: Before = None
     ) -> list[dict]:
+        """Runs, newest first. ``agent_ids`` limits them to these knowledge bases, None to nothing."""
         async with self._driver.session() as session:
             result = await session.run(
                 """
                 MATCH (e:AuditEvent)
-                WHERE $agent_id IS NULL OR e.agent_id = $agent_id
+                WHERE $agent_ids IS NULL OR e.agent_id IN $agent_ids
                 WITH e.workflow_id AS workflow_id, head(collect(e.agent_id)) AS agent_id,
                      min(e.timestamp) AS first_event, max(e.timestamp) AS last_event,
                      count(e) AS event_count
-                RETURN workflow_id, agent_id, first_event, last_event, event_count
-                ORDER BY last_event DESC
+                WHERE $at IS NULL OR last_event < $at OR (last_event = $at AND workflow_id < $id)
+                WITH * ORDER BY last_event DESC, workflow_id DESC
                 LIMIT $limit
+                CALL {
+                    WITH workflow_id, first_event, last_event
+                    MATCH (e:AuditEvent {workflow_id: workflow_id})
+                    WHERE e.timestamp IN [first_event, last_event] AND ($agent_ids IS NULL OR e.agent_id IN $agent_ids)
+                    RETURN collect([e.timestamp, e.event_type, e.payload]) AS ends
+                }
+                RETURN workflow_id, agent_id, first_event, last_event, event_count, ends
+                ORDER BY last_event DESC, workflow_id DESC
                 """,
-                agent_id=agent_id,
+                agent_ids=agent_ids,
                 limit=limit,
+                at=before[0] if before else None,
+                id=before[1] if before else None,
             )
-            return [dict(record) async for record in result]
+            runs = []
+            async for record in result:
+                run = dict(record)
+                ends = run.pop("ends")
+                run["last_type"], last = next((kind, payload) for at, kind, payload in ends if at == run["last_event"])
+                run |= about(next(payload for at, _, payload in ends if at == run["first_event"]), last)
+                runs.append(run)
+            return runs

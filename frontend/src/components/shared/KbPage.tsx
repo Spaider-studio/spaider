@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import DashboardShell from "@/components/layout/DashboardShell";
 import { useGraph } from "@/hooks/useGraph";
 
@@ -20,6 +21,7 @@ export default function KbPage({
 }) {
   const agents = useGraph((s) => s.agents);
   const agentsError = useGraph((s) => s.agentsError);
+  const agentsLoaded = useGraph((s) => s.agentsLoaded);
   const chosen = useGraph((s) => s.agentId);
   const setAgentId = useGraph((s) => s.setAgentId);
   const loadAgents = useGraph((s) => s.loadAgents);
@@ -53,8 +55,14 @@ export default function KbPage({
           </div>
         ) : current ? (
           children(current.id)
-        ) : agents.length === 0 ? (
-          <p className="text-sm text-zinc-400">No knowledge bases yet.</p>
+        ) : agentsLoaded && agents.length === 0 ? (
+          <p className="text-sm text-zinc-400">
+            There is no knowledge base you can open. Create one under{" "}
+            <Link href="/agents" className="underline">
+              Agents
+            </Link>
+            , or ask a steward to give you a role on theirs.
+          </p>
         ) : null}
       </div>
     </DashboardShell>

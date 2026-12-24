@@ -78,9 +78,9 @@ def test_init_full_happy_path(tmp_path: Path, monkeypatch):
     assert "LLM_API_KEY=sk-input-key" in env_body
     assert "SPAIDER_BOOTSTRAP_TOKEN=" in env_body
     assert "CONNECTOR_SECRET_KEY=" in env_body
-    # Final summary references the agent + key
     assert "dev-tester" in result.output
-    assert "sk-init-key" in result.output
+    # A key on the screen helps nobody: the Studio is opened with a command, and each client has its own.
+    assert "sk-init-key" not in result.output and "spaider studio" in result.output
     # The editor gets a key that may only contribute, not the agent's own.
     assert install_mcp.call_args.kwargs["api_key"] == "sk-client-key"
     assert "Restart Claude Code" in result.output
@@ -129,6 +129,13 @@ def test_init_rerun_preserves_existing_secrets(tmp_path: Path, monkeypatch):
     assert env2["CONNECTOR_SECRET_KEY"] == env1["CONNECTOR_SECRET_KEY"]
     # and not duplicated
     assert body2.count("NEO4J_PASSWORD=") == 1
+
+    # Neo4j never started with this one, so it is the exception.
+    (repo / ".env").write_text(body2.replace(env1["NEO4J_PASSWORD"], "-" + env1["NEO4J_PASSWORD"]))
+    r3 = _run()
+    env3 = parse_env_text((repo / ".env").read_text())
+    assert "It gets a new one" in " ".join(r3.output.split())
+    assert not env3["NEO4J_PASSWORD"].startswith("-") and env3["CONNECTOR_SECRET_KEY"] == env1["CONNECTOR_SECRET_KEY"]
 
 
 def test_init_openai_writes_provider_metadata(tmp_path: Path, monkeypatch):

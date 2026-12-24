@@ -3,17 +3,20 @@
 The command-line interface for [SpAIder](https://github.com/Spaider-studio/spaider), the shared memory for coding agents that a person can review.
 
 ```bash
-pipx install spaider-cli
-spaider init --native        # without Docker, on Linux and macOS
+uv tool install spaider-cli  # or: pipx install spaider-cli
+spaider init                 # without Docker on Linux and macOS, --docker with it
+spaider studio               # open it in the browser, signed in
 ```
 
-With Docker, run `spaider init` inside a checkout of the repository.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings a fitting Python by itself, or Python 3.11 or later with [pipx](https://pipx.pypa.io).
 
 | Command | |
 |---|---|
 | `spaider init` | Set everything up and connect Claude Code |
+| `spaider studio` | Open the Studio, already signed in. [Guide](https://github.com/Spaider-studio/spaider/blob/main/docs/studio.md) |
 | `spaider mcp install` | Connect Cursor, opencode, Codex, VS Code, Gemini CLI, Claude Desktop (Windsurf and Zed: printed snippet) |
 | `spaider review` | Approve, reject and undo what agents want to remember, here or on a GitHub issue. [Guide](https://github.com/Spaider-studio/spaider/blob/main/docs/review.md) |
+| `spaider review still-true` | List facts nobody used for a long time, and keep or retire them |
 | `spaider ingest`, `query`, `recall` | Write and ask |
 | `spaider export`, `import` | Copy or restore a knowledge base |
 | `spaider up`, `down`, `status`, `logs` | Run the stack, with Docker or with `--native` |
@@ -24,14 +27,17 @@ With Docker, run `spaider init` inside a checkout of the repository.
 ## What it does
 
 1. **`spaider init`**: sets up a working stack and connects Claude Code:
-   - Check Docker, or with `--native` install Neo4j, Java and the API into `~/.spaider/native`.
+   - Without Docker, install Neo4j, Java, the API and the Studio into `~/.spaider/native`. With `--docker`, or inside a checkout, check Docker and use that.
+   - Ask whether new statements of agents should wait for your approval.
    - Prompt for the LLM provider (OpenAI / Anthropic / Ollama) and **validate the credentials** with a live probe (Ollama needs no key; it checks the daemon is reachable). Choosing Ollama configures local embeddings too, for a no-API-key stack.
    - Generate the secrets you shouldn't have to type (database password, connector key, first-login token) and write `.env`. **Re-run safe**: existing secrets are preserved, never regenerated, so re-running never locks the stack out of its own database.
    - Start the stack and wait for `/health`.
    - Provision a `dev-${USER}` knowledge base (or `--agent <name>`), unless it exists.
    - Add the MCP server and the skill to Claude Code, with a contributor key of its own.
 
-   Flags: `--provider`, `--llm-key`, `--llm-base-url`, `--skip-docker`, `--skip-mcp`, `--agent`, `--native`, `--review`.
+   - Offer to open the Studio.
+
+   Flags: `--provider`, `--llm-key`, `--llm-base-url`, `--skip-docker`, `--skip-mcp`, `--agent`, `--native`/`--docker`, `--review`.
 2. **`spaider doctor`**: read-only audit covering Docker or the native stack, `.env`, LLM key, backend `/health`, embedding-dimension consistency, the MCP + skill wiring of every client that has a SpAIder entry, and a warning for a literal key in a repo file. Exit 0 when all green/warn, 1 on a blocking failure.
 3. **`spaider agent ...`**: create / list / rotate-key / delete agents against the REST API (resolves agents by name).
 4. **`spaider mcp install`**: non-destructively merge SpAIder into the MCP config of one or more clients (`--for` can be repeated: `claude-code`, `cursor`, `opencode`, `codex`, `vscode`, `gemini`, `claude-desktop`, `windsurf`, `zed`; `--scope user` | `project`); each client gets its own key (a service account `mcp-<client>`, reused on later runs), a literal key only ever goes into a private file in your home folder, and the standard `spaider` skill is installed so that agents know when to use SpAIder. `spaider mcp add <client>` writes only the MCP entry. Targets the modern Streamable HTTP endpoint (`/api/v1/mcp`).

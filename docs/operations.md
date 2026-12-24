@@ -1,6 +1,6 @@
 # Operations
 
-Running, scaling, and maintaining a self-hosted SpAIder deployment.
+Running, scaling, and maintaining a self-hosted SpAIder deployment. What to do for a new version is in [Upgrading](upgrading.md).
 
 ## Docker services
 
@@ -14,7 +14,7 @@ Running, scaling, and maintaining a self-hosted SpAIder deployment.
 | `clickhouse` | 8123, 9000 | clickhouse/clickhouse-server:24 | Analytics and audit logs |
 | `backend-api` | 8000 | ./backend | FastAPI application |
 | `backend-worker` | n/a | ./backend (Dockerfile.worker) | Kafka consumer / compressor / ConnectorScheduler |
-| `frontend` | 3000 | ./frontend | Next.js Studio UI |
+| `frontend` | 3000 | ./frontend | Next.js Studio UI. The API image serves the same Studio on its own port |
 | `kong` | 8080 (proxy), 8001 (admin) | kong:3.7 | API gateway (rate-limiting, CORS, routing) |
 
 ## After a restart of Docker or the machine
@@ -67,31 +67,20 @@ docker exec spaider-clickhouse sh -c 'for t in text_log trace_log metric_log asy
 To see where the space is: `SELECT table, formatReadableSize(sum(bytes_on_disk)) FROM system.parts WHERE active
 GROUP BY database, table ORDER BY sum(bytes_on_disk) DESC LIMIT 10`.
 
-## Upgrading from 0.5
+## Signing in to the Studio
 
-Start 0.6 on your existing data. Nothing has to be migrated, and two things are worth knowing.
+A browser signs in with a key or with a code from `spaider studio`, and gets a cookie (`spaider_session`: HttpOnly,
+SameSite=Strict, Secure over HTTPS). The sessions are kept on the server. `STUDIO_SESSION_DAYS` says for how long,
+7 by default. More in [the Studio](studio.md).
 
-**Facts that 0.5 replaced.** With **Supersede updates** switched on, 0.5 marked an outdated relation but left
-other copies of the sentence in place, so it can still be recalled. The API says so in its log when it starts.
-0.6 does not clean this up by itself, because the model behind 0.5 also replaced facts that were still true, such
-as a second supported login method. Look at the list first:
+If the Studio and the API run on different addresses, name the Studio's in `CORS_ORIGINS`. The session belongs to the
+address of the API, so both have to be on the same host name for the browser to send it.
 
-```bash
-docker exec spaider-backend-api python -m app.scripts.retire_superseded                 # Lite: spaider-backend-lite
-docker exec spaider-backend-api python -m app.scripts.retire_superseded --restore ID    # this one is still true
-docker exec spaider-backend-api python -m app.scripts.retire_superseded --apply         # withhold the others
-```
+## Who used it
 
-`spaider review undo` takes back a single one afterwards.
-
-**Facts that 0.5 never compared.** If **Supersede updates** and hibernation are both on, the sleep cycle now also
-looks at older facts such as "The owner of the billing service is Team Falcon", oldest first. What it replaces
-is in `spaider review list --status automatic`. A fact in which 0.5 recognised nothing at all is still left out.
-Write it again to have it compared.
-
-**Descriptions of entities.** From 0.6 on, each one records which text it came from, and goes with it. For older
-ones that is unknown. If you delete or replace a fact, the older descriptions of the entities it mentions are
-removed too, even if they said something else. The facts themselves stay.
+**Usage** in the Studio, and `GET /api/v1/analytics/usage`, count per day and per person how often a knowledge base was
+written to and asked. The numbers come from the audit log, with and without ClickHouse. Stewards and auditors see them.
+What agents do through MCP is in the audit log since 0.7: that they asked, searched or wrote, never what.
 
 ## Copy or restore one knowledge base
 
@@ -112,8 +101,9 @@ entry that exists, and importing the same file twice adds nothing the second tim
 - An export contains only what the key's clearance allows.
 - Files written by 0.5 or earlier did not record which facts were retired. An import of one says so.
 
-This is no backup of the whole server. For that, stop SpAIder and copy the Neo4j data: the Docker volume, or
-`~/.spaider/native/data` without Docker.
+This is no backup of the whole server. For that, stop SpAIder and write a dump of the database, as in the first two
+steps of [From Docker to no Docker](upgrading.md#from-docker-to-no-docker-and-back). Without Docker, a copy of
+`~/.spaider/native/data` does the same.
 
 ## Serving the Studio from another host or port
 

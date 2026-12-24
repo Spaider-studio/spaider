@@ -1,6 +1,6 @@
 # Do not bypass these hooks with --no-verify; fix the underlying issue.
 # Bootstrap on a fresh checkout:
-#     pip install -e backend[dev]
+#     cd backend && uv sync --locked --extra dev
 #     pre-commit install
 
 repos:

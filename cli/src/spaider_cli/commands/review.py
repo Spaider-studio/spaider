@@ -43,11 +43,12 @@ def _who(review: dict, field: str) -> str:
     return review.get(f"{field}_name") or review.get(field) or "unknown"
 
 
-def _resolve(prefix: str) -> str:
+def _resolve(prefix: str, agent: Optional[str]) -> str:
+    """The full id. Short ones are looked up in one knowledge base."""
     prefix = prefix.strip().lower()
     if len(prefix) >= _FULL_ID:
         return prefix
-    params = {"agent_id": client.agent_or_exit(None), "status": "all", "limit": 500}
+    params = {"agent_id": client.agent_or_exit(agent), "status": "all", "limit": 500}
     reviews = client.request("GET", "/reviews", params=params)["reviews"]
     matches = [item["id"] for item in reviews if item["id"].startswith(prefix)]
     if len(matches) != 1:
@@ -105,10 +106,45 @@ def list_reviews(
         console.print("\n[dim]Wrong? spaider review undo ID[/]")
 
 
+@app.command("still-true")
+def still_true(
+    keep: Optional[list[str]] = typer.Option(None, "--keep", metavar="ID", help="This one still holds."),
+    retire: Optional[list[str]] = typer.Option(None, "--retire", metavar="ID", help="This one does not hold any more."),
+    limit: int = typer.Option(20, "--limit", "-n"),
+    agent: Optional[str] = _AGENT,
+    raw: bool = _JSON,
+) -> None:
+    """List facts nobody used for a long time, and keep or retire them. Both can be undone."""
+    params = {"agent_id": client.agent_or_exit(agent)}
+    for fact, holds in [*((item, True) for item in keep or []), *((item, False) for item in retire or [])]:
+        body = {"still_true": holds, "via": "cli"}
+        decision = client.request("POST", f"/reviews/still-true/{fact}", params=params, json=body)
+        console.print(f"[green]✓[/] {'Kept' if holds else 'Retired'}: {escape(decision['statements'][0])}")
+        console.print(f"[dim]  Wrong? spaider review undo {decision['id']}[/]")
+    if keep or retire:
+        return
+    found = client.request("GET", "/reviews/still-true", params={**params, "limit": limit})
+    if raw:
+        console.print_json(json.dumps(found))
+        return
+    if not found["after_days"]:
+        console.print("[dim]Switched off for this knowledge base.[/]")
+        return
+    if not found["facts"]:
+        console.print(f"[dim]Every fact was written, confirmed or used in the last {found['after_days']} days.[/]")
+        return
+    console.print(f"Not used for {found['after_days']} days or longer ({found['total']}):\n")
+    for fact in found["facts"]:
+        by = f" by {escape(fact['written_by'])}" if fact.get("written_by") else ""
+        console.print(f"  [cyan]{fact['id']}[/]\n    {escape(fact['text'])}")
+        console.print(f"    [dim]{_age(fact['written_at'])}{by}[/]")
+    console.print("\n[dim]spaider review still-true --keep ID     or --retire ID[/]")
+
+
 @app.command("show")
-def show(proposal: str = _ID, raw: bool = _JSON) -> None:
+def show(proposal: str = _ID, agent: Optional[str] = _AGENT, raw: bool = _JSON) -> None:
     """Show one proposal in full, and what the memory says about it now."""
-    item = client.request("GET", f"/reviews/{_resolve(proposal)}")
+    item = client.request("GET", f"/reviews/{_resolve(proposal, agent)}")
     if raw:
         console.print_json(json.dumps(item))
         return
@@ -126,6 +162,7 @@ def show(proposal: str = _ID, raw: bool = _JSON) -> None:
         console.print("\nThe memory now says (similar wording, best match first):")
         for related in item["related"]:
             same = " [dim](the same statement)[/]" if related["same"] else ""
+            same = " [yellow](contradicts it)[/]" if related.get("conflicts") else same
             console.print(f"  [cyan]{related['ref']}[/]  {escape(related['text'])}{same}")
     if item["error"]:
         console.print(f"\n[yellow]The last attempt to approve this failed: {escape(item['error'])}[/]")
@@ -177,8 +214,8 @@ def _report(item: dict) -> None:
         _bullets(result["left_as_is"])
 
 
-def _decide(proposal: str, verb: str, **body) -> None:
-    _report(client.request("POST", f"/reviews/{_resolve(proposal)}/{verb}", json=body, timeout=_TIMEOUT))
+def _decide(proposal: str, agent: Optional[str], verb: str, **body) -> None:
+    _report(client.request("POST", f"/reviews/{_resolve(proposal, agent)}/{verb}", json=body, timeout=_TIMEOUT))
 
 
 @app.command("accept")
@@ -188,35 +225,38 @@ def accept(
         None, "--replaces", "-r",
         help="A statement that is no longer true with this one: its code from 'show', or the sentence. Repeatable.",
     ),
+    agent: Optional[str] = _AGENT,
 ) -> None:
     """Let the memory believe it."""
-    _decide(proposal, "accept", replaces=replaces or [], via="cli")
+    _decide(proposal, agent, "accept", replaces=replaces or [], via="cli")
 
 
 @app.command("reject")
 def reject(
-    proposal: str = _ID, reason: Optional[str] = typer.Option(None, "--reason", help="Shown to whoever proposed it.")
+    proposal: str = _ID,
+    reason: Optional[str] = typer.Option(None, "--reason", help="Shown to whoever proposed it."),
+    agent: Optional[str] = _AGENT,
 ) -> None:
     """Keep it out. In a dispute, the old statement stays."""
-    _decide(proposal, "reject", reason=reason, via="cli")
+    _decide(proposal, agent, "reject", reason=reason, via="cli")
 
 
 @app.command("keep-both")
-def keep_both(proposal: str = _ID) -> None:
+def keep_both(proposal: str = _ID, agent: Optional[str] = _AGENT) -> None:
     """Close a dispute: the two statements do not contradict each other."""
-    _decide(proposal, "keep-both", via="cli")
+    _decide(proposal, agent, "keep-both", via="cli")
 
 
 @app.command("undo")
-def undo(proposal: str = _ID) -> None:
+def undo(proposal: str = _ID, agent: Optional[str] = _AGENT) -> None:
     """Take a decision back, or an automatic replacement, with everything it changed."""
-    _decide(proposal, "revert", via="cli")
+    _decide(proposal, agent, "revert", via="cli")
 
 
 @app.command("forget")
-def forget(proposal: str = _ID) -> None:
+def forget(proposal: str = _ID, agent: Optional[str] = _AGENT) -> None:
     """Delete the text of a decided proposal. The decision stays on record."""
-    client.request("DELETE", f"/reviews/{_resolve(proposal)}/text")
+    client.request("DELETE", f"/reviews/{_resolve(proposal, agent)}/text")
     console.print("[green]✓[/] Text deleted.")
 
 
@@ -230,13 +270,15 @@ def mode(
     if value is None:
         console.print(client.request("GET", "/reviews/mode", params=params)["mode"])
         return
-    client.request("PUT", "/reviews/mode", params=params, json={"mode": value.value})
+    now = client.request("PUT", "/reviews/mode", params=params, json={"mode": value.value})
     meaning = {
         Mode.off: "Everyone who may write, writes.",
         Mode.contributors: "Contributors propose. People with edit rights decide, and still write directly.",
         Mode.everyone: "Every new statement waits for a second person.",
     }[value]
     console.print(f"[green]✓[/] {value.value}: {meaning}")
+    if now.get("supersede") and value is not Mode.off:
+        console.print("New statements are compared with older ones. What the wording leaves open, you are asked.")
 
 
 @app.command("github")
@@ -265,7 +307,13 @@ def github(
         )
         bridge.check()
         while True:
-            bridge.tick()
+            try:
+                bridge.tick()
+            except (github_review.BridgeError, client.ApiError) as exc:
+                if not watch:
+                    raise
+                # GitHub or SpAIder is away for a moment. Nothing is lost: all state is in the issue.
+                console.print(f"[yellow]•[/] {escape(str(exc))} Trying again in {interval} seconds.")
             if not watch:
                 return
             time.sleep(interval)

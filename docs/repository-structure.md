@@ -1,5 +1,7 @@
 # Repository structure & developer commands
 
+Where to find what in the repository, and the commands for working on it.
+
 ## Make targets
 
 | Command | What it does |

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
+import yaml
 
-from app.services import supersession
-from app.services.wording import leaves_no_doubt, named_thing, states, states_the_present
+from app.services.replacing import may_outdate, stands_alone, telling_words
+from app.services.wording import leaves_no_doubt, named_thing, states
 from tests.core.test_retired_facts import NEW, OLD
 
 # (what stood there, what arrives)
@@ -60,6 +62,20 @@ _LISTS = [
     ("The owner of the billing service is Team Falcon.", "The owner of the billing service now works from home."),
     ("The owner of the billing service is Team Heron.", "The owner of the billing service is Team Falcon's sister team."),
     ("The owner of the billing service is Team Heron.", "The owner of the billing service was Team Falcon."),
+    # People move to a city as well as to a company.
+    ("Dana works at Zephyr.", "Dana moved to Borealis."),
+    # Someone else was replaced, elsewhere or as something else.
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Mira Holt as CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CTO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CEO of Zephyr Germany."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as interim CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CEO of Zephyr in 2019."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck has not replaced Ana Roth as CEO of Zephyr."),
+    ("The CEO of Zephyr is Tom Beck.", "Ana Roth was replaced by Tom Beck as CEO of Zephyr."),
+    ("Der CEO von Zephyr ist Ana Roth.", "Tom Beck hat Ana Roth als CEO von Zephyr kritisiert."),
+    ("Tom Beck replaced Ana Roth as CEO of Zephyr.", "The CEO of Zephyr is Ana Roth."),
+    ("Tom Beck has not replaced Ana Roth as CEO of Zephyr.", "The CEO of Zephyr is Mira Holt."),
+    ("Mira Holt leads Zephyr.", "Tom Beck replaced Ana Roth as CEO of Zephyr."),
     # Not said as a fact, or told about long ago.
     ("Vexa is headquartered in Oslo.", "Vexa moved its headquarters to Rome in 2010."),
     ("Vexa is headquartered in Oslo.", "Vexa moved its headquarters to Rome ten years ago."),
@@ -76,7 +92,6 @@ _UPDATES = [
     ("The status of Project Umbra is active.", "The status of Project Umbra is cancelled."),
     ("Zephyr is headquartered in Lisbon.", "Zephyr is headquartered in Berlin."),
     ("Payments run on Postgres.", "Payments now run on MySQL."),
-    ("Dana works at Zephyr.", "Dana moved to Borealis."),
     ("Vexa is headquartered in Rome.", "Vexa moved its headquarters to Oslo."),
     ("Vexa sitzt in Rom.", "Vexa hat seinen Hauptsitz nach Oslo verlegt."),
     ("Der Status von Projekt Umbra ist aktiv.", "Der Status von Projekt Umbra ist beendet."),
@@ -85,6 +100,14 @@ _UPDATES = [
     ("The billing service is owned by the payments team.", "The owner of the billing service is @dana."),
     ("The version of the API is 2.3.", "The version of the API is 2.4."),
     ("The CEO of Zephyr is Ana Roth.", "Ludwig van Beek is the CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Ana Roth was replaced by Tom Beck as the CEO of Zephyr last week."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck took over from Ana Roth as CEO of Zephyr."),
+    ("The CEO of Zephyr is Ana Roth.", "Tom Beck took over as CEO of Zephyr."),
+    ("The billing service is owned by the payments team.", "Team Heron replaced the payments team as owner of the billing service."),
+    ("Der CEO von Zephyr ist Ana Roth.", "Tom Beck löst Ana Roth als CEO von Zephyr ab."),
+    ("Der CEO von Zephyr ist Ana Roth.", "Tom Beck hat Ana Roth gestern als CEO von Zephyr abgelöst."),
+    ("Tom Beck replaced Ana Roth as CEO of Zephyr.", "Mira Holt is the CEO of Zephyr."),
     ("The status of Project Umbra is active.", "The status of Project Umbra is on hold."),
     ("Der Status von Projekt Umbra ist aktiv.", "Der Status von Projekt Umbra ist in Prüfung."),
     ("The owner of the billing service is Team Falcon.", "The owner of the billing service changed to Team Heron."),
@@ -95,6 +118,11 @@ _UPDATES = [
     ("The deadline of Orla is Friday at noon.", "The deadline of Orla moved to Monday at noon."),
     ("The status of Project Umbra is active.", "Dana changed the status of Project Umbra to cancelled."),
 ]
+# About anything else: what changed, and what only sounds like it.
+_ANYTHING = yaml.safe_load((Path(__file__).parents[1] / "eval" / "replacing.yaml").read_text())
+_CHANGES = [tuple(pair) for pair in _ANYTHING["updates"]]
+_UNSETTLED = [tuple(pair) for pair in _ANYTHING["unsettled"]]
+_NOT_THE_SAME = [tuple(pair) for pair in _ANYTHING["different"]]
 _STATED = [
     ("The owner of the billing service is Team Falcon.", "owner", "billing service", "Team Falcon"),
     ("The billing service is owned by Team Falcon.", "owner", "billing service", "Team Falcon"),
@@ -121,14 +149,51 @@ _NOT_STATED = [
 ]
 
 
-@pytest.mark.parametrize(("old", "new"), _LISTS)
+@pytest.mark.parametrize(("old", "new"), _LISTS + _NOT_THE_SAME + _UNSETTLED)
 def test_what_may_be_a_list_needs_a_person(old, new):
     assert not leaves_no_doubt(new, old)
 
 
-@pytest.mark.parametrize(("old", "new"), _UPDATES)
+@pytest.mark.parametrize(("old", "new"), _UPDATES + _CHANGES)
 def test_a_clear_update_does_not(old, new):
     assert leaves_no_doubt(new, old)
+
+
+@pytest.mark.parametrize(("old", "new"), _CHANGES + _UNSETTLED)
+def test_the_older_one_is_found_by_its_wording(old, new):
+    """Whatever a model recognised in the two. Without this, nobody would even ask."""
+    assert any(word in old.lower() for word in telling_words(new)) and may_outdate(new, old)
+
+
+@pytest.mark.parametrize(("new", "old"), [
+    # Two people, two projects, in the same words.
+    ("Ingrid Adeyemi is Nexora's lead for cost optimization, working out of the Porto office.", "Leonie Holloway is Nexora's lead for drift monitoring, working out of the Oslo office."),
+    ("The demand forecasting project for Sundial is led by Mateo.", "The equipment maintenance project for Cascade is led by Bjorn."),
+    ("Mira Koch leads the Atlas project.", "Jana Vogt leads the Umbra project."),
+    ("Ingrid Adeyemi is Nexora's lead for data in Porto.", "Ingrid Halloran is Nexora's lead for data in Porto."),
+    ("The triage project for Vantage is led by Leonie Holloway.", "Leonie Holloway is the lead for drift monitoring for vision systems."),
+    # Nobody knows what "it" is, and a piece says nothing about anyone.
+    ("is led by Greta Quinn", "is led by Imani Holloway"),
+    ("and was greenlit with a budget of 1,160,000", "and was greenlit with a budget of 1,270,000"),
+    ("It is the only engagement for Ironwood.", "It is the only engagement for Sundial."),
+    ("They are the point of contact for annotation quality.", "They are the point of contact for drift monitoring."),
+    ("working out of the Kigali office under badge 8113", "working out of the Porto office under badge 6201"),
+    ("Reviewed by Jin.", "Reviewed by Marcus."),
+    # What somebody did stays done.
+    ("Sara merged PR 231 into the shop.", "Sara merged PR 216 into the shop."),
+    ("Jana hat den Fehler in der Suche behoben.", "Jana hat den Fehler im Export behoben."),
+    ("The canteen closes at 2 pm.", "The canteen closes at 2 pm."),
+])
+def test_two_different_things_in_the_same_words_are_not_compared(new, old):
+    assert not may_outdate(new, old) and not may_outdate(old, new)
+
+
+@pytest.mark.parametrize(("text", "alone"), [
+    ("This project uses pnpm.", True), ("This is the only one.", False), ("There is no minimum order.", True),
+    ("Shipping takes 5 days.", True), ("We review pull requests.", True), ("Their contact is Dana.", False),
+])
+def test_whether_a_sentence_says_what_it_is_about(text, alone):
+    assert stands_alone(text) is alone
 
 
 @pytest.mark.parametrize(("text", "attribute", "thing", "value"), _STATED)
@@ -146,38 +211,40 @@ def test_what_cannot_be_read_is_not_guessed(text):
 def test_reading_takes_no_time():
     """Every candidate is read, and a sentence can be anything."""
     started = time.perf_counter()
-    for text in ("a " * 149, "the owner of " * 23, "is the status of x " * 15, "x moved its status to " * 13, "a" * 300, "'s " * 100, "is " * 100):
+    for text in ("a " * 149, "the owner of " * 23, "is the status of x " * 15, "x moved its status to " * 13, "a" * 300, "'s " * 100, "is " * 100, "x replaced y as " * 18):
         states(text)
         leaves_no_doubt(text * 50, text)
-        states_the_present(text * 50)
+        leaves_no_doubt(text[:480], text[:480])
     assert time.perf_counter() - started < 2
 
 
-async def test_a_plainly_stated_attribute_needs_no_model_to_be_recognised(monkeypatch):
-    async def refuse(prompt):
-        raise AssertionError("asked the model")
-
-    monkeypatch.setattr(supersession, "_llm_json", refuse)
-    for _, new in _UPDATES[:5]:
-        assert await supersession._is_state_update(new), new
-
-
-@pytest.mark.parametrize(("text", "asks"), [
-    ("Vexa moved its headquarters to Oslo.", False),
-    ("Vexa hat seinen Hauptsitz nach Oslo verlegt.", False),
-    ("Dana changed the status of Project Umbra to cancelled.", False),
-    # Told about long ago, not certain, or not about one of the attributes.
-    ("Vexa moved its headquarters to Oslo in 2010.", True),
-    ("Vexa almost moved its headquarters to Oslo.", True),
-    ("Vexa moved its spring party to Oslo.", True),
+@pytest.mark.parametrize(("old", "new"), [
+    ("The on-call shift lasts one week.", "On-call shifts were shortened to three days."),
+    ("We ship the desktop app with Electron.", "We replaced Electron with Tauri for the desktop app."),
+    ("Our error tracker is Sentry.", "We dropped Sentry and use GlitchTip as our error tracker."),
+    ("Wir verschicken Rechnungen per Post.", "Wir verschicken Rechnungen per E-Mail."),
+    ("Der Newsletter erscheint monatlich.", "Der Newsletter erscheint jetzt wöchentlich."),
+    ("The API key is rotated every 90 days.", "The API key is rotated every 30 days."),
 ])
-async def test_a_change_of_an_attribute_is_not_taken_for_an_event(monkeypatch, text, asks):
-    asked = []
+def test_one_changed_value_is_worth_a_question(old, new):
+    assert may_outdate(new, old)
 
-    async def an_event(prompt):
-        asked.append(prompt)
-        return '{"is_state": false}'
 
-    monkeypatch.setattr(supersession, "_llm_json", an_event)
-    assert await supersession._is_state_update(text) is not asks
-    assert bool(asked) is asks
+@pytest.mark.parametrize(("old", "new"), _ANYTHING["told"])
+def test_other_ways_to_say_that_something_changed_are_noticed(old, new):
+    assert may_outdate(new, old)
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    # The same words, and nothing that changed.
+    ("Priya has worked at Vexa since 2021.", "Olivia has worked at Vexa since 2019."),
+    ("Omar has led the web team since June.", "Lea has led the data team since May."),
+    ("Seit Juni leitet Omar das Webteam.", "Seit Mai leitet Lea das Datenteam."),
+    ("The build runs on Jenkins.", "The build failed again."),
+    ("Mira flew to Rome in March.", "Mira is back in Oslo again."),
+    ("Tess likes tea.", "Tess left the company."),
+    ("Sprint 13 has 20 tickets.", "Sprint 14 has a new goal: fewer bugs."),
+    ("The new server has 64 GB.", "The old Zebra server is gone."),
+])
+def test_the_same_words_do_not_always_mean_a_change(old, new):
+    assert not may_outdate(new, old)

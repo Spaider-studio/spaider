@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from typing import Optional
 
@@ -19,7 +20,6 @@ from app.core.throttled_log import warn_throttled
 from app.models.requests import CypherQueryRequest, QueryRequest, TraverseRequest
 from app.models.schemas import GraphPayload, QueryResult
 from app.services.graph_service import get_graph_service
-from app.services.learning import node_clearance
 from app.services.query_service import QueryDeadlineExceeded
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ async def query_nl(
     # Replay: record query start
     _fire_replay_event(
         workflow_id, request.agent_id, "query_received",
-        {"question_length": len(request.question)},
+        {"question_length": len(request.question), "actor_id": auth.id},
     )
 
     try:
@@ -206,10 +206,6 @@ async def query_nl(
             {
                 "question_length": len(request.question),
                 "answer_length": len(svc_result.answer or ""),
-                # An auditor's clearance is not checked, so only public answers are kept.
-                "answer": (svc_result.answer or "")[:2000]
-                if all(node_clearance(n) <= 1 for n in svc_result.subgraph.nodes)
-                else None,
                 "nodes_in_result": len(svc_result.subgraph.nodes),
                 "edges_in_result": len(svc_result.subgraph.edges),
                 "latency_ms": round(latency_ms, 2),
@@ -227,6 +223,7 @@ async def query_nl(
             re_query_happened=getattr(svc_result, "re_query_happened", False),
             confidence_score=getattr(svc_result, "confidence_score", 1.0),
             verifier_feedback=getattr(svc_result, "verifier_feedback", None),
+            complete=getattr(svc_result, "complete", None),
             token_usage=token_usage,
         )
     except QueryDeadlineExceeded:
@@ -319,6 +316,12 @@ async def traverse(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+def _sse(text: str) -> str:
+    """One server-sent event. An empty line would end it, and lose what follows."""
+    lines = re.split(r"\r\n|\r|\n", text)
+    return "".join(f"data: {line}\n" for line in lines) + "\n"
+
+
 @router.post("/stream")
 async def stream_query(
     request: QueryRequest,
@@ -333,6 +336,9 @@ async def stream_query(
     SSE format:
         data: <token>\\n\\n
         data: [DONE]\\n\\n
+
+    A line break inside a token starts another `data:` line of the same event, as the
+    standard has it. Join these lines with a line break.
     """
     await authorize(auth, request.agent_id, Action.READ)
     query_service = _get_query_service()
@@ -350,10 +356,10 @@ async def stream_query(
                 if isinstance(token, dict):
                     yield f"event: meta\ndata: {json.dumps(token)}\n\n"
                 else:
-                    yield f"data: {token}\n\n"
+                    yield _sse(token)
         except Exception as exc:
             logger.exception("Streaming query error: %s", exc)
-            yield f"data: [ERROR] {exc}\n\n"
+            yield _sse(f"[ERROR] {exc}")
         finally:
             yield "data: [DONE]\n\n"
 

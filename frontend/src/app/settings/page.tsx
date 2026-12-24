@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getAgents, deleteAgent } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { deleteAgent } from "@/lib/api";
+import { NeedsOrgRight } from "@/components/shared/NeedsRight";
+import { useGraph } from "@/hooks/useGraph";
 import type { Agent } from "@/lib/types";
 import { backendUrl } from "@/lib/constants";
 import {
@@ -16,10 +18,12 @@ import {
   ChevronRight,
   Brain,
   Activity,
+  KeyRound,
 } from "lucide-react";
 import { useToast } from "@/components/shared/Toast";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
+import OwnKey from "@/components/shared/OwnKey";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 import SystemSettingsToggle from "@/components/shared/SystemSettingsToggle";
@@ -27,43 +31,41 @@ import ServiceConnectivityPanel from "@/components/shared/ServiceConnectivityPan
 
 export default function SettingsPage() {
   const { toast } = useToast();
-  const [version, setVersion] = useState("…");
+  // null while it is asked, empty if there is no answer.
+  const [health, setHealth] = useState<Health | null>(null);
 
   useEffect(() => {
     fetch("/api/health")
       .then((res) => res.json())
-      .then((health) => setVersion(health.version ?? "unknown"))
-      .catch(() => setVersion("unknown"));
+      .then((found: Health) => setHealth(found.version ? found : {}))
+      .catch(() => setHealth({}));
   }, []);
 
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const { agents: readable, agentsLoaded, loadAgents: reload } = useGraph();
+  const agents = readable.filter((agent) => agent.actions?.includes("kb.manage") ?? true);
   const [loadingAgents, setLoadingAgents] = useState(false);
-  const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Agent | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  async function loadAgents() {
+  const loadAgents = useCallback(async () => {
     setLoadingAgents(true);
-    try {
-      const data = await getAgents();
-      setAgents(data);
-      setAgentsLoaded(true);
-    } catch {
-      toast("Failed to load agents", "error");
-    } finally {
-      setLoadingAgents(false);
-    }
-  }
+    await reload(true);
+    setLoadingAgents(false);
+  }, [reload]);
+
+  useEffect(() => {
+    void loadAgents();
+  }, [loadAgents]);
 
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
       await deleteAgent(deleteTarget.id);
-      setAgents((prev) => prev.filter((a) => a.id !== deleteTarget.id));
       toast(`Agent "${deleteTarget.name}" and all its data erased`, "success");
-    } catch {
-      toast("Erasure failed", "error");
+      await reload(true);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Erasure failed", "error");
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
@@ -82,25 +84,24 @@ export default function SettingsPage() {
             <div className="mb-8">
               <h1 className="text-2xl font-bold text-[#E4E4E7] mb-1">Settings</h1>
               <p className="text-sm text-[#A1A1AA]">
-                Configure your SpAIder instance and manage compliance
+                See how this server runs, and erase what should not be kept
               </p>
             </div>
 
             {/* About */}
             <Section title="About" icon={<Info className="w-4 h-4" />}>
               <div className="grid grid-cols-2 gap-4">
-                {[
-                  { label: "Application", value: "SpAIder" },
-                  { label: "Version", value: version },
-                  { label: "Backend", value: "FastAPI + Neo4j" },
-                  { label: "Streaming", value: "Apache Kafka" },
-                ].map((item) => (
+                {about(health).map((item) => (
                   <div key={item.label} className="flex flex-col gap-0.5">
                     <span className="text-xs text-[#8B93A3]">{item.label}</span>
                     <span className="text-sm text-[#E4E4E7] font-mono">{item.value}</span>
                   </div>
                 ))}
               </div>
+            </Section>
+
+            <Section title="Your key" icon={<KeyRound className="w-4 h-4" />}>
+              <OwnKey />
             </Section>
 
             {/* Service Connectivity */}
@@ -114,7 +115,11 @@ export default function SettingsPage() {
                 <ConfigRow
                   label="API Endpoint"
                   value={backendUrl()}
-                  hint="Set NEXT_PUBLIC_BACKEND_URL when the Studio is built to change it"
+                  hint={
+                    backendUrl().startsWith("/")
+                      ? "The API serves this Studio on its own address"
+                      : "Set NEXT_PUBLIC_BACKEND_URL when the Studio is built to change it"
+                  }
                 />
               </div>
               <a
@@ -129,23 +134,22 @@ export default function SettingsPage() {
 
             {/* GDPR */}
             <Section
-              title="GDPR Compliance"
+              title="Erase data (GDPR)"
               icon={<Shield className="w-4 h-4" />}
-              badge={
-                <span className="text-[10px] px-1.5 py-0.5 bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/20 rounded-full">
-                  Compliant
-                </span>
-              }
             >
               <div className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg p-4 mb-4">
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-4 h-4 text-[#F59E0B] flex-shrink-0 mt-0.5" />
                   <p className="text-xs text-[#A1A1AA] leading-relaxed">
-                    The <strong className="text-[#E4E4E7]">Right-to-Erasure</strong> feature permanently
-                    deletes an agent&apos;s entire knowledge graph including all nodes, edges, and
-                    embeddings. This action is{" "}
-                    <strong className="text-[#E4E4E7]">irreversible</strong> and logged for audit
-                    purposes.
+                    This deletes an agent with everything stored for it: facts, original texts, proposals, datasets,
+                    keys and its audit log. It <strong className="text-[#E4E4E7]">cannot be undone</strong>. One
+                    entry stays that says when it was erased and by whom, without content.
+                    <br />
+                    Not reached from here: backups and exports, knowledge another agent copied, what was sent to a
+                    language model or training provider
+                    {health?.services?.kafka && health.services.kafka !== "disabled" &&
+                      ", and messages in Kafka, which it drops after its retention time (7 days by default)"}
+                    .
                   </p>
                 </div>
               </div>
@@ -159,22 +163,18 @@ export default function SettingsPage() {
                     className="flex items-center gap-1.5 text-xs text-[#8B93A3] hover:text-[#A1A1AA] transition-colors disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${loadingAgents ? "animate-spin" : ""}`} />
-                    Load agents
+                    Refresh
                   </button>
                 </div>
 
-                {!agentsLoaded ? (
-                  <p className="text-xs text-[#8B93A3] italic">
-                    Click &quot;Load agents&quot; to see erasure options
-                  </p>
-                ) : loadingAgents ? (
+                {!agentsLoaded || loadingAgents ? (
                   <div className="flex justify-center py-4">
                     <LoadingSpinner size="sm" />
                   </div>
                 ) : agents.length === 0 ? (
                   <div className="flex items-center gap-2 py-3 text-xs text-[#8B93A3]">
                     <Bot className="w-4 h-4" />
-                    No agents registered
+                    {readable.length === 0 ? "No agents registered" : "Only stewards can erase an agent"}
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2">
@@ -206,18 +206,18 @@ export default function SettingsPage() {
 
             {/* Autonomous Systems */}
             <Section title="Autonomous Systems" icon={<Brain className="w-4 h-4" />}>
-              <SystemSettingsToggle />
+              <NeedsOrgRight right="org.admin">
+                <SystemSettingsToggle />
+              </NeedsOrgRight>
             </Section>
 
             {/* Keyboard shortcuts */}
             <Section title="Keyboard Shortcuts" icon={<ChevronRight className="w-4 h-4" />}>
               <div className="flex flex-col gap-0">
                 {[
-                  { key: "⌘K", description: "Open command palette" },
-                  { key: "⌘/", description: "Focus search" },
-                  { key: "Esc", description: "Clear selection / close panels" },
+                  { key: "⌘K / Ctrl+K", description: "Open command palette" },
+                  { key: "Esc", description: "Close the command palette or a dialog" },
                   { key: "Enter", description: "Submit query" },
-                  { key: "⌘R", description: "Refresh graph" },
                 ].map((s, i, arr) => (
                   <div
                     key={s.key}
@@ -243,7 +243,7 @@ export default function SettingsPage() {
           if (!open && !deleting) setDeleteTarget(null);
         }}
         title={`Erase all data for "${deleteTarget?.name}"?`}
-        description={`This will permanently delete all nodes, edges, and embeddings for agent "${deleteTarget?.id}". An audit record will be created. This cannot be undone.`}
+        description="Everything stored for this agent is deleted, and its keys stop working. This cannot be undone."
         confirmLabel="Erase All Data"
         onConfirm={handleDelete}
         destructive
@@ -253,15 +253,38 @@ export default function SettingsPage() {
   );
 }
 
+interface Health {
+  version?: string;
+  runtime?: string;
+  services?: Record<string, string>;
+}
+
+/** What the server says about itself. A service that is switched off is replaced by something named here. */
+function about(health: Health | null): { label: string; value: string }[] {
+  const waiting = health === null ? "…" : "unknown";
+  const service = (key: string, used: string, instead: string) => {
+    const state = health?.services?.[key];
+    if (!state) return waiting;
+    return state === "disabled" ? instead : state === "unavailable" ? `${used} (not reachable)` : used;
+  };
+  const runtime: Record<string, string> = { container: "In a container", native: "Directly on this machine" };
+  return [
+    { label: "Version", value: health?.version ?? waiting },
+    { label: "Runs", value: runtime[health?.runtime ?? ""] ?? waiting },
+    { label: "Knowledge", value: service("neo4j", "Neo4j", waiting) },
+    { label: "Short-term data", value: service("redis", "Redis", "In the API, without Redis") },
+    { label: "Queue", value: service("kafka", "Apache Kafka", "In the API, without Kafka") },
+    { label: "Audit log and usage", value: service("clickhouse", "ClickHouse", "In Neo4j, without ClickHouse") },
+  ];
+}
+
 function Section({
   title,
   icon,
-  badge,
   children,
 }: {
   title: string;
   icon: React.ReactNode;
-  badge?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -269,7 +292,6 @@ function Section({
       <div className="flex items-center gap-2 px-5 py-3 border-b border-[#2A2A35] bg-[#0D0D15]">
         <span className="text-[#8B93A3]">{icon}</span>
         <span className="text-sm font-semibold text-[#E4E4E7]">{title}</span>
-        {badge}
       </div>
       <div className="p-5">{children}</div>
     </div>

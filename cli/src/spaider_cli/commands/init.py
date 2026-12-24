@@ -1,13 +1,14 @@
 """``spaider init`` — first-time install wizard.
 
-Takes a fresh checkout from "git clone" to "working Studio + MCP-integrated
-Claude Code" in one command. The interactive prompts can be skipped via
-flags so the wizard is automation-friendly.
+Takes a machine from "uv tool install spaider-cli" to a running Studio and a
+connected Claude Code in one command. The questions can be answered with
+flags, so it also runs in scripts.
 
 Order of operations:
 
-1. Check Docker (CLI present + daemon running). With ``--native`` everything
-   runs without it, from ``~/.spaider/native``, and no checkout is needed.
+1. Choose how it runs. Without a checkout: directly on this machine, from
+   ``~/.spaider/native``, without Docker. In a checkout: with Docker, built from
+   it. ``--native`` and ``--docker`` decide it by hand.
 2. Prompt for LLM provider + API key; validate the key with a real probe.
 3. Generate the secrets the user shouldn't have to type (connector key,
    Neo4j password, token for the first login).
@@ -22,19 +23,21 @@ Order of operations:
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt
+from rich.prompt import Confirm, Prompt
 
 from spaider_cli.commands import ops
+from spaider_cli.commands import studio as studio_cmd
 from spaider_cli.commands.review import Mode as ReviewMode
 from spaider_cli.lib import api as api_client
 from spaider_cli.lib import client as http_client
-from spaider_cli.lib import clientkeys, logins
+from spaider_cli.lib import clientkeys, logins, stack
 from spaider_cli.lib import config as config_lib
 from spaider_cli.lib import docker as docker_lib
 from spaider_cli.lib import env as env_lib
@@ -83,11 +86,11 @@ def run(
         "--agent",
         help="Override the auto-generated agent name (default: dev-${USER}).",
     ),
-    without_docker: bool = typer.Option(
-        False,
-        "--native",
-        help="Run Neo4j and the API directly, without Docker. Linux and macOS. Starts empty: "
-        "a SpAIder in Docker keeps its own data, and its key is kept as well.",
+    without_docker: bool | None = typer.Option(
+        None,
+        "--native/--docker",
+        help="Run Neo4j and the API directly (Linux and macOS), or in Docker. Default: directly, but with Docker "
+        "in a checkout. A new one starts empty: each keeps its own data, and the key of the other one is kept as well.",
     ),
     review: ReviewMode | None = typer.Option(
         None, "--review", help="Whose new statements wait for your approval. Change it later: spaider review mode."
@@ -103,7 +106,10 @@ def run(
         )
     )
 
-    # 1. Docker
+    # 1. How it runs
+    checkout = (repo / ".env.example").exists()
+    if without_docker is None:
+        without_docker = not checkout and native_lib.obstacle() is None
     if without_docker:
         console.print("\n[bold][1/6] Checking this machine[/]")
         try:
@@ -132,8 +138,15 @@ def run(
         bootstrap_token = native_lib.settings()["SPAIDER_BOOTSTRAP_TOKEN"]
         started = True
     else:
-        bootstrap_token = _start_with_docker(repo, provider_overrides, skip_docker)
+        if not checkout:
+            # The stack that comes with this command, from the images of its release.
+            repo = stack.stack_home()
+            stack.unpack(repo)
+            provider_overrides |= {"COMPOSE_PROFILES": "lite", "SPAIDER_VERSION": native_lib.SERVER_VERSION}
+        bootstrap_token = _start_with_docker(repo, provider_overrides, skip_docker, build=checkout)
         started = not skip_docker
+        if started:
+            stack.remember(repo)
 
     if started:
         _log_in(bootstrap_token, without_docker)
@@ -147,18 +160,18 @@ def run(
     except api_client.SpaiderApiError as exc:
         err_console.print(f"  [red]✗[/] agent provisioning failed: {exc}")
         raise typer.Exit(code=1)
-    # An existing agent keeps its key: other places may hold it.
-    agent_key = "" if existing else agent.api_key or ""
     console.print(f"  [green]✓[/] agent ready (id={agent.id})")
     config_lib.save(agent_id=agent.id)
+    if review is None and sys.stdin.isatty() and not existing:
+        console.print("\n  Agents write down what they learn. You can decide what counts before anyone hears it.")
+        review = ReviewMode.contributors if Confirm.ask("  Should they wait for your approval?", default=True) else None
     if review is not None:
         http_client.request("PUT", "/reviews/mode", params={"agent_id": agent.id}, json={"mode": review.value})
         console.print(f"  [green]✓[/] review mode: {review.value}")
 
-    studio = started and not without_docker
     if skip_mcp:
         console.print("\n[dim]Skipping MCP install (--skip-mcp).[/]")
-        _print_success_summary(agent_name=resolved_agent, agent_key=agent_key, mcp_done=False, studio=studio)
+        _finish(mcp_done=False)
         return
 
     console.print("\n[bold]Installing MCP into Claude Code[/]")
@@ -170,7 +183,7 @@ def run(
     console.print(f"  [green]✓[/] {report.config_path}")
     console.print(f"  [green]✓[/] {report.skill_path}")
 
-    _print_success_summary(agent_name=resolved_agent, agent_key=agent_key, mcp_done=True, studio=studio)
+    _finish(mcp_done=True)
 
 
 def _log_in(bootstrap_token: str, native: bool) -> None:
@@ -205,7 +218,10 @@ def _log_in(bootstrap_token: str, native: bool) -> None:
         back = "spaider up" if base == here else f"spaider login --url {base}"
         console.print(
             f"  [yellow]![/] This is a new, empty SpAIder. The key of your other one is kept in {kept}.\n"
-            f"    To use that one again: [bold]{back}[/]. To move its data here: spaider export, then spaider import."
+            f"    To use that one again: [bold]{back}[/]\n"
+            "    To move one knowledge base here: spaider export, then spaider import\n"
+            "    To move everything, with accounts and reviews: "
+            "https://github.com/Spaider-studio/spaider/blob/main/docs/upgrading.md"
         )
 
 
@@ -228,7 +244,7 @@ def _require_docker() -> None:
     console.print("  [green]✓[/] Docker CLI present + daemon running")
 
 
-def _start_with_docker(repo: Path, provider_overrides: dict[str, str], skip_docker: bool) -> str:
+def _start_with_docker(repo: Path, provider_overrides: dict[str, str], skip_docker: bool, build: bool) -> str:
     """Steps 3 to 5. Returns the token that creates the owner."""
 
     # 3. Secrets
@@ -251,6 +267,10 @@ def _start_with_docker(repo: Path, provider_overrides: dict[str, str], skip_dock
 
     bootstrap_token, bootstrap_kept = _keep_or_generate("SPAIDER_BOOTSTRAP_TOKEN", env_lib.generate_bootstrap_token)
     connector_key, ck_kept = _keep_or_generate("CONNECTOR_SECRET_KEY", env_lib.generate_connector_key)
+    if problem := env_lib.neo4j_password_problem(existing.get("NEO4J_PASSWORD", "").strip()):
+        # It never started with this one, so no database was made with it, either.
+        console.print(f"  [yellow]![/] {problem} It gets a new one.")
+        existing["NEO4J_PASSWORD"] = ""
     neo4j_pw, neo_kept = _keep_or_generate("NEO4J_PASSWORD", env_lib.generate_neo4j_password)
     if bootstrap_kept or ck_kept or neo_kept:
         console.print("  [green]✓[/] Reused existing secrets where present (re-run safe)")
@@ -283,10 +303,10 @@ def _start_with_docker(repo: Path, provider_overrides: dict[str, str], skip_dock
         console.print("\n[bold][5/6] Stack startup[/]  [dim](skipped via --skip-docker)[/]")
     else:
         console.print(
-            "\n[bold][5/6] Building and starting the stack[/]  "
-            "[dim](the first build takes several minutes)[/]"
+            f"\n[bold][5/6] {'Building and starting' if build else 'Downloading and starting'} the stack[/]  "
+            "[dim](several minutes the first time)[/]"
         )
-        compose = docker_lib.compose_up(repo)
+        compose = docker_lib.compose_up(repo, build)
         if not compose.ok:
             err_console.print(
                 f"  [red]✗[/] docker compose up failed (rc={compose.returncode}):\n"
@@ -476,24 +496,11 @@ def _default_agent_name() -> str:
     return f"dev-{user}"
 
 
-def _print_success_summary(*, agent_name: str, agent_key: str, mcp_done: bool, studio: bool) -> None:
-    body = "\n[bold green]SpAIder is ready.[/]\n\n"
-    if studio:
-        body += "  Studio    : [link=http://localhost:3000]http://localhost:3000[/link]\n"
-    body += f"  Agent     : [bold]{agent_name}[/]\n"
-    if agent_key:
-        body += f"  API key   : [bold yellow]{agent_key}[/]\n"
-    body += "  Review    : [bold]spaider review mode contributors[/] makes agents ask before they remember\n"
+def _finish(*, mcp_done: bool) -> None:
+    """One clear next step. The Studio shows the rest."""
+    console.print("\n[bold green]SpAIder is ready.[/]")
     if mcp_done:
-        body += (
-            "\n  [yellow]Restart Claude Code[/] so it picks up the new MCP server "
-            "and skill file.\n"
-            "  After restart, ask Claude something like \"what do you remember about "
-            "this project?\" — it should reach for [bold]spaider.list_recent[/] automatically.\n"
-        )
-    else:
-        body += (
-            "\n  [dim]Run [bold]spaider mcp install[/] when you're ready to wire "
-            "SpAIder into Claude Code.[/]\n"
-        )
-    console.print(body)
+        console.print("Restart Claude Code once, so that it finds SpAIder.")
+    console.print("\nNext, open the Studio. It takes you through the first steps:\n\n  [bold]spaider studio[/]\n")
+    if sys.stdin.isatty() and Confirm.ask("Open it now?", default=True):
+        studio_cmd.studio(page=None, show=False)

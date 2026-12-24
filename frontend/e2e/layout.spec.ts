@@ -9,7 +9,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { login } from "./rig";
 
-const PAGES = ["/studio", "/multiverse", "/agents", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/audit", "/settings"];
+const PAGES = ["/studio", "/multiverse", "/agents", "/reviews", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/usage", "/audit", "/settings"];
 
 // Findings recorded when the check was added. Fix the cause, then lower the number.
 // Kinds of serious or critical finding allowed per page. Nothing is allowed: every page was
@@ -34,7 +34,7 @@ for (const width of [1440, 1024, 768, 375]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
 
-    for (const route of ["/agents", "/members", "/sharing", "/audit", "/settings", "/train"]) {
+    for (const route of ["/agents", "/reviews", "/members", "/sharing", "/usage", "/audit", "/settings", "/train"]) {
       test(`${route} does not scroll sideways`, async ({ page }) => {
         await login(page, "owner");
         await page.goto(route);
@@ -50,10 +50,9 @@ for (const width of [1440, 1024, 768, 375]) {
 test("a long knowledge base name does not break the header or the list", async ({ page }) => {
   await login(page, "owner");
   await page.goto("/members");
-  await page
-    .getByLabel("Knowledge base", { exact: true })
-    .selectOption({ label: "rig-with-a-very-long-name-that-should-wrap-or-truncate-in-every-table-and-dropdown" });
-  await page.waitForLoadState("networkidle");
+  const name = "rig-with-a-very-long-name-that-should-wrap-or-truncate-in-every-table-and-dropdown";
+  await page.getByLabel("Knowledge base", { exact: true }).selectOption({ label: name });
+  await expect(page.getByRole("list", { name: "Who has access" })).toBeVisible();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);

@@ -1,5 +1,5 @@
 """
-Delete API endpoints: GDPR-compliant node deletion with audit logging.
+A single node: read it, or delete it for good with an entry in the audit log.
 """
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
+from app.core.clickhouse import erase_answers
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
-from app.models.responses import DeleteNodeResponse
+from app.models.responses import DeleteNodeResponse, NodeResponse
 from app.services.audit_store import AuditStore
 from app.services.retirement import Erased, erase_fact, reembed, remaining_mentions
 
@@ -45,6 +46,26 @@ async def _reembed(driver, kb: str, entity_ids: list[str]) -> None:
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
+
+@router.get("/{node_id}", response_model=NodeResponse)
+async def get_node(
+    node_id: str,
+    agent_id: Optional[str] = Query(default=None, description="KB that owns the node; defaults to the key's KB."),
+    auth: Principal = Depends(get_principal),
+):
+    """
+    One node of a knowledge base. A fact that was replaced has `superseded: true`.
+
+    A node above your clearance is answered like one that does not exist.
+    """
+    kb = resolve_kb(auth, agent_id)
+    if kb is not None:
+        await authorize(auth, kb, Action.READ)
+    node = await _get_graph_service().get_node_by_id(node_id, agent_id=kb)
+    if node is None or int(node.properties.get("clearance_level") or 1) > auth.clearance_level:
+        raise HTTPException(status_code=404, detail=f"Node '{node_id}' not found")
+    return NodeResponse(**node.model_dump(include=set(NodeResponse.model_fields)))
 
 
 @router.delete("/{node_id}", response_model=DeleteNodeResponse)
@@ -82,6 +103,17 @@ async def delete_node(
         raise HTTPException(status_code=403, detail="Not permitted on this knowledge base.")
     await authorize(auth, node.agent_id, Action.EDIT)
 
+    # Older audit entries quote answers, and an answer may quote the fact.
+    if node.type == "FACT" and (text := (node.description or node.label or "").strip()):
+        try:
+            await erase_answers(node.agent_id, text)
+        except Exception as exc:  # noqa: BLE001 — nothing was deleted so far, so it can simply be tried again
+            logger.error("ClickHouse did not erase answers with node %s: %s", node_id, exc)
+            raise HTTPException(
+                status_code=503, detail="The audit store is unavailable, so nothing was deleted. Try again."
+            )
+        await AuditStore(graph._driver).erase_answers(node.agent_id, text)
+
     # Perform cascade delete. delete_node_cascade returns a DeleteResult
     # object; extract the edge count as an int so it serialises into the
     # audit log, the log line, and the response model (passing the object
@@ -94,9 +126,6 @@ async def delete_node(
             erased = await erase_fact(graph._driver, node.agent_id, node_id)
         result = await graph.delete_node_cascade(node_id, agent_id=node.agent_id)
         deleted_edges = int(getattr(result, "deleted_edges", result) or 0) + erased.edges
-    except AttributeError:
-        # Fallback to existing delete_node method if delete_node_cascade not yet implemented
-        deleted_edges = int(await graph.delete_node(node_id) or 0)
     except Exception as exc:
         logger.exception("Error deleting node %s: %s", node_id, exc)
         raise HTTPException(status_code=500, detail=str(exc))

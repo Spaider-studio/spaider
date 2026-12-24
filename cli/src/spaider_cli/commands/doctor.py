@@ -36,6 +36,7 @@ from spaider_cli.lib import api as api_client
 from spaider_cli.lib import clients as clients_lib
 from spaider_cli.lib import config as config_lib
 from spaider_cli.lib import docker as docker_lib
+from spaider_cli.lib import env as env_lib
 from spaider_cli.lib import llm as llm_lib
 from spaider_cli.lib import mcp as mcp_lib
 from spaider_cli.lib import native as native_lib
@@ -99,6 +100,9 @@ def check_env_file(repo: Path) -> CheckResult:
             ".env file",
             f"missing at {env_path}. Run `spaider init` or `cp .env.example .env`.",
         )
+    values = env_lib.parse_env_text(env_path.read_text(encoding="utf-8"))
+    if problem := env_lib.neo4j_password_problem(values.get("NEO4J_PASSWORD")):
+        return _fail(".env file", f"{problem} Run `spaider init` again, which replaces it.")
     return _ok(".env file", str(env_path))
 
 
@@ -106,8 +110,6 @@ def check_llm_key(repo: Path) -> CheckResult:
     env_path = repo / ".env"
     if not env_path.exists():
         return _warn("LLM_API_KEY", "skipped: .env not present yet.")
-    from spaider_cli.lib import env as env_lib
-
     parsed = env_lib.parse_env_text(env_path.read_text(encoding="utf-8"))
     provider = parsed.get("LLM_PROVIDER", "").strip() or "openai"
     if provider == "ollama":

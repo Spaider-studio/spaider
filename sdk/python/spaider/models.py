@@ -4,7 +4,9 @@ Pydantic models for SpAIder SDK — mirrors backend response schemas (simplified
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,6 +23,7 @@ class Node(BaseModel):
     description: Optional[str] = Field(default=None, description="Long-form text (FACT nodes)")
     properties: dict[str, Any] = Field(default_factory=dict)
     agent_id: Optional[str] = None
+    superseded: bool = Field(default=False, description="A later fact replaced this one")
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -28,20 +31,19 @@ class Node(BaseModel):
 class Edge(BaseModel):
     """A directed relationship between two nodes.
 
-    The API serialises edges differently per endpoint: ``GET /graph`` returns
-    the node *labels* as ``source``/``target``; the ``/query`` subgraph returns
-    the full edge with ``source_id``/``target_id``. All four are accepted and
-    unused ones stay ``None`` — so one model parses every endpoint's shape.
+    ``source_id`` and ``target_id`` are the ids of the two nodes. In a whole graph
+    ``source`` and ``target`` are the same ids; in the ``subgraph`` of an answer
+    they are ``None`` or the nodes' labels.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     id: str = Field(..., description="UUID of the edge")
     relation: str = Field(..., description="Relationship type, e.g. 'WORKS_AT'")
-    source: Optional[str] = Field(default=None, description="Source node label (graph endpoint)")
-    target: Optional[str] = Field(default=None, description="Target node label (graph endpoint)")
-    source_id: Optional[str] = Field(default=None, description="Source node id (query subgraph)")
-    target_id: Optional[str] = Field(default=None, description="Target node id (query subgraph)")
+    source: Optional[str] = Field(default=None, description="Source node, see above")
+    target: Optional[str] = Field(default=None, description="Target node, see above")
+    source_id: Optional[str] = Field(default=None, description="Source node id")
+    target_id: Optional[str] = Field(default=None, description="Target node id")
     type: Optional[str] = None
     properties: dict[str, Any] = Field(default_factory=dict)
     agent_id: Optional[str] = None
@@ -75,15 +77,16 @@ class QueryResult(BaseModel):
     cypher_used: Optional[str] = None
     iterations_used: int = 1
     re_query_happened: bool = False
-    confidence_score: float = Field(default=1.0, ge=0.0, le=1.0)
+    confidence_score: float = Field(default=1.0, ge=0.0, le=1.0, description="How clearly the facts are about it")
+    complete: Optional[bool] = Field(default=None, description="False if something that was asked is not stored")
     verifier_feedback: Optional[list[str]] = None
 
 
 class IngestResult(BaseModel):
     """Result of an ingest call.
 
-    Async ``ingest()`` (``POST /ingest``) returns ``status`` + ``message_id``;
-    the sync ingest endpoints add the created/merged counts. Both shapes parse.
+    ``ingest()`` returns ``status`` and ``message_id``; with ``wait=True`` it returns
+    the created and merged counts.
     In a reviewed knowledge base ``status`` may be ``pending_review``: nothing is
     stored until a person approves ``proposal_id``.
     """
@@ -92,7 +95,7 @@ class IngestResult(BaseModel):
 
     status: str = Field(default="queued", description="'queued' (async), 'ok' or 'pending_review'")
     proposal_id: Optional[str] = None
-    message_id: Optional[str] = Field(default=None, description="Kafka message id for async tracking")
+    message_id: Optional[str] = Field(default=None, description="Id of the queued job")
     agent_id: Optional[str] = None
     success: Optional[bool] = None
     nodes_created: int = 0
@@ -103,18 +106,27 @@ class IngestResult(BaseModel):
 
 
 class SynthesisDataset(BaseModel):
-    """Dataset returned by synthesize()."""
+    """Dataset returned by synthesize(). ``stats`` says how many samples each strategy gave."""
 
+    dataset_id: str
     samples: list[dict[str, Any]] = Field(default_factory=list)
     agent_id: str
     strategy: str
     total: int = 0
+    stats: dict[str, Any] = Field(default_factory=dict)
+
+    @classmethod
+    def parse(cls, made: dict[str, Any], lines: str, *, agent_id: str, strategy: str) -> "SynthesisDataset":
+        """What the API says about a dataset, together with the file it made."""
+        # Not splitlines(): a sample may hold a character that it takes for the end of a line.
+        samples = [json.loads(line) for line in lines.split("\n") if line.strip()]
+        return cls(
+            dataset_id=made["dataset_id"], stats=made["stats"], samples=samples, total=len(samples),
+            agent_id=agent_id, strategy=strategy,
+        )
 
     def save(self, path: str) -> None:
         """Write dataset to a .jsonl file."""
-        import json
-        from pathlib import Path
-
         out = Path(path)
         out.parent.mkdir(parents=True, exist_ok=True)
         with out.open("w", encoding="utf-8") as fh:

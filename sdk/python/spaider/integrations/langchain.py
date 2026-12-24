@@ -8,14 +8,19 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from pydantic import ConfigDict, PrivateAttr
+from pydantic import Field as PydanticField
+
 try:
-    from langchain_core.memory import BaseMemory
-    from pydantic import Field as PydanticField
-except ImportError as exc:
-    raise ImportError(
-        "LangChain integration requires the langchain-core package. "
-        "Install it with: pip install spaider-client[langchain]"
-    ) from exc
+    from langchain_classic.base_memory import BaseMemory
+except ImportError:
+    try:
+        from langchain_core.memory import BaseMemory  # LangChain 0.3
+    except ImportError as exc:
+        raise ImportError(
+            "The LangChain integration needs the langchain-classic package. "
+            "Install it with: pip install 'spaider-client[langchain]'"
+        ) from exc
 
 from ..client import Spaider
 
@@ -30,9 +35,9 @@ class SpaiderMemory(BaseMemory):
 
     Usage::
 
-        from langchain.llms import OpenAI
-        from langchain.chains import LLMChain
-        from langchain.prompts import PromptTemplate
+        from langchain_classic.chains import LLMChain
+        from langchain_core.prompts import PromptTemplate
+        from langchain_openai import ChatOpenAI
         from spaider.integrations.langchain import SpaiderMemory
 
         memory = SpaiderMemory(api_key="sk-...", agent_id="my-agent")
@@ -41,16 +46,17 @@ class SpaiderMemory(BaseMemory):
             input_variables=["history", "input"],
             template="Context:\\n{history}\\n\\nHuman: {input}\\nAI:",
         )
-        chain = LLMChain(llm=OpenAI(), prompt=prompt, memory=memory)
+        chain = LLMChain(llm=ChatOpenAI(), prompt=prompt, memory=memory)
 
         chain.predict(input="Who is Max?")
     """
 
-    # Pydantic fields (LangChain BaseMemory uses pydantic v1 internally)
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
     api_key: str = PydanticField(..., description="Spaider API key")
     agent_id: str = PydanticField(default="default", description="Spaider agent ID")
     base_url: str = PydanticField(
-        default="https://api.spaider.studio", description="Spaider API base URL"
+        default="http://localhost:8000", description="Spaider API base URL"
     )
     memory_key: str = PydanticField(
         default="history", description="Key under which memory is stored in chain inputs"
@@ -66,12 +72,7 @@ class SpaiderMemory(BaseMemory):
         default=2000, description="Maximum characters to include in the context string"
     )
 
-    # Private (not included in pydantic schema)
-    _client: Optional[Spaider] = None
-
-    class Config:
-        arbitrary_types_allowed = True
-        underscore_attrs_are_private = True
+    _client: Optional[Spaider] = PrivateAttr(default=None)
 
     @property
     def client(self) -> Spaider:

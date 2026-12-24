@@ -78,9 +78,8 @@ class OpenAIStub:
         system = " ".join(_content(m) for m in messages if m.get("role") == "system")
         user = _content(next((m for m in reversed(messages) if m.get("role") == "user"), {}))
         everything = f"{system} {user}"
-        if '"is_state"' in user:
-            return json.dumps({"is_state": bool(re.search(r"\b(is|now|current)\b", user.split("Sentence:")[-1]))})
         if "superseded_ids" in user:
+            # The worst small model there is: whatever it is shown is outdated.
             existing = user.split("EXISTING facts:")[-1]
             return json.dumps({"superseded_ids": re.findall(r"- id=([^:\s]+):", existing)})
         if "is_sufficient" in everything:

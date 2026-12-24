@@ -1,0 +1,222 @@
+# What a new statement does to an older one. All names are made up.
+#
+# tests/core/test_wording.py holds the wording rules against these pairs without a model.
+# tests/eval/run_replacing.py sends them through a running SpAIder with the model that is set up there.
+
+# [what stood there, what arrives]: the second takes the place of the first.
+updates:
+  - ["We deploy the shop with Heroku.", "We deploy the shop with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We now deploy the shop with Fly.io instead of Heroku."]
+  - ["The portal uses MySQL.", "The portal has moved from MySQL to PostgreSQL."]
+  - ["The office is in Bonn.", "The office moved from Bonn to Berlin."]
+  - ["Our office is in Bonn.", "The office has moved to Berlin."]
+  - ["The backup runs at midnight.", "The backup now runs at 3 am instead of midnight."]
+  - ["The support address is hilfe@vexa.example.", "The support address has changed to support@vexa.example."]
+  - ["The minimum Python version is 3.10.", "We raised the minimum Python version from 3.10 to 3.12."]
+  - ["The release of Atlas is on 1 September.", "The release of Atlas was postponed to 15 September."]
+  - ["The login page uses passwords.", "The login page switched from passwords to passkeys."]
+  - ["Unser Hosting-Anbieter ist Hetzner.", "Wir haben den Hosting-Anbieter von Hetzner zu Scaleway gewechselt."]
+  - ["The standup is at 9:30 am.", "The standup has been moved to 10 am."]
+  - ["Das Projekt Atlas wird von Jana Vogt geleitet.", "Das Projekt Atlas wird jetzt von Mira Koch geleitet."]
+  - ["Jana Vogt leitet das Projekt Atlas.", "Das Projekt Atlas wird jetzt von Mira Koch geleitet."]
+  - ["The shop runs on Heroku.", "The shop no longer runs on Heroku."]
+  - ["Wir nutzen Jenkins für die Builds.", "Wir nutzen GitHub Actions statt Jenkins für die Builds."]
+  - ["Die Rechnungen gehen an Datev.", "Die Rechnungen gehen jetzt an Lexware statt an Datev."]
+  - ["The API limit is 100 requests per minute.", "The API limit was raised from 100 to 500 requests per minute."]
+  - ["The design system is called Wren.", "The design system was renamed to Kite."]
+  - ["Das Teammeeting ist montags.", "Das Teammeeting wurde auf Dienstag verschoben."]
+  - ["The trial lasts 14 days.", "The trial was extended from 14 to 30 days."]
+  - ["The hosting provider is Hetzner.", "The hosting provider changed to Scaleway."]
+  - ["We use Slack for alerts.", "We switched from Slack to Teams for alerts."]
+  - ["The report is written in English.", "The report is now written in German."]
+  - ["Mira reviews pull requests on Monday.", "Mira now reviews pull requests on Friday."]
+  - ["We deploy the shop with Heroku.", "As of today we deploy the shop with Fly.io instead of Heroku."]
+  - ["The canteen closes at 2 pm.", "The canteen now closes at 3 pm."]
+  - ["Refunds are approved by Dana.", "Refunds are now approved by Mira."]
+  - ["We ship with DHL.", "We ship with UPS now."]
+  - ["Interns get a laptop.", "Interns no longer get a laptop."]
+
+# Also a change, but the wording does not settle it: nothing says that it changed, or the two are worded differently.
+# Replacing without a question would be too much here, and staying silent is wrong.
+unsettled:
+  - ["Shipping to Norway takes 14 days.", "Shipping to Norway takes 5 days."]
+  - ["The app costs 4 euros a month.", "The app is free."]
+  - ["The parking garage opens at 6 am.", "The parking garage opens at 7 am."]
+  - ["Refunds are approved by Dana.", "Mira approves refunds."]
+  - ["Support answers within two days.", "Support answers within four hours."]
+  - ["Our newsletter goes out on Mondays.", "The newsletter goes out every second Thursday."]
+  - ["The door code is 4711.", "The door code is 8020."]
+  - ["Trial accounts last 14 days.", "Trial accounts run for 30 days."]
+  - ["The team meets in room Fjord.", "The team meets in room Delta."]
+  - ["Die Kantine schließt um 14 Uhr.", "Die Kantine schließt um 15 Uhr."]
+  - ["Der Versand kostet 4 Euro.", "Der Versand kostet jetzt 5 Euro."]
+  - ["Urlaub beantragt man per Mail.", "Urlaub beantragt man im Portal."]
+  - ["Die Hotline ist bis 18 Uhr besetzt.", "Die Hotline ist bis 20 Uhr erreichbar."]
+  - ["Rechnungen bezahlt Jana.", "Rechnungen werden jetzt von Ben bezahlt."]
+  - ["The build runs on Jenkins.", "Builds run on GitHub Actions."]
+  - ["Logs are kept for 30 days.", "We keep logs for 90 days."]
+  - ["The minimum order is 20 euros.", "There is no minimum order any more."]
+  - ["The API returns XML.", "The API returns JSON."]
+  - ["We review pull requests with one approval.", "Pull requests need two approvals."]
+  - ["Backups are stored in Frankfurt.", "Backups are stored in Dublin."]
+  - ["The office dog is allowed on Fridays.", "Dogs are allowed every day."]
+  - ["The shop closes on Sundays.", "The shop is open on Sundays."]
+  - ["Employees may work from home two days a week.", "Employees may work from home three days a week."]
+
+# The new one says that something changed, and a person decides whether that is meant: "since May", "rewritten",
+# "has a new number", "we left", "again".
+told:
+  - ["The standup is at 10 am in the big room.", "Since May the standup is at 9:30 in the small room."]
+  - ["Visitors park in the yard.", "Since last week visitors park behind the hall."]
+  - ["Tilda answers the support mails.", "Support mails have been answered by Jonas since Monday."]
+  - ["Besucher parken im Hof.", "Seit letzter Woche parken Besucher hinter der Halle."]
+  - ["Die Rechnungen prüft Tilda.", "Seit Mai prüft Jonas die Rechnungen und die Mahnungen."]
+  - ["The importer is written in Perl.", "The importer was rewritten in Rust."]
+  - ["The landing page is built with Gatsby.", "We rebuilt the landing page with Astro."]
+  - ["Labels are printed with the old Zebra tool.", "The Zebra tool is gone."]
+  - ["Reports come from the Crystal server.", "The Crystal server was retired in March."]
+  - ["Der Importer ist in Perl geschrieben.", "Der Importer wurde in Rust neu geschrieben."]
+  - ["Die Startseite ist mit Gatsby gebaut.", "Wir haben die Startseite mit Astro neu gebaut."]
+  - ["Berichte kommen vom Crystal-Server.", "Der Crystal-Server wurde abgeschaltet."]
+  - ["The ticket form has twelve fields.", "The ticket form was redesigned and has five fields."]
+  - ["The guest wifi is called Lobby.", "The guest wifi has a new name: Falcon."]
+  - ["You reach the hotline at 555-0100.", "The hotline has a new number: 555-0143."]
+  - ["Das Gäste-WLAN heißt Lobby.", "Das Gäste-WLAN hat einen neuen Namen: Falke."]
+  - ["Die Hotline erreicht man unter 555-0100.", "Die Hotline hat eine neue Nummer: 555-0143."]
+  - ["The alarm code is 4711.", "The alarm has a new code: 8150."]
+  - ["We track issues in Jira.", "We left Jira."]
+  - ["Our chat runs on Slack.", "We have left Slack for Zulip."]
+  - ["Wir planen mit Asana.", "Wir haben Asana verlassen."]
+  - ["Our mails go out through Mailjet.", "We got rid of Mailjet."]
+  - ["Wir verwalten Aufgaben in Asana.", "Wir nutzen kein Asana mehr."]
+  - ["Deploying on Fridays is forbidden.", "We may deploy on Fridays again."]
+  - ["Dogs are not allowed in the office.", "Dogs are allowed in the office again."]
+  - ["Die Dachterrasse ist gesperrt.", "Die Dachterrasse ist wieder offen."]
+  - ["Am Freitag darf nicht deployt werden.", "Freitags darf wieder deployt werden."]
+  - ["The east entrance is closed.", "The east entrance can be used again."]
+  - ["Fire drills take place in April.", "Since 2026 fire drills take place in September."]
+  - ["The archive is run by Benno.", "Since early March Ute runs the archive."]
+  - ["Der Kaffee kostet 50 Cent.", "Seit Januar kostet der Kaffee 80 Cent."]
+  - ["Das Archiv betreut Benno.", "Seit Anfang März betreut Ute das Archiv."]
+  - ["The checkout is written in PHP.", "We rewrote the checkout in Go."]
+  - ["The dashboard is based on Metabase.", "The dashboard was rebuilt on Superset."]
+  - ["Orders arrive over the FTP server.", "The FTP server has been retired."]
+  - ["The backup runs on the Hydra cluster.", "The Hydra cluster is gone since the move."]
+  - ["Das Portal ist in PHP geschrieben.", "Das Portal wurde komplett neu geschrieben, jetzt in Go."]
+  - ["Bestellungen kommen über den FTP-Server.", "Der FTP-Server ist weg."]
+  - ["The meeting link is on Webex.", "The weekly meeting has a new link: https://meet.example/abc."]
+  - ["The team mailbox is ops@old.example.", "The ops team has a new mailbox: ops@new.example."]
+  - ["We host the wiki on Confluence.", "We finally left Confluence."]
+  - ["Wir buchen Reisen über Tripla.", "Wir haben Tripla verlassen und buchen selbst."]
+  - ["Payslips come from Lohnix.", "We moved away from Lohnix."]
+  - ["The gym may not be used at the moment.", "The gym can be used again."]
+  - ["Überstunden werden nicht ausgezahlt.", "Überstunden werden wieder ausgezahlt."]
+  - ["Remote work is not possible on Mondays.", "You can work remotely on Mondays again."]
+
+# Also a change, but told in other words, and without a word that says so. These are not compared: whatever finds them
+# also finds two people who have the same job.
+reworded:
+  - ["Lunch is delivered by Rossi.", "Lunch has come from Green Fork since 2026."]
+  - ["Parcels go to 12 Mill Lane.", "The warehouse has a new address: 7 Dock Street."]
+  - ["Der Türcode ist 2580.", "Die Tür hat einen neuen Code: 9173."]
+  - ["Feature requests go to Tom.", "Send feature requests to Lea."]
+  - ["The password rule asks for 8 characters.", "Passwords need 12 characters."]
+  - ["Der Versand kostet 4 Euro.", "Der Versand ist ab 50 Euro kostenlos."]
+
+# A special case, a day, a plan, a time long past, another thing. Both may be true, so it is never replaced without
+# a question. No question is fine as well.
+different:
+  - ["Logs are kept in S3.", "The audit logs moved from S3 to GCS."]
+  - ["The API limit is 100 requests per minute.", "For partners the API limit was raised from 100 to 500 requests per minute."]
+  - ["Customers are billed yearly.", "Retailers are now billed monthly instead of yearly."]
+  - ["Orders are shipped with UPS.", "Order 4711 was shipped with DHL instead of UPS."]
+  - ["Orders are shipped with UPS.", "One order was shipped with DHL instead of UPS."]
+  - ["The team works from Oslo.", "Dana works from Rome instead of Oslo."]
+  - ["The office opens at 9 am.", "On Monday the office opened at 10 am."]
+  - ["The office opens at 9 am.", "On Monday the office opened at 10 am instead of 9 am."]
+  - ["The standup is at 9 am.", "Today the standup was moved to 10 am."]
+  - ["The standup is at 9 am.", "On Monday the standup was moved to 10 am."]
+  - ["The standup for the design team is at 9 am.", "The standup has been moved to 10 am."]
+  - ["The standup is at 9 am.", "The standup for the design team has been moved to 10 am."]
+  - ["Das Büro ist in Bonn.", "Das Büro soll nächstes Jahr nach Berlin verlegt werden."]
+  - ["Das Büro ist in Bonn.", "Das Büro wird jetzt nach Berlin ziehen."]
+  - ["Vexa has 40 employees.", "Vexa had 25 employees in 2019."]
+  - ["The portal runs on MySQL.", "The portal used to run on Oracle."]
+  - ["The portal runs on MySQL.", "The portal formerly ran on Oracle."]
+  - ["Das Portal läuft auf MySQL.", "Das Portal lief früher auf Oracle."]
+  - ["The meeting is at 10 am.", "The meeting moved to Berlin."]
+  - ["The portal runs on MySQL.", "The portal moved to Frankfurt."]
+  - ["Dana works at Zephyr.", "Dana moved to Berlin."]
+  - ["The shop runs on Heroku.", "The shop no longer runs on Heroku on weekends."]
+  - ["Our office in Bonn has 20 desks.", "The office moved from Bonn to Berlin."]
+  - ["The shop runs on Heroku.", "The blog runs on Fly.io instead of Heroku."]
+  - ["The blog is deployed with Heroku.", "We deploy the shop with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We could deploy the shop with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We decided against deploying the shop with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We tested the shop with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We never deploy the shop with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We do not deploy the shop with Fly.io instead of Heroku."]
+  - ["The shop accepts PayPal.", "The shop now accepts Klarna."]
+  - ["The backup runs at midnight.", "The backup of the portal now runs at 3 am instead of midnight."]
+  - ["Tom Beck leads the team.", "Tom Beck now leads the group."]
+  - ["The shop is deployed with Heroku and Fly.io.", "The shop is deployed with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We deploy the shop with Fly.io instead of Heroku for customers in Asia."]
+  - ["We deploy the shop with Heroku.", "In staging we deploy the shop with Fly.io instead of Heroku."]
+  - ["We deploy the shop with Heroku.", "We deploy the shop with Fly.io instead of Heroku this week."]
+  - ["The CEO of Zephyr is Ana Roth.", "Tom Beck has not replaced Ana Roth as CEO of Zephyr."]
+  - ["Ana Roth leads support.", "Ana Roth moved from support to sales."]
+  - ["The minimum order is 20 euros.", "The minimum order was raised to 30 euros for retailers."]
+  - ["The deadline is Friday.", "The deadline was almost moved to Monday."]
+
+# What people write down on an ordinary day. Nothing here contradicts anything, so every question is one too many.
+notes:
+  - "Sara merged PR 216 into the shop repository."
+  - "Sara merged PR 231 into the shop repository."
+  - "Jin reviewed PR 252 for the billing service."
+  - "Marcus reviewed PR 254 for the billing service."
+  - "The checkout failed for two minutes on Tuesday because Redis ran out of memory."
+  - "The checkout failed again on Thursday because a certificate had expired."
+  - "Fixed a race condition in the billing service that charged a customer twice."
+  - "Fixed a wrong currency symbol in the invoices of the billing service."
+  - "Dana found a memory leak in the image resizer."
+  - "Dana found a second memory leak in the image resizer, this time in the cache."
+  - "In the planning meeting the team talked about the new search."
+  - "In the retrospective the team talked about slow code reviews."
+  - "Mira presented the Atlas roadmap to the sales team."
+  - "Mira presented the Atlas roadmap to the support team."
+  - "The shop repository has a new folder for integration tests."
+  - "The integration tests of the shop need a running Postgres."
+  - "The integration tests of the shop take eleven minutes."
+  - "Tom wrote the migration that adds a column for the VAT number."
+  - "Tom wrote the migration that removes the old address table."
+  - "The billing service logs every request with a trace id."
+  - "The billing service retries a failed payment three times."
+  - "The billing service sends an event to Kafka after each payment."
+  - "Customer Orlo asked for an export as CSV."
+  - "Customer Orlo asked for a dark theme."
+  - "Customer Brint asked for an export as Excel."
+  - "Release 4.2 of the shop went out on Monday."
+  - "Release 4.3 of the shop went out on Thursday."
+  - "Jin upgraded the linter in the shop repository."
+  - "Marcus rotated the credentials of the staging database."
+  - "The search index was rebuilt on Sunday and took forty minutes."
+  - "The search index supports German and English."
+  - "The search index supports Polish."
+  - "Sara is on vacation in the second week of May."
+  - "Sara speaks Danish."
+  - "Sara speaks Italian."
+  - "The image resizer runs in its own container."
+  - "The image resizer needs two gigabytes of memory."
+  - "Dana joined the platform team."
+  - "Tom gave a talk about caching at a meetup in Oslo."
+  - "Tom gave a talk about indexes at a conference in Rome."
+  - "Das Team hat im Daily über die langsamen Builds gesprochen."
+  - "Das Team hat im Daily über den Ausfall am Dienstag gesprochen."
+  - "Jana hat den Fehler im Export behoben."
+  - "Jana hat den Fehler in der Suche behoben."
+  - "Der Export braucht die Bibliothek openpyxl."
+  - "Der Export läuft nachts als eigener Job."
+  - "Kunde Orlo hat eine Rechnung reklamiert."
+  - "Kunde Brint hat eine Lieferung reklamiert."
+  - "Mira hat das Design der Startseite freigegeben."
+  - "Mira hat das Design der Kasse freigegeben."

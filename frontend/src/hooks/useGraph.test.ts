@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.mocked(getGraphClusters).mockReset();
   vi.mocked(getGraphStats).mockReset();
   vi.mocked(getMultiverseGraph).mockReset();
-  useGraph.setState({ agentId: null, agents: [], agentsError: null, nodes: [], stats: null });
+  useGraph.setState({ agentId: null, agents: [], agentsError: null, agentsLoaded: false, nodes: [], stats: null });
 });
 
 describe("choosing a knowledge base", () => {
@@ -87,5 +87,70 @@ describe("the list of knowledge bases", () => {
     await useGraph.getState().loadAgents();
 
     expect(useGraph.getState().agentId).toBeNull();
+  });
+});
+
+describe("the graph", () => {
+  it("drops an edge to a node that was not sent, which would crash the canvas", async () => {
+    const node = (id: string) => ({ id, label: id, type: "CONCEPT" });
+    vi.mocked(getMultiverseGraph).mockResolvedValue({
+      nodes: [node("a"), node("b")],
+      edges: [{ id: "ok", source: "a", target: "b" }, { id: "gone", source: "retired", target: "a" }],
+    } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState().nodes).toHaveLength(2);
+    expect(useGraph.getState().edges.map((edge) => edge.id)).toEqual(["ok"]);
+  });
+
+  it("says that it is a part, if the server has more than it sent", async () => {
+    useGraph.setState({ agentId: "kb-1" });
+    vi.mocked(getGraphClusters).mockResolvedValue({ total_nodes: 5000, clusters: [], cluster_edges: [] } as never);
+    vi.mocked(getGraph).mockResolvedValue({ nodes: [{ id: "a", label: "a", type: "FACT" }], edges: [], node_count: 1, total_nodes: 5000 } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState()).toMatchObject({ isTruncated: true, serverNodeCount: 5000 });
+  });
+
+  it("does not count the dots of knowledge bases as missing knowledge", async () => {
+    vi.mocked(getMultiverseGraph).mockResolvedValue({
+      nodes: [{ id: "a", label: "a", type: "FACT" }, { id: "kb-1", label: "Alpha", type: "agent_core" }], edges: [], node_count: 2, total_nodes: 1,
+    } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState().isTruncated).toBe(false);
+  });
+
+  it("does not drop knowledge to make room for the dots of knowledge bases", async () => {
+    const facts = Array.from({ length: 2000 }, (_, i) => ({ id: `f${i}`, label: "f", type: "FACT", agent_id: "kb-0" }));
+    const bases = Array.from({ length: 23 }, (_, i) => ({ id: `kb-${i}`, label: "kb", type: "agent_core" }));
+    const edges = facts.map((fact) => ({ id: `${fact.id}-e`, source: fact.id, target: "kb-0", relation: "BELONGS_TO_AGENT" }));
+    vi.mocked(getMultiverseGraph).mockResolvedValue({ nodes: [...facts, ...bases], edges, node_count: 2023, total_nodes: 5190 } as never);
+
+    await useGraph.getState().fetchAll();
+
+    expect(useGraph.getState().nodes).toHaveLength(2023);
+    expect(useGraph.getState().edges).toHaveLength(2000);
+    expect(useGraph.getState()).toMatchObject({ isTruncated: true, serverNodeCount: 5190 });
+  });
+
+  it("keeps the graph of the knowledge base that was chosen last, however slow the first one is", async () => {
+    let first: (value: unknown) => void = () => {};
+    vi.mocked(getGraphClusters).mockResolvedValue(null as never);
+    vi.mocked(getGraph).mockImplementation((id) =>
+      id === "kb-1" ? (new Promise((resolve) => (first = resolve)) as never) : Promise.resolve({ nodes: [{ id: "beta", label: "b", type: "FACT" }], edges: [] } as never)
+    );
+    useGraph.getState().setAgentId("kb-1");
+    const slow = useGraph.getState().fetchAll();
+    useGraph.getState().setAgentId("kb-2");
+    await useGraph.getState().fetchAll();
+    first({ nodes: [{ id: "alpha", label: "a", type: "FACT" }], edges: [] });
+    await slow;
+
+    expect(useGraph.getState().nodes.map((node) => node.id)).toEqual(["beta"]);
+    expect(useGraph.getState().isLoading).toBe(false);
   });
 });

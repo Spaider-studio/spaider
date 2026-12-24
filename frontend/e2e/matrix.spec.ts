@@ -14,11 +14,13 @@ const PAGES = [
   "/studio",
   "/multiverse",
   "/agents",
+  "/reviews",
   "/synthesizer",
   "/members",
   "/sharing",
   "/learning",
   "/train",
+  "/usage",
   "/audit",
   "/settings",
 ];
@@ -98,7 +100,7 @@ for (const route of PAGES) {
 
 for (const role of ["reader", "contributor", "editor", "steward", "auditor"]) {
   test.describe(`as ${role}`, () => {
-    for (const route of ["/members", "/sharing", "/learning", "/train", "/audit", "/agents", "/settings"]) {
+    for (const route of ["/members", "/sharing", "/learning", "/train", "/usage", "/audit", "/agents", "/reviews", "/settings"]) {
       test(`${route} does not crash`, async ({ page }) => {
         await login(page, role);
         const seen = crashes(page);
@@ -110,5 +112,26 @@ for (const role of ["reader", "contributor", "editor", "steward", "auditor"]) {
         expect(seen).toEqual([]);
       });
     }
+  });
+}
+
+/**
+ * A page offers only what the role may use, so opening it never asks for something that is refused.
+ */
+for (const role of ["reader", "contributor", "editor", "steward"]) {
+  test(`a ${role} opens every page without a refusal`, async ({ page }) => {
+    const refused: string[] = [];
+    page.on("response", (response) => {
+      if (response.status() === 403) refused.push(`${new URL(page.url()).pathname}: ${new URL(response.url()).pathname}`);
+    });
+    await login(page, role);
+    await expect(page.getByText("The graph could not be loaded")).toHaveCount(0);
+
+    for (const route of PAGES) {
+      await page.goto(route);
+      await page.waitForLoadState("networkidle");
+    }
+
+    expect(refused).toEqual([]);
   });
 }

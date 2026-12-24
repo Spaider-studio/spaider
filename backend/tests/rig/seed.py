@@ -13,7 +13,8 @@ What it creates:
 * one user per KB role in ``rig-alpha`` (reader, contributor, editor, steward,
   auditor), a steward of ``rig-beta``, and a service account whose default KB is
   ``rig-alpha`` (the kind of key that exposed the empty audit log);
-* about 30 facts in ``rig-alpha`` and a few private ones in ``rig-beta``;
+* about 30 facts in ``rig-alpha`` and a few private ones in ``rig-beta``, one of
+  them replaced by a later one;
 * queries with feedback, so the audit log and the learning page have content;
 * an approved grant that lets ``rig-alpha`` read ``rig-beta``;
 * one sleep cycle on ``rig-alpha``.
@@ -48,6 +49,7 @@ BETA_FACTS = [
     "Priya Nair is the CEO of Zephyr Robotics.",
     "Zephyr Robotics ships the Atlas arm to three customers in Munich.",
 ]
+NEW_BETA_FACT = "Dana Reyes is now the CEO of Zephyr Robotics."
 
 
 def fail(message: str) -> None:
@@ -87,7 +89,8 @@ def main() -> None:
         fail(f"{KEYS.name} exists. Recreate the rig before seeding again.")
     rig = Rig()
     health = httpx.get(rig.api.replace("/api/v1", "/health"), timeout=10).json()
-    if not all(state == "ok" for state in health["services"].values()):
+    # small.py runs without Kafka and ClickHouse.
+    if not all(state in ("ok", "disabled") for state in health["services"].values()):
         fail(f"the rig is not healthy: {health['services']}")
 
     boot = rig.call(
@@ -127,6 +130,15 @@ def main() -> None:
         rig.call("POST", "/ingest/sync", owner, json=body)
     for text in BETA_FACTS:
         rig.call("POST", "/ingest/sync", owner, json={"text": text, "agent_id": beta})
+    # Retired facts stay in the database, and every view has to leave them out.
+    rig.call("POST", f"/agents/{beta}/supersession", owner, json={"supersede": True})
+    rig.call("POST", "/ingest/sync", owner, json={"text": NEW_BETA_FACT, "agent_id": beta})
+    for _ in range(20):
+        if rig.call("GET", "/reviews", owner, params={"agent_id": beta, "status": "automatic"})["reviews"]:
+            break
+        time.sleep(0.5)
+    else:
+        fail(f"nothing was replaced by: {NEW_BETA_FACT}")
 
     for question in QUESTIONS:
         answer = rig.call("POST", "/query", owner, json={"question": question, "agent_id": alpha})

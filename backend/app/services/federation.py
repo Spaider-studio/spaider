@@ -19,6 +19,7 @@ from fastapi import HTTPException, status
 
 from app.core.authz import Action, Principal, authorize, can
 from app.core.kv import bump_cache_generation
+from app.core.temporal import to_utc_iso
 from app.services.audit_store import AuditStore
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,13 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _end(moment: Optional[datetime]) -> Optional[str]:
+    """In UTC, like the time it is compared with. As text, "tomorrow" was later than any date, so it never ended."""
+    if moment is not None and moment <= datetime.now(timezone.utc):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A grant has to end in the future.")
+    return to_utc_iso(moment)
+
+
 def _public(record: dict) -> dict:
     return {key: value for key, value in record.items() if key != "org_id"}
 
@@ -80,7 +88,8 @@ class FederationService:
                     """
                     MATCH (primary:SystemAgent {agent_id: $kb})
                     OPTIONAL MATCH (g:FederationGrant {target_kb: $kb, status: 'approved'})
-                    WHERE g.expires_at IS NULL OR g.expires_at > $now
+                    // Up to 0.6 any text was accepted as an end. One that is no date must not mean "never".
+                    WHERE g.expires_at IS NULL OR (g.expires_at > $now AND g.expires_at < '9999')
                     OPTIONAL MATCH (source:SystemAgent {agent_id: g.source_kb})
                     WITH primary, g, source WHERE g IS NULL OR source IS NOT NULL
                     RETURN coalesce(primary.name, primary.agent_id) AS name,
@@ -139,7 +148,7 @@ class FederationService:
         node_types: Optional[list[str]] = None,
         relation_types: Optional[list[str]] = None,
         max_clearance: int = 1,
-        expires_at: Optional[str] = None,
+        expires_at: Optional[datetime] = None,
         reason: Optional[str] = None,
     ) -> dict:
         if source_kb == target_kb:
@@ -155,7 +164,7 @@ class FederationService:
             "node_types": node_types,
             "relation_types": relation_types,
             "max_clearance": max_clearance,
-            "expires_at": expires_at,
+            "expires_at": _end(expires_at),
             "reason": reason,
             "status": "requested",
             "requested_by": principal.id,
@@ -209,7 +218,7 @@ class FederationService:
         node_types: Optional[list[str]] = None,
         relation_types: Optional[list[str]] = None,
         max_clearance: Optional[int] = None,
-        expires_at: Optional[str] = None,
+        expires_at: Optional[datetime] = None,
     ) -> dict:
         """A steward of the source decides. They may narrow the request, never exceed their own clearance."""
         grant = await self._load(grant_id)
@@ -221,7 +230,7 @@ class FederationService:
             "max_clearance": clearance,
             "node_types": node_types if node_types is not None else grant.get("node_types"),
             "relation_types": relation_types if relation_types is not None else grant.get("relation_types"),
-            "expires_at": expires_at if expires_at is not None else grant.get("expires_at"),
+            "expires_at": _end(expires_at) or grant.get("expires_at"),
             "approved_by": principal.id,
             "approved_at": _now(),
         }
@@ -258,7 +267,10 @@ class FederationService:
                 """
                 MATCH (g:FederationGrant)
                 WHERE ($kbs IS NULL OR g.source_kb IN $kbs OR g.target_kb IN $kbs)
-                RETURN properties(g) AS g ORDER BY g.created_at DESC LIMIT 500
+                WITH g ORDER BY g.created_at DESC LIMIT 500
+                OPTIONAL MATCH (source:SystemAgent {agent_id: g.source_kb})
+                OPTIONAL MATCH (target:SystemAgent {agent_id: g.target_kb})
+                RETURN g {.*, source_name: source.name, target_name: target.name} AS g ORDER BY g.created_at DESC
                 """,
                 kbs=kbs,
             )

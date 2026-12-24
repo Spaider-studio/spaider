@@ -52,12 +52,25 @@ def call(
     except httpx.HTTPError as exc:
         raise ApiError(0, f"Could not reach the API: {exc}") from exc
     if response.status_code >= 400:
-        try:
-            detail = response.json().get("detail", response.text)
-        except ValueError:
-            detail = response.text
-        raise ApiError(response.status_code, detail if isinstance(detail, str) else str(detail))
+        raise ApiError(response.status_code, reason(response))
     return response.json() if response.content else None
+
+
+def reason(response: httpx.Response) -> str:
+    """Why the API refused. An answer that is not from the API says that the address is wrong."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    if not detail and response.status_code >= 500:
+        return "The server failed at this. Its log says why: spaider logs"
+    if not detail or (response.status_code == 404 and detail == "Not Found"):
+        return (
+            f"The server at {config.api_base()} does not know this. Either the address is wrong (it should look like "
+            f"{config.DEFAULT_API_BASE}; set it with: spaider login --url ADDRESS), or the server is older than this "
+            "command."
+        )
+    return detail if isinstance(detail, str) else str(detail)
 
 
 def request(method: str, path: str, **options: Any) -> Any:

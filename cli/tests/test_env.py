@@ -29,6 +29,12 @@ class TestSecretGeneration:
         pw = env_lib.generate_neo4j_password()
         assert len(pw) >= 20
         assert pw != env_lib.generate_neo4j_password()  # randomness
+        # One in 64 used to begin with "-", which Neo4j's start script takes for an option.
+        assert re.fullmatch(r"[0-9a-f]+", pw)
+
+    def test_an_older_password_that_neo4j_refuses_is_named(self):
+        assert "Missing required parameter" in env_lib.neo4j_password_problem("-abc")
+        assert env_lib.neo4j_password_problem("a-bc") is None and env_lib.neo4j_password_problem(None) is None
 
 
 class TestParseEnv:

@@ -9,7 +9,7 @@ name: CI
 # file replaced: backend-ci, frontend-ci, cli-ci, sdk-ci):
 #
 #   backend-lint     ruff check (E, F, W, I) over backend/app. ~15s.
-#   backend-deps     installs the backend on each supported Python and
+#   backend-deps     installs the locked versions on each supported Python and
 #                    byte-compiles every module; catches a dependency without
 #                    wheels for a new Python (a common dependency-bump break).
 #   backend-tests    throwaway Neo4j and Redis from tests/docker-compose.test.yml
@@ -17,6 +17,7 @@ name: CI
 #                    runs locally. The regression wall.
 #   frontend-build   `npm ci && npm run build` for the Next.js app, so a
 # dependency bump can't silently break the build.
+#   images           builds the three images that a release publishes.
 #   cli-tests        lint + pytest for spaider-cli on 3.11-3.14. Self-contained.
 #   sdk-tests        lint + pytest for spaider-client on 3.11-3.14, including
 #                    the OpenAPI contract guard (tests/test_contract.py) that
@@ -65,17 +66,27 @@ jobs:
               - 'docker-compose.yml'
               - 'docker-compose.dev.yml'
               - '.env.example'
+              - 'scripts/export_lock.py'
+              - '.github/workflows/containers-release.yml'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
+              - 'backend/tests/rig/**'
+              - 'sdk/python/contract/**'
+              - 'scripts/build_studio.py'
               - '.github/workflows/ci.yml'
             cli:
               - 'cli/**'
               - '.github/workflows/ci.yml'
             native:
               - 'cli/src/spaider_cli/lib/native.py'
+              - 'cli/src/spaider_cli/commands/studio.py'
+              - 'backend/app/studio_files.py'
+              - 'scripts/build_studio.py'
               - 'cli/pyproject.toml'
               - 'backend/pyproject.toml'
+              - 'backend/uv.lock'
+              - 'scripts/export_lock.py'
               - 'scripts/check_native.py'
               - '.github/workflows/ci.yml'
             sdk:
@@ -88,6 +99,7 @@ jobs:
               - '.github/workflows/ci.yml'
             typescript:
               - 'sdk/typescript/**'
+              - 'sdk/python/contract/**'
               - '.github/workflows/ci.yml'
 
   backend-lint:
@@ -115,8 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.14 added once its wheel ecosystem for the native deps completes.
-        python: ["3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
       - name: Set up Python ${{ matrix.python }}
@@ -124,12 +135,19 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - name: Install backend (resolves all wheels on this Python)
+      # As the images and `spaider init` do it: the versions in uv.lock, with their checksums, and nothing to be built.
+      - name: Install the locked versions on this Python
+        run: |
+          pip install uv==0.13.17
+          python scripts/export_lock.py --output /tmp/locked.txt
+          pip install --require-hashes --only-binary :all: -r /tmp/locked.txt
+          pip install --no-deps ./backend
+          pip check
+      - name: Byte-compile every module, and load the app
         working-directory: backend
-        run: pip install .[dev]
-      - name: Byte-compile every module
-        working-directory: backend
-        run: python -m compileall -q app
+        env:
+          SPAIDER_INSECURE_DEV: "true"
+        run: python -m compileall -q app && python -c "import app.main, app.worker"
 
   backend-tests:
     needs: changes
@@ -146,8 +164,8 @@ jobs:
       - name: Install backend
         working-directory: backend
         run: |
-          python -m venv .venv
-          .venv/bin/pip install -q -e ".[dev]"
+          pip install -q uv==0.13.17
+          uv sync --locked --extra dev
 
       # Throwaway databases on their own ports. The test guard refuses any
       # database that lacks its marker, so the app compose stack cannot be used.
@@ -164,6 +182,20 @@ jobs:
           SPAIDER_TEST_REDIS_URL: redis://localhost:16379/0
           SPAIDER_TEST_CLICKHOUSE_URL: http://localhost:18123
         run: .venv/bin/python -m pytest tests/ -q --ignore=tests/eval -p no:cacheprovider --deselect tests/test_e2e_spaider.py
+
+      # ClickHouse returns times without a zone, which only shows where the server's own zone is not UTC.
+      - name: Audit and analytics outside UTC
+        working-directory: backend
+        env:
+          TZ: Europe/Berlin
+          SPAIDER_REQUIRE_INTEGRATION: "1"
+          SPAIDER_TEST_NEO4J_URI: bolt://localhost:17687
+          SPAIDER_TEST_NEO4J_PASSWORD: testpassword123
+          SPAIDER_TEST_REDIS_URL: redis://localhost:16379/0
+          SPAIDER_TEST_CLICKHOUSE_URL: http://localhost:18123
+        run: >-
+          .venv/bin/python -m pytest -q -p no:cacheprovider
+          tests/test_clickhouse_integration.py tests/test_replay_service.py tests/core/test_lite_fallbacks.py
 
       - name: Database logs on failure
         if: failure()
@@ -223,7 +255,12 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install
-        run: pip install -e "./backend" -e "./cli"
+        run: |
+          pip install -q uv==0.13.17
+          uv export --quiet --frozen --no-dev --no-emit-project --project backend --output-file /tmp/locked.txt
+          pip install -q --require-hashes -r /tmp/locked.txt
+          pip install -q --no-deps -e ./backend
+          pip install -q -e ./cli
       - name: Compose stack bundled in the CLI is current
         run: python scripts/sync_cli_stack.py --check
       - name: API docs and SDK contract are current
@@ -255,6 +292,81 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+      # The same pages as files, for the API to serve. A page that needs a Node server fails here.
+      - name: Build the Studio that comes with the API
+        run: python3 scripts/build_studio.py
+
+  # Pages, roles, journeys, layout and accessibility in a real browser, against the API with a stub model.
+  # Once with the Studio in its own server and once as the files that the API serves.
+  browser-tests:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        studio: [server, static]
+        part: [pages, journeys]
+    name: browser-tests (${{ matrix.studio }}, ${{ matrix.part }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend
+        working-directory: backend
+        run: |
+          pip install -q uv==0.13.17
+          uv sync --locked --extra dev
+      - name: Install Studio and browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Start test databases
+        working-directory: backend
+        run: docker compose -p spaider-test -f tests/docker-compose.test.yml up -d --wait neo4j redis
+      - name: Browser tests
+        run: |
+          if [ "${{ matrix.part }}" = pages ]; then
+            tests="e2e/matrix.spec.ts e2e/layout.spec.ts"
+          else
+            tests=$(cd frontend && ls e2e/*.spec.ts | grep -v 'matrix\|layout' | tr '\n' ' ')
+          fi
+          backend/.venv/bin/python backend/tests/rig/small.py ${{ matrix.studio == 'static' && '--static' || '' }} -- $tests
+      - name: Keep what the failures looked like
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-${{ matrix.studio }}-${{ matrix.part }}
+          path: |
+            frontend/test-results
+            backend/tests/rig/logs
+          retention-days: 7
+
+  # A release builds these. Here it is seen before there is one: an image leaves out files that a checkout has.
+  images:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: backend, context: backend, file: backend/Dockerfile}
+          - {image: worker, context: backend, file: backend/Dockerfile.worker}
+          - {image: frontend, context: frontend, file: frontend/Dockerfile}
+    name: images (${{ matrix.image }})
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --build-context frontend=./frontend --file ${{ matrix.file }} ${{ matrix.context }}
 
   cli-tests:
     needs: changes
@@ -292,7 +404,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        # Hosted macOS runners are sometimes not available at all, and the job then fails without having started. In
+        # a pull request it is run again. On main, which only gets what passed there, it would be red for no reason.
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -300,6 +414,11 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+
+      # From a checkout, the Studio is built on the spot.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
 
       - name: Install spaider-cli
         run: pip install -e ./cli
@@ -333,3 +452,11 @@ jobs:
 
       - name: Pytest (incl. OpenAPI contract guard)
         run: cd sdk/python && python -m pytest -v --tb=short
+
+      # Without the libraries these tests are skipped, and nobody notices that an integration is broken.
+      - name: Integrations with the real LangChain and LlamaIndex
+        if: matrix.python == '3.13'
+        run: |
+          pip install -e "./sdk/python[dev,all]"
+          python -c "import langchain_classic, llama_index.core"
+          cd sdk/python && python -m pytest -v --tb=short tests/test_integrations.py

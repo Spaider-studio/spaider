@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Network, ChevronRight, Eye, Cpu, Zap } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatCount } from "@/lib/utils";
 import { listSwarmLinks } from "@/lib/api";
 import type { SwarmLink } from "@/lib/api";
 
@@ -29,6 +29,8 @@ interface Props {
   selectedSwarm: SelectedSwarm | null;
   totalNodes: number;
   totalEdges: number;
+  /** The list is loading or was refused, so an empty one says nothing. */
+  unavailable?: boolean;
   onSelectAgent: (agentId: string | null) => void;
   onSelectSwarm: (swarm: SelectedSwarm | null) => void;
 }
@@ -43,6 +45,7 @@ export default function AgentSidebar({
   selectedSwarm,
   totalNodes,
   totalEdges,
+  unavailable = false,
   onSelectAgent,
   onSelectSwarm,
 }: Props) {
@@ -136,7 +139,7 @@ export default function AgentSidebar({
           <div className="flex-1 overflow-y-auto">
             {/* ── Agent list ── */}
             <div className="py-1">
-              {agents.length === 0 ? (
+              {agents.length === 0 && unavailable ? null : agents.length === 0 ? (
                 <div className="px-3 py-6 text-center text-white/55 text-xs">
                   No agents yet.
                   <br />
@@ -277,7 +280,7 @@ function AgentRow({
           {agent.name}
         </div>
         <div className="text-white/55 text-[10px] mt-0.5">
-          {agent.nodeCount}n · {agent.edgeCount}e
+          {formatCount(agent.nodeCount)}n · {formatCount(agent.edgeCount)}e
         </div>
       </div>
       {isSelected && (
@@ -333,7 +336,7 @@ function Stat({ label, value }: { label: string; value: number }) {
       <span className="text-[10px] text-white/55 uppercase tracking-wider">
         {label}
       </span>
-      <span className="text-sm font-mono text-white/70">{value}</span>
+      <span className="text-sm font-mono text-white/70">{formatCount(value)}</span>
     </div>
   );
 }

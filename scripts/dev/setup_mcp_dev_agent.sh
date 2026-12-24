@@ -120,7 +120,5 @@ a 401 means auth works, a 4xx/200 means the endpoint is live):
     -H "Authorization: Bearer ${api_key}" \\
     "http://localhost:${MCP_PORT}/api/v1/mcp"
 
-  # For a full round-trip use: SPAIDER_API_KEY=${api_key} \\
-  #   python scripts/dev/smoke_mcp_client.py
 
 EOF

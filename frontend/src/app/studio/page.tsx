@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useOrgMay } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
 import GraphCanvas3D from "@/components/studio/GraphCanvas3D";
 import GraphCanvas2D from "@/components/studio/GraphCanvas2D";
 import IngestPanel from "@/components/studio/IngestPanel";
 import QueryPanel from "@/components/studio/QueryPanel";
-import FilterBar from "@/components/studio/FilterBar";
+import FilterBar, { applyFilters, isFiltering, NO_FILTERS, typesOf, type Filters } from "@/components/studio/FilterBar";
+import GraphLegend from "@/components/studio/GraphLegend";
 import GraphStats from "@/components/studio/GraphStats";
+import PartNotice from "@/components/studio/PartNotice";
 import NodeDetailPanel from "@/components/studio/NodeDetailPanel";
 import SwarmDashboard from "@/components/studio/SwarmDashboard";
 import LivePheromoneStream from "@/components/studio/LivePheromoneStream";
@@ -15,22 +19,10 @@ import Sidebar from "@/components/layout/Sidebar";
 import CommandPaletteHost from "@/components/layout/CommandPaletteHost";
 import type { Agent } from "@/lib/types";
 import { Layers, RefreshCw, Trash2, Box, Grid2X2, X, ChevronDown, Globe2 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { countKnowledge } from "@/lib/graphCounts";
+import { agentColor, cn, formatCount } from "@/lib/utils";
 import type { GraphCluster, GraphClusterEdge, GraphEdge, GraphNode } from "@/lib/types";
 import { AUTO_CLUSTER_THRESHOLD, type GraphViewMode } from "@/hooks/useGraph";
-
-// ---------------------------------------------------------------------------
-// Deterministic agent colour (same hash as MultiverseCanvas)
-// ---------------------------------------------------------------------------
-const AGENT_PALETTE = [
-  "#3B82F6", "#8B5CF6", "#10B981", "#F59E0B", "#EF4444",
-  "#06B6D4", "#EC4899", "#F97316", "#84CC16", "#6366F1",
-];
-function agentColor(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0;
-  return AGENT_PALETTE[Math.abs(h) % AGENT_PALETTE.length];
-}
 
 // ---------------------------------------------------------------------------
 // AgentDropdown
@@ -39,17 +31,20 @@ function AgentDropdown({
   agents,
   agentId,
   onChange,
+  overview,
 }: {
   agents: Agent[];
   agentId: string | null;
   onChange: (id: string | null) => void;
+  /** Whether all of them can be shown together. */
+  overview: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const current = agents.find((a) => a.id === agentId);
   // Treat a stale / unknown non-null agentId as multiverse so the dropdown
   // never shows a raw UUID that doesn't match any real agent.
   const resolvedId = current ? agentId : null;
-  const label = resolvedId === null ? "🌌 Multiverse" : current!.name;
+  const label = resolvedId === null ? (overview ? "🌌 Multiverse" : "Choose an agent") : current!.name;
 
   return (
     <div className="relative">
@@ -72,7 +67,7 @@ function AgentDropdown({
       {open && (
         <div className="absolute top-full mt-1 right-0 w-52 max-h-[60vh] overflow-y-auto bg-[#0d0d14] border border-white/10 rounded-xl shadow-2xl z-[60] backdrop-blur-md">
           {/* Multiverse option */}
-          <button
+          {overview && <button
             onClick={() => { onChange(null); setOpen(false); }}
             className={cn(
               "w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors",
@@ -81,7 +76,7 @@ function AgentDropdown({
           >
             <Globe2 className="w-3.5 h-3.5 text-cyan-400" />
             <span>🌌 All Agents / Multiverse</span>
-          </button>
+          </button>}
 
           <div className="border-t border-white/5 my-1" />
 
@@ -129,7 +124,7 @@ function LODToggle({
 }) {
   const tooltip =
     mode === "auto"
-      ? `Auto · currently rendering ${resolved} (${totalNodeCount.toLocaleString()} nodes)`
+      ? `Auto · currently rendering ${resolved} (${formatCount(totalNodeCount)} nodes)`
       : mode === "clusters"
       ? "Cluster overview — one sphere per node type"
       : "Full graph — every node rendered";
@@ -173,12 +168,6 @@ function LODToggle({
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
-interface Filters {
-  nodeTypes: Set<string>;
-  minConfidence: number;
-  search: string;
-}
-
 /**
  * Convert cluster payload to GraphNode/GraphEdge shapes so the existing
  * 3D canvas can render them without a second code path.  The synthetic
@@ -224,15 +213,11 @@ export default function StudioPage() {
     agentId, setAgentId,
     agents, loadAgents,
     viewMode, setViewMode,
-    isTruncated, serverNodeCount,
+    isTruncated, serverNodeCount, error,
   } = useGraph();
 
   const [is3D, setIs3D] = useState(true);
-  const [filters, setFilters] = useState<Filters>({
-    nodeTypes: new Set(),
-    minConfidence: 0,
-    search: "",
-  });
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
 
   // Detail panel visibility is derived from `selectedNode` so the two can never
   // drift out of sync (clearing selection or refreshing closes the panel
@@ -241,10 +226,18 @@ export default function StudioPage() {
 
   // Choosing a knowledge base only records the choice; this page is the one that
   // shows a graph, so it loads one, now and whenever the choice changes.
+  // All of them at once is for administrators. Everyone else starts with their first one.
+  const overview = useOrgMay("org.admin");
+  const ready = agentId !== null || overview === true;
   useEffect(() => {
+    if (!ready) return;
     fetchAll();
     fetchStats();
-  }, [agentId, fetchAll, fetchStats]);
+  }, [agentId, ready, fetchAll, fetchStats]);
+
+  useEffect(() => {
+    if (overview === false && agentId === null && agents.length > 0) setAgentId(agents[0].id);
+  }, [overview, agentId, agents, setAgentId]);
 
   useEffect(() => {
     void loadAgents();
@@ -260,7 +253,7 @@ export default function StudioPage() {
     // and the selection/highlight clear land in the SAME zustand set() call.
     // That collapses what used to be two canvas rebuilds (one for clearing,
     // one for the refetch) into a single rebuild.
-    setFilters({ nodeTypes: new Set(), minConfidence: 0, search: "" });
+    setFilters(NO_FILTERS);
     setViewMode("auto");
     await fetchAll(true);
     fetchStats();
@@ -279,6 +272,8 @@ export default function StudioPage() {
 
   const showClusters = resolvedMode === "clusters" && clusters.length > 0 && agentId !== null;
 
+  const types = useMemo(() => typesOf(nodes), [nodes]);
+
   function handleNodeClick(node: GraphNode) {
     // Clicking a cluster drills down to full view so the user can inspect
     // individual members.  Filters get pre-populated so the drill-in is
@@ -286,7 +281,7 @@ export default function StudioPage() {
     if (node.type === "CLUSTER") {
       const originalType = (node.properties as { original_type?: string } | undefined)?.original_type;
       if (originalType) {
-        setFilters((prev) => ({ ...prev, nodeTypes: new Set([originalType]) }));
+        setFilters((prev) => ({ ...prev, hiddenTypes: new Set(types.filter((type) => type !== originalType)) }));
       }
       setViewMode("full");
       return;
@@ -307,16 +302,10 @@ export default function StudioPage() {
     [showClusters, clusters, clusterEdges, nodes, edges],
   );
 
-  const hasFilter = filters.nodeTypes.size > 0 || filters.search.length > 0;
-
-  const displayNodes = useMemo(() => {
-    if (showClusters || !hasFilter) return canvasData.nodes;
-    return canvasData.nodes.filter((n) => {
-      if (filters.nodeTypes.size > 0 && !filters.nodeTypes.has(n.type)) return false;
-      if (filters.search && !n.label.toLowerCase().includes(filters.search.toLowerCase())) return false;
-      return true;
-    });
-  }, [canvasData.nodes, showClusters, hasFilter, filters]);
+  const displayNodes = useMemo(
+    () => (showClusters ? canvasData.nodes : applyFilters(canvasData.nodes, filters)),
+    [canvasData.nodes, showClusters, filters]
+  );
 
   const displayEdges = useMemo(() => {
     // No filter applied → return canvas edges unchanged (stable reference).
@@ -326,6 +315,18 @@ export default function StudioPage() {
       (e) => visible.has(e.source as string) && visible.has(e.target as string),
     );
   }, [displayNodes, canvasData]);
+
+  const count = showClusters
+    ? { nodes: displayNodes.length, edges: displayEdges.length }
+    : countKnowledge(displayNodes, displayEdges);
+  const filteredOut = !showClusters && nodes.length > 0 && isFiltering(filters);
+
+  // The panels lie over the graph. It is fitted into what is left, and again when something else is shown.
+  const covered = useMemo(
+    () => ({ left: 285, right: detailOpen ? 320 : 0, top: 40, bottom: isTruncated && !showClusters ? 110 : 64 }),
+    [detailOpen, isTruncated, showClusters]
+  );
+  const shown = [agentId, showClusters, filters.search, ...filters.hiddenTypes].join("|");
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#050508]">
@@ -345,8 +346,19 @@ export default function StudioPage() {
                     <line x1="4.9" y1="4.9" x2="19.1" y2="19.1" /><line x1="19.1" y1="4.9" x2="4.9" y2="19.1" />
                   </svg>
                 </div>
-                <p className="text-white/50 text-sm mb-1 font-medium">No graph data</p>
-                {agentId === null && agents.length === 0 ? (
+                <p className="text-white/50 text-sm mb-1 font-medium">
+                  {error ? "The graph could not be loaded" : filteredOut ? "Nothing matches the filters" : "No graph data"}
+                </p>
+                {error ? (
+                  <p role="alert" className="text-white/55 text-xs">
+                    {error}
+                    {agentId === null && " Choose a knowledge base at the top."}
+                  </p>
+                ) : filteredOut ? (
+                  <button onClick={() => setFilters(NO_FILTERS)} className="text-cyan-400 hover:text-cyan-300 text-xs underline">
+                    Show everything
+                  </button>
+                ) : agentId === null && agents.length === 0 ? (
                   <p className="text-white/55 text-xs">
                     You have no agents yet —{" "}
                     <a href="/agents" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
@@ -357,32 +369,46 @@ export default function StudioPage() {
                   <p className="text-white/55 text-xs">
                     {agentId === null
                       ? "Switch to an agent to ingest knowledge"
-                      : "Ingest text in the left panel to build your knowledge graph"}
+                      : "Add a text in the left panel, or let an agent write."}{" "}
+                    <Link href="/start" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+                      First steps
+                    </Link>
                   </p>
                 )}
               </div>
             </div>
           ) : is3D ? (
-            <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} isCapped={isTruncated} />
+            <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} covered={covered} shown={shown} />
           ) : (
-            <GraphCanvas2D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} />
+            <GraphCanvas2D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} covered={covered} shown={shown} />
           )}
         </div>
+
+        <GraphLegend nodes={displayNodes} is3D={is3D} />
+
+        {isTruncated && !showClusters && displayNodes.length > 0 && (
+          <PartNotice
+            loaded={countKnowledge(nodes, []).nodes}
+            total={serverNodeCount}
+            overview={agentId === null}
+            filtering={isFiltering(filters)}
+          />
+        )}
 
         {/* ── Toolbar ── */}
         <div className="absolute top-0 left-0 right-0 h-10 z-20 backdrop-blur-md bg-black/40 border-b border-white/10 flex items-center px-4 gap-3">
           <div className="flex items-center gap-1.5 text-xs text-white/55">
             <Layers className="w-3.5 h-3.5" />
-            <span className="text-blue-400 font-mono font-medium">{displayNodes.length}</span>
+            <span className="text-blue-400 font-mono font-medium">{formatCount(count.nodes)}</span>
             <span>{showClusters ? "clusters" : "nodes"}</span>
             <span className="text-white/55 mx-0.5">/</span>
-            <span className="text-emerald-400 font-mono font-medium">{displayEdges.length}</span>
+            <span className="text-emerald-400 font-mono font-medium">{formatCount(count.edges)}</span>
             <span>edges</span>
             {showClusters && totalNodeCount > 0 && (
               <>
                 <span className="text-white/55 mx-0.5">·</span>
                 <span className="text-purple-400/80">
-                  {totalNodeCount.toLocaleString()} total nodes
+                  {formatCount(totalNodeCount)} total nodes
                 </span>
               </>
             )}
@@ -391,9 +417,9 @@ export default function StudioPage() {
                 <span className="text-white/55 mx-0.5">·</span>
                 <span
                   className="text-amber-400/80"
-                  title={`Graph has ${serverNodeCount.toLocaleString()} nodes. Showing top ${displayNodes.length.toLocaleString()} by connectivity. Switch to Clusters view to explore the full graph.`}
+                  title={`This graph has ${formatCount(serverNodeCount)} nodes. A part of them is loaded, with the connections between them.`}
                 >
-                  top {displayNodes.length.toLocaleString()} of {serverNodeCount.toLocaleString()}
+                  of {formatCount(serverNodeCount)} nodes in total
                 </span>
               </>
             )}
@@ -405,7 +431,7 @@ export default function StudioPage() {
           <div className="flex-1" />
 
           {/* Agent selector */}
-          <AgentDropdown agents={agents} agentId={agentId} onChange={setAgentId} />
+          <AgentDropdown agents={agents} agentId={agentId} onChange={setAgentId} overview={overview === true} />
 
           {/* LOD mode toggle (hidden in multiverse — cross-agent view has its own aggregation) */}
           {agentId !== null && (
@@ -441,9 +467,9 @@ export default function StudioPage() {
             <div className="p-4"><IngestPanel agentId={agentId} /></div>
             <div className="p-4"><QueryPanel /></div>
             <div className="p-4"><SwarmDashboard /></div>
-            <div className="p-4"><FilterBar onFiltersChange={setFilters} /></div>
+            <div className="p-4"><FilterBar types={types} filters={filters} onChange={setFilters} /></div>
             <div className="p-4"><GraphStats /></div>
-            <div className="p-4"><LivePheromoneStream /></div>
+            {overview && <div className="p-4"><LivePheromoneStream /></div>}
           </div>
         </div>
 

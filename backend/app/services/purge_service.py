@@ -9,6 +9,7 @@ recording that the erasure happened and holding no content.
 Cached query answers cannot be enumerated because their keys are hashed. The
 generation bump makes them unreachable at once, and they expire within minutes.
 The extraction cache is keyed by a hash of the text and expires within 24 hours.
+Kafka cannot delete single messages. It drops them after its retention time.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from typing import Optional
 from sqlalchemy import delete, select
 
 from app.config import settings
+from app.core.clickhouse import erase_kb
 from app.core.kv import bump_cache_generation, get_kv
 from app.services.audit_store import AuditStore
 
@@ -87,11 +89,26 @@ def _purge_files(agent_id: str) -> None:
     shutil.rmtree(Path(settings.data_dir) / "finetune" / agent_id, ignore_errors=True)
 
 
+async def purge_clickhouse(agent_id: str) -> None:
+    """Delete the audit and usage rows of a KB. Raises if ClickHouse is used and does not answer."""
+    import app.main as main
+    from app.api.v1.replay import get_replay_service
+
+    if not settings.clickhouse_host:
+        return
+    for service in (await get_replay_service(), main._analytics_service):
+        # Rows that wait for ClickHouse to come back would be written after the deletion.
+        if hasattr(service, "flush_buffer"):
+            await service.flush_buffer()
+    await erase_kb(agent_id)
+
+
 async def purge_kb(graph, agent_id: str, *, actor_id: Optional[str] = None) -> dict:
     """Delete everything stored for a KB. Roles must already be revoked."""
     first = await _purge_graph(graph, agent_id)
     await asyncio.sleep(SETTLE_SECONDS)
     second = await _purge_graph(graph, agent_id)
+    await purge_clickhouse(agent_id)
 
     await _purge_kv(agent_id)
     try:

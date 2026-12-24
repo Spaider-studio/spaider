@@ -67,8 +67,6 @@ def judge(monkeypatch):
 
     async def reply(prompt):
         prompts.append(prompt)
-        if "is_state" in prompt:
-            return '{"is_state": true}'
         return json.dumps({"superseded_ids": re.findall(r"- id=([^:\s]+):", prompt)})
 
     monkeypatch.setattr(supersession, "_llm_json", reply)
@@ -348,11 +346,16 @@ async def test_facts_above_the_authors_clearance_are_untouched_and_unseen(auth_w
     await _ingest(auth_world, kb, OLD, auth_world.owner_key)
     await _raise(auth_world, kb, 4)
     editor = await auth_world.member(kb["id"], "editor", clearance_level=1)
+    # One the editor may see, so that the judge has something to compare.
+    seen = OLD.replace("Idris Kane", "Lena Ortiz")
+    await _ingest(auth_world, kb, seen, editor["api_key"])
     judge.prompts.clear()
-    judge.paraphrase = True  # worded so that the model has to be asked
     body = await _ingest(auth_world, kb, NEW, editor["api_key"])
-    assert (await _facts(auth_world, kb))[OLD] is False
-    assert judge.prompts and not any("Idris" in prompt for prompt in judge.prompts)
+    facts = await _facts(auth_world, kb)
+    assert facts[OLD] is False and facts[seen] is True
+    # The instructions name them as an example.
+    shown = " ".join(prompt.split("EXISTING facts:")[-1] for prompt in judge.prompts)
+    assert seen in shown and "Idris" not in shown
     assert "zephyr" not in [node["id"] for node in body["nodes"]]
 
 
@@ -543,3 +546,21 @@ async def test_a_small_kbs_nodes_survive_the_vector_window(auth_world):
     assert [node.id for node in await get_graph_service().vector_search(near, small["id"], top_k=1)] == ["mine"]
     # The swarm search has no retired nodes either, given a window that reaches the KB.
     assert [row["node_id"] for row in await _vector_search_multi_agent(near, [small["id"]], 20, 5)] == ["mine"]
+
+
+async def test_the_overview_has_no_edge_to_something_it_does_not_show(auth_world, judge):
+    """One such edge crashed the Studio's first page as soon as any fact had been replaced."""
+    kb = await auth_world.create_kb()
+    await _ingest(auth_world, kb, OLD)
+    await _ingest(auth_world, kb, NEW)
+    assert (await _facts(auth_world, kb))[OLD] is True
+    # Belongs to another organization, or is above everyone's clearance.
+    await _rows(auth_world, "CREATE (:SpaiderNode {id: 'theirs', agent_id: 'their-kb', label: 'Theirs', type: 'CONCEPT'})-[:BELONGS_TO_AGENT]->(a:SystemAgent {agent_id: 'their-kb'}) WITH a MATCH (mine:SystemAgent {agent_id: $kb}) CREATE (a)-[:SHARES_KNOWLEDGE_WITH]->(mine)", kb=kb["id"])
+    await _rows(auth_world, "MATCH (a:SystemAgent {agent_id: $kb}) CREATE (:SpaiderNode {id: 'secret', agent_id: $kb, label: 'Secret', type: 'CONCEPT', clearance_level: 9})-[:BELONGS_TO_AGENT]->(a)", kb=kb["id"])
+    response = await auth_world.client.get("/api/v1/graph/multiverse", headers=auth_world.headers(auth_world.owner_key))
+    graph = response.json()
+    shown = {node["id"] for node in graph["nodes"]}
+    ends = {edge[end] for edge in graph["edges"] for end in ("source", "target")}
+    assert ends and ends <= shown
+    assert "theirs" not in response.text and "their-kb" not in response.text and "secret" not in response.text
+    assert any(edge["relation"] == "BELONGS_TO_AGENT" for edge in graph["edges"])

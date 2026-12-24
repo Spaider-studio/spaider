@@ -13,7 +13,9 @@ import re
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+from app.config import settings
 from app.core.review_mode import ReviewMode, get_review_mode
+from app.core.secret_guard import find_secret
 from app.services.episode_store import EpisodeInput, EpisodeStore
 
 logger = logging.getLogger(__name__)
@@ -90,6 +92,8 @@ async def record_exchange(
         EpisodeInput(content=answer, kind="answer", idempotency_key=_key(query_id, "answer"),
                      metadata=metadata, clearance_level=clearance, unreviewed=unreviewed),
     ]
+    if settings.refuse_secrets and any(find_secret(episode.content) for episode in episodes):
+        return  # A key in a question is not remembered, either.
     await EpisodeStore(driver).write_batch(agent_id, episodes)
 
 

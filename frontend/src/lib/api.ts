@@ -18,6 +18,14 @@ import type {
 // Relative URL — Next.js rewrite proxies /api/* → backend
 const BASE_URL = "/api/v1";
 
+/** An answer that is not a success. ``status`` tells "not there" from "went wrong". */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {}
@@ -39,7 +47,7 @@ async function request<T>(
     } catch {
       // ignore parse errors
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
 
   return res.json() as Promise<T>;
@@ -58,16 +66,6 @@ export async function ingestText(
   });
 }
 
-export async function ingestSync(
-  text: string,
-  agentId: string,
-  source?: string
-): Promise<IngestResponse> {
-  return request<IngestResponse>("/ingest/sync", {
-    method: "POST",
-    body: JSON.stringify({ text, agent_id: agentId, source }),
-  });
-}
 
 export async function ingestFile(
   file: File,
@@ -211,17 +209,11 @@ export async function queryCypher(
 // ---- Nodes -----------------------------------------------------------------
 
 export async function deleteNode(
-  nodeId: string
+  nodeId: string,
+  agentId: string | null
 ): Promise<{ success: boolean; deleted_node_id: string; deleted_edges: number }> {
-  return request<{ success: boolean; deleted_node_id: string; deleted_edges: number }>(
-    `/node/${nodeId}`,
-    {
-      method: "DELETE",
-      headers: {
-        "X-Agent-Permission": "admin"
-      }
-    }
-  );
+  const owner = agentId ? `?${new URLSearchParams({ agent_id: agentId })}` : "";
+  return request(`/node/${encodeURIComponent(nodeId)}${owner}`, { method: "DELETE" });
 }
 
 // ---- Agents ----------------------------------------------------------------
@@ -358,6 +350,9 @@ export interface Grant {
   id: string;
   source_kb: string;
   target_kb: string;
+  /** The names, also of a knowledge base that the caller cannot open. */
+  source_name?: string;
+  target_name?: string;
   status: string;
   node_types?: string[] | null;
   relation_types?: string[] | null;
@@ -381,8 +376,9 @@ export function requestGrant(body: {
   return request<Grant>("/federation/grants", { method: "POST", body: JSON.stringify(body) });
 }
 
-export function approveGrant(id: string): Promise<Grant> {
-  return request<Grant>(`/federation/grants/${id}/approve`, { method: "POST", body: "{}" });
+/** Without `expires_at`, the end that was asked for applies. */
+export function approveGrant(id: string, decision: { expires_at?: string } = {}): Promise<Grant> {
+  return request<Grant>(`/federation/grants/${id}/approve`, { method: "POST", body: JSON.stringify(decision) });
 }
 
 export function denyGrant(id: string): Promise<Grant> {
@@ -391,6 +387,21 @@ export function denyGrant(id: string): Promise<Grant> {
 
 export function revokeGrant(id: string): Promise<Grant> {
   return request<Grant>(`/federation/grants/${id}`, { method: "DELETE" });
+}
+
+export interface Hit {
+  type: "node" | "episode";
+  id: string;
+  kind: string;
+  text: string;
+  label?: string;
+  score: number;
+}
+
+/** What is stored about this, without a language model. */
+export async function recall(agentId: string, query: string, limit = 20): Promise<Hit[]> {
+  const body = JSON.stringify({ agent_id: agentId, query, limit });
+  return (await request<{ results: Hit[] }>("/recall", { method: "POST", body })).results;
 }
 
 export interface KnowledgePR {
@@ -451,6 +462,10 @@ export interface WhoAmI {
   org_role: string;
   clearance_level: number;
   default_kb?: string | null;
+  /** What the person may do in the organization. */
+  org_actions?: string[];
+  /** Whether there is any audit log the person may read. */
+  may_audit?: boolean;
 }
 
 export function whoAmI(): Promise<WhoAmI> {
@@ -470,6 +485,63 @@ export interface Principal {
 export async function listPrincipals(): Promise<Principal[]> {
   const res = await request<{ principals: Principal[] }>("/principals");
   return res.principals;
+}
+
+/** Applies in every knowledge base, at once. */
+export function setClearance(principalId: string, level: number): Promise<unknown> {
+  return request(`/principals/${principalId}/clearance`, { method: "PUT", body: JSON.stringify({ clearance_level: level }) });
+}
+
+export function disablePrincipal(principalId: string): Promise<unknown> {
+  return request(`/principals/${principalId}`, { method: "DELETE" });
+}
+
+/** The old keys stay revoked, so the answer holds a new one. */
+export function enablePrincipal(principalId: string): Promise<{ api_key: string }> {
+  return request(`/principals/${principalId}/enable`, { method: "POST" });
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  members: { id: string; name?: string }[];
+  /** On how many knowledge bases the group has a role. */
+  knowledge_bases: number;
+}
+
+export async function listGroups(): Promise<Group[]> {
+  return (await request<{ groups: Group[] }>("/groups")).groups;
+}
+
+export function createGroup(name: string): Promise<{ id: string; name: string }> {
+  return request("/groups", { method: "POST", body: JSON.stringify({ name }) });
+}
+
+export function deleteGroup(id: string): Promise<unknown> {
+  return request(`/groups/${id}`, { method: "DELETE" });
+}
+
+export function addToGroup(groupId: string, principalId: string): Promise<unknown> {
+  return request(`/groups/${groupId}/members/${principalId}`, { method: "PUT" });
+}
+
+export function removeFromGroup(groupId: string, principalId: string): Promise<unknown> {
+  return request(`/groups/${groupId}/members/${principalId}`, { method: "DELETE" });
+}
+
+/** Replaces every key of the caller, which ends their sessions as well. */
+export function rotateOwnKey(): Promise<{ api_key: string }> {
+  return request("/auth/rotate", { method: "POST" });
+}
+
+export interface Usage {
+  complete: boolean;
+  days: { day: string; written: number; asked: number }[];
+  people: { id: string | null; name?: string | null; written: number; asked: number; last_day: string }[];
+}
+
+export function getUsage(agentId: string, days: number): Promise<Usage> {
+  return request<Usage>(`/analytics/usage?agent_id=${encodeURIComponent(agentId)}&days=${days}`);
 }
 
 export function createUser(body: {
@@ -492,6 +564,9 @@ export interface Member {
   name?: string;
   role: string;
   kind?: string;
+  /** Null for a group, whose members have their own. */
+  clearance_level?: number | null;
+  disabled?: boolean;
 }
 
 export async function listMembers(agentId: string): Promise<Member[]> {
@@ -522,8 +597,14 @@ export interface SleepReport {
   tokens?: Record<string, number>;
 }
 
-export function getSleepReport(agentId: string): Promise<SleepReport> {
-  return request<SleepReport>(`/agents/${agentId}/sleep/report`);
+/** Null if the knowledge base has never slept. */
+export async function getSleepReport(agentId: string): Promise<SleepReport | null> {
+  try {
+    return await request<SleepReport>(`/agents/${agentId}/sleep/report`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export function runSleep(agentId: string): Promise<SleepReport> {
@@ -537,6 +618,7 @@ export interface ModelVersion {
   status: string;
   created_at: string;
   fine_tuned_model?: string;
+  promoted_at?: string;
   eval_result?: string;
   error?: string;
 }
@@ -566,6 +648,20 @@ export function createModelVersion(body: {
   data_clearance: number;
 }): Promise<ModelVersion> {
   return request<ModelVersion>("/finetune/jobs", { method: "POST", body: JSON.stringify(body) });
+}
+
+export interface EvalItem {
+  question: string;
+  expected: string;
+}
+
+/** Answers every question with both models, so it can take minutes. */
+export function evaluateModelVersion(id: string, items: EvalItem[]): Promise<ModelVersion> {
+  return request<ModelVersion>(`/finetune/jobs/${id}/evaluate`, { method: "POST", body: JSON.stringify({ items }) });
+}
+
+export function cancelModelVersion(id: string): Promise<ModelVersion> {
+  return request<ModelVersion>(`/finetune/jobs/${id}/cancel`, { method: "POST" });
 }
 
 export function promoteModelVersion(id: string): Promise<ModelVersion> {
@@ -662,20 +758,6 @@ export async function exportDpo(agentId: string): Promise<{ blob: Blob; filename
 
 // ---- Swarm -----------------------------------------------------------------
 
-export async function swarmQuery(
-  question: string,
-  sourceAgentId: string,
-  targetAgentId: string
-): Promise<QueryResponse> {
-  return request<QueryResponse>("/swarm/query", {
-    method: "POST",
-    body: JSON.stringify({
-      question,
-      source_agent_id: sourceAgentId,
-      target_agent_id: targetAgentId,
-    }),
-  });
-}
 
 export interface SwarmIntelligenceResponse {
   answer: string;
@@ -701,11 +783,15 @@ type WorkflowSummaryResponse = {
   first_event: string;
   last_event: string;
   event_count: number;
+  last_type?: string | null;
+  source?: string | null;
+  by_name?: string | null;
 };
 
 type WorkflowListResponse = {
   workflows: WorkflowSummaryResponse[];
   total: number;
+  next?: string | null;
   source?: string;
   complete?: boolean;
 };
@@ -717,6 +803,7 @@ type WorkflowEventResponse = {
   event_type: string;
   payload?: Record<string, unknown>;
   timestamp: string;
+  by_name?: string | null;
 };
 
 type WorkflowEventsResponse = {
@@ -727,50 +814,35 @@ type WorkflowEventsResponse = {
   complete?: boolean;
 };
 
-// The backend's actual event types pass through verbatim; anything the UI
-// doesn't know yet (e.g. manually recorded events) renders as "other" instead
-// of being heuristically mis-bucketed (the old mapper turned "query_failed"
-// into a plain "query").
-const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set([
-  "ingest_received", "ingest_queued", "graph_mutation",
-  "ingest_completed", "ingest_failed",
-  "query_received", "query_answered", "query_failed",
-]);
-
-function mapReplayEventType(eventType: string): ReplayEvent["type"] {
-  const t = (eventType || "").toLowerCase();
-  return (KNOWN_EVENT_TYPES.has(t) ? t : "other") as ReplayEvent["type"];
-}
-
 /** `complete` is false when the audit store could not answer and this is only what Kafka still holds. */
-export type WorkflowRunList = { runs: WorkflowRun[]; complete: boolean };
+export type WorkflowRunList = {
+  runs: WorkflowRun[];
+  complete: boolean;
+  /** Pass it as `before` to get older runs. Null at the end. */
+  next: string | null;
+};
 
-export async function getWorkflowRuns(
-  agentId?: string,
-  workflowId?: string
-): Promise<WorkflowRunList> {
+export async function getWorkflowRuns(agentId?: string, before?: string): Promise<WorkflowRunList> {
   const params = new URLSearchParams();
   if (agentId) params.set("agent_id", agentId);
-  // Backend supports filtering by agent_id + limit; workflow_id filter is applied client-side.
+  if (before) params.set("before", before);
   const query = params.toString();
-  const res = await request<WorkflowListResponse>(
-    `/replay/workflows${query ? `?${query}` : ""}`
-  );
-
-  const runs = res.workflows.map((wf) => ({
-    id: wf.workflow_id,
-    workflow_id: wf.workflow_id,
-    agent_id: wf.agent_id,
-    status: "completed" as const,
-    started_at: wf.first_event,
-    finished_at: wf.last_event,
-    event_count: wf.event_count,
-  }));
-
-  const complete = res.complete !== false;
-  if (!workflowId) return { runs, complete };
-  const q = workflowId.toLowerCase();
-  return { runs: runs.filter((r) => r.workflow_id.toLowerCase().includes(q)), complete };
+  const res = await request<WorkflowListResponse>(`/replay/workflows${query ? `?${query}` : ""}`);
+  return {
+    runs: res.workflows.map((run) => ({
+      id: run.workflow_id,
+      workflow_id: run.workflow_id,
+      agent_id: run.agent_id,
+      started_at: run.first_event,
+      finished_at: run.last_event,
+      event_count: run.event_count,
+      last_type: run.last_type,
+      source: run.source,
+      by_name: run.by_name,
+    })),
+    complete: res.complete !== false,
+    next: res.next ?? null,
+  };
 }
 
 export type ReplayEventList = { events: ReplayEvent[]; complete: boolean };
@@ -784,9 +856,10 @@ export async function getReplayEvents(runId: string): Promise<ReplayEventList> {
     events: res.events.map((ev) => ({
       id: ev.event_id,
       timestamp: ev.timestamp,
-      type: mapReplayEventType(ev.event_type),
+      type: ev.event_type,
       agent_id: ev.agent_id,
       metadata: ev.payload ?? {},
+      by_name: ev.by_name,
     })),
     complete: res.complete !== false,
   };
@@ -970,4 +1043,166 @@ export async function consolidateNow(
   return (
     res.data ?? { pruned: 0, fused: 0, decayed: 0, proposed: 0 }
   );
+}
+
+// ---- Reviews: what waits for a person to decide ----------------------------
+
+export type ReviewAction = "accept" | "reject" | "keep-both" | "revert" | "erase";
+export type ReviewMode = "off" | "contributors" | "everyone";
+export type ReviewList = "open" | "decided" | "automatic";
+
+export interface RelatedStatement {
+  ref: string;
+  text: string;
+  source?: string | null;
+  /** The memory already says exactly this. */
+  same: boolean;
+  /** Both can hardly be true, going by the wording. */
+  conflicts?: boolean;
+  written_at?: string | null;
+  written_by?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+}
+
+export interface Review {
+  id: string;
+  agent_id: string;
+  /** `check` is somebody's answer to "Still true?". */
+  kind: "text" | "graph" | "episodes" | "dispute" | "check";
+  status: "open" | "applying" | "accepted" | "rejected" | "reverted" | "kept_both" | "outdated" | "automatic";
+  source?: string | null;
+  clearance: number;
+  /** How many current statements it contradicts, going by the wording. */
+  conflicts?: number | null;
+  created_by_name?: string | null;
+  created_at: string;
+  decided_by_name?: string | null;
+  decided_at?: string | null;
+  via?: string | null;
+  reason?: string | null;
+  /** Why the last attempt to accept it failed. */
+  error?: string | null;
+  erased: boolean;
+  statements: string[];
+  against?: string[];
+  /** Who wrote each of `against`, and when. Only for those who decide. */
+  against_written?: { by_name?: string | null; at?: string | null }[];
+  /** What the server lets this person do with it now. */
+  actions: ReviewAction[];
+  result?: {
+    replaced?: string[];
+    kept?: string[];
+    disputes?: string[];
+    restored?: string[];
+    left_as_is?: string[];
+    still_replaced?: string[];
+  } | null;
+  // Lists shorten long statements, a single proposal is complete.
+  truncated?: boolean;
+  statement_count?: number;
+  related?: RelatedStatement[];
+  rejected_before?: number;
+}
+
+export interface ReviewPage {
+  may_decide: boolean;
+  reviews: Review[];
+  more: boolean;
+}
+
+export interface OldFact {
+  id: string;
+  text: string;
+  written_at?: string | null;
+  written_by?: string | null;
+  source?: string | null;
+  last_used_at?: string | null;
+}
+
+export interface StillTrue {
+  /** 0 if this knowledge base does not ask. */
+  after_days: number;
+  total: number;
+  facts: OldFact[];
+  may_decide: boolean;
+  may_change: boolean;
+}
+
+/** Facts that nobody wrote, confirmed or used for a long time. */
+export function listOldFacts(agentId: string): Promise<StillTrue> {
+  return request<StillTrue>(`/reviews/still-true?agent_id=${encodeURIComponent(agentId)}`);
+}
+
+export function setAskAfter(agentId: string, days: number): Promise<unknown> {
+  return request(`/reviews/still-true?agent_id=${encodeURIComponent(agentId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ after_days: days }),
+  });
+}
+
+export function answerStillTrue(agentId: string, factId: string, holds: boolean): Promise<Review> {
+  return request<Review>(`/reviews/still-true/${factId}?agent_id=${encodeURIComponent(agentId)}`, {
+    method: "POST",
+    body: JSON.stringify({ still_true: holds, via: "studio" }),
+  });
+}
+
+export function listReviews(agentId: string, status: ReviewList, before?: string): Promise<ReviewPage> {
+  const params = new URLSearchParams({ agent_id: agentId, status, limit: "25" });
+  if (before) params.set("before", before);
+  return request<ReviewPage>(`/reviews?${params}`);
+}
+
+export function getReview(id: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}`);
+}
+
+export interface WaitingReviews {
+  waiting: number;
+  knowledge_bases: { agent_id: string; waiting: number }[];
+}
+
+export function countReviews(): Promise<WaitingReviews> {
+  return request<WaitingReviews>("/reviews/count");
+}
+
+/** Comes back at once: the model may take longer than the Studio's proxy waits. */
+export function acceptReview(id: string, replaces: string[] = []): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/accept`, {
+    method: "POST",
+    body: JSON.stringify({ replaces, wait: false, via: "studio" }),
+  });
+}
+
+export function rejectReview(id: string, reason?: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason || null, via: "studio" }),
+  });
+}
+
+export function keepBothReview(id: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/keep-both`, {
+    method: "POST",
+    body: JSON.stringify({ via: "studio" }),
+  });
+}
+
+export function undoReview(id: string): Promise<Review> {
+  return request<Review>(`/reviews/${encodeURIComponent(id)}/revert`, {
+    method: "POST",
+    body: JSON.stringify({ via: "studio" }),
+  });
+}
+
+export function getReviewMode(agentId: string): Promise<{ mode: ReviewMode; may_change: boolean }> {
+  return request(`/reviews/mode?agent_id=${encodeURIComponent(agentId)}`);
+}
+
+export function setReviewMode(agentId: string, mode: ReviewMode): Promise<{ mode: ReviewMode }> {
+  return request(`/reviews/mode?agent_id=${encodeURIComponent(agentId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ mode }),
+  });
 }

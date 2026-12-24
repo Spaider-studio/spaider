@@ -1,11 +1,7 @@
-"""Basic ingest + query loop.
+"""Store a few facts and ask a question. Prints the answer and the nodes it rests on.
 
-Pushes a few facts into the agent's knowledge graph, then asks a
-natural-language question. Prints the answer and the supporting nodes
-the graph retrieved.
-
-    export SPAIDER_API_KEY=sk-...
-    export SPAIDER_BASE_URL=http://localhost:8080
+    export SPAIDER_API_KEY=ss-...
+    export SPAIDER_AGENT_ID=...        # the knowledge base, see `spaider agent list`
     python 01_ingest_and_query.py
 """
 
@@ -13,34 +9,30 @@ import os
 
 from spaider import Spaider
 
+FACTS = (
+    "Max Mustermann works at Google as a Software Engineer since 2023.",
+    "Google was founded in 1998 by Larry Page and Sergey Brin.",
+    "Google's headquarters is in Mountain View, California.",
+)
+QUESTION = "Where does Max work and when did he start?"
+
 
 def main() -> None:
-    api_key = os.environ["SPAIDER_API_KEY"]
-    base_url = os.environ.get("SPAIDER_BASE_URL", "http://localhost:8080")
-    agent_id = os.environ.get("SPAIDER_AGENT_ID", "examples-01")
+    base_url = os.environ.get("SPAIDER_BASE_URL", "http://localhost:8000")
+    agent_id = os.environ["SPAIDER_AGENT_ID"]
 
-    with Spaider(api_key=api_key, agent_id=agent_id, base_url=base_url) as sp:
-        # Ingest unstructured text — the backend's SemanticCompressor pulls
-        # out entities and relationships, deduplicates against what's already
-        # in the agent's graph, and stores the result.
-        facts = [
-            "Max Mustermann works at Google as a Software Engineer since 2023.",
-            "Google was founded in 1998 by Larry Page and Sergey Brin.",
-            "Google's headquarters is in Mountain View, California.",
-        ]
-        for text in facts:
-            result = sp.ingest(text, source="examples-01")
-            print(f"ingested → +{result.nodes_created} nodes, +{result.edges_created} edges")
+    with Spaider(api_key=os.environ["SPAIDER_API_KEY"], agent_id=agent_id, base_url=base_url) as sp:
+        for text in FACTS:
+            # wait=True: go on when the text is stored, not when it is queued.
+            result = sp.ingest(text, source="examples-01", wait=True)
+            print(f"stored: {result.nodes_created} new nodes, {result.edges_created} new edges")
 
-        # Ask a natural-language question. The query path retrieves the
-        # most-relevant subgraph and grounds an LLM-generated answer in it.
-        answer = sp.query("Where does Max work and when did he start?", top_k=5)
+        answer = sp.query(QUESTION, top_k=5)
 
-        print()
-        print("Question: Where does Max work and when did he start?")
-        print(f"Answer:   {answer.text}")
-        print(f"Confidence: {answer.confidence:.2f}")
-        print("Supporting nodes:")
+        print(f"\nQuestion:   {QUESTION}")
+        print(f"Answer:     {answer.answer}")
+        print(f"Confidence: {answer.confidence_score:.2f}")
+        print("Rests on:")
         for node in answer.subgraph.nodes:
             print(f"  - {node.type}: {node.label}")
 

@@ -339,6 +339,90 @@ def test_github_errors_are_readable_and_keep_the_token_out(world, monkeypatch):
     assert "Bad credentials" in output and "gh-token" not in output
 
 
+def test_watching_goes_on_after_a_failure_and_misses_nothing(world, monkeypatch):
+    world.reviews |= {"3f2a91c0de": _review(), "77aa00bb11": _review("77aa00bb11")}
+    bridge()
+    world.say("maintainer", "/spaider approve 3f2a91c0de")
+    world.say("maintainer", "/spaider reject 77aa00bb11")
+    rounds, answer = [], world.handle
+
+    def down_after_the_first_decision(method, url, **options):
+        if not rounds and world.decisions and url.startswith("https://api.github.com"):
+            raise httpx.ConnectError("no route to host")
+        return answer(method, url, **options)
+
+    def wait(seconds):
+        rounds.append(seconds)
+        # A later round only asks GitHub for what is new, unless the one before did not get through.
+        if len(rounds) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(httpx, "request", down_after_the_first_decision)
+    monkeypatch.setattr("time.sleep", wait)
+    output = bridge("--watch", "--interval", "15")
+    assert "Could not reach GitHub" in output and "Trying again in 15 seconds" in output and rounds == [15, 15, 15]
+    assert sorted(set(world.verbs)) == [("3f2a91c0de", "accept"), ("77aa00bb11", "reject")]
+    assert world.reviews["3f2a91c0de"]["status"] == "accepted" and world.reviews["77aa00bb11"]["status"] == "rejected"
+
+
+def test_a_round_that_failed_reads_the_same_time_again(world, monkeypatch):
+    from spaider_cli.lib.github_review import Bridge
+
+    one = Bridge("o/r", 7, "kb1", approvers=[], log=lambda line: None)
+    one.check()
+    one.tick()
+    before = one._since
+    monkeypatch.setattr(one, "_post_new", lambda: (_ for _ in ()).throw(RuntimeError("stopped")))
+    with pytest.raises(RuntimeError):
+        one.tick()
+    assert one._since == before
+
+
 def test_the_fence_is_longer_than_any_in_the_text():
     assert github_review.fenced(["a ```` b"]).startswith("`````text\n")
     assert json.loads(json.dumps(github_review.commands_in("/spaider approve ABCD1234"))) == [["accept", "abcd1234", ""]]
+
+
+@pytest.mark.parametrize("command", [["show"], ["accept"], ["reject"], ["keep-both"], ["undo"], ["forget"]])
+def test_every_command_takes_the_knowledge_base(world, command):
+    """A short id is looked up in one knowledge base, so it can be named like in `review list`."""
+    world.reviews["3f2a91c0de"] = _review(kind="dispute", against=["old"])
+    result = runner.invoke(app, ["review", *command, "3f2a", "--agent", "kb-other"])
+    assert "No such option" not in result.output and result.exit_code != 2, result.output
+    assert world.lists[0]["agent_id"] == "kb-other"
+
+
+def test_it_says_who_proposed_something_and_with_which_client(world):
+    world.reviews["3f2a91c0de"] = _review(created_by_name="mcp-opencode", source="opencode")
+    assert "Proposed by mcp-opencode from opencode" in runner.invoke(app, ["review", "show", "3f2a91c0de"]).output
+
+
+# ── Still true? ───────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def old(monkeypatch):
+    sent = []
+    facts = [{"id": "f1", "text": "The canteen is on the second floor.", "written_at": "2025-01-01T00:00:00+00:00", "written_by": "Ana"}]
+
+    def request(method, path, **kwargs):
+        sent.append((method, path, kwargs.get("json"), kwargs.get("params")))
+        if method == "POST":
+            return {"id": "d1", "statements": [facts[0]["text"]]}
+        return {"after_days": 180, "total": len(facts), "facts": facts}
+
+    monkeypatch.setattr("spaider_cli.commands.review.client.request", request)
+    return sent, facts
+
+
+def test_old_facts_are_listed_kept_and_retired(world, old):
+    sent, facts = old
+    output = run("review", "still-true", "--agent", "kb2")
+    assert "The canteen is on the second floor." in output and "by Ana" in output and "--retire ID" in output
+    output = run("review", "still-true", "--keep", "f1", "--retire", "f2")
+    assert "Kept: The canteen" in output and "Retired: " in output and "spaider review undo d1" in output
+    assert [(path, body["still_true"], params["agent_id"]) for method, path, body, params in sent if method == "POST"] == [
+        ("/reviews/still-true/f1", True, "kb1"), ("/reviews/still-true/f2", False, "kb1"),
+    ]
+    facts.clear()
+    assert "Every fact was written, confirmed or used" in run("review", "still-true")

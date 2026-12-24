@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The client fits the server again: datasets, the graph and the LangChain and LlamaIndex parts work, and are tested against
+the real API and the real libraries. Results say where they come from.
+
+### Added
+- `ingest(..., wait=True)` returns when the text is stored, with the counts of created and merged nodes and edges.
+- `synthesize()` takes `output_format`, `min_confidence` and `min_path_length`.
+- `cancel_finetune()`.
+
+### Changed
+- The default address is `http://localhost:8000`. It was a host that does not exist, so a client without a `base_url`
+  could not work.
+- The `langchain` extra installs `langchain-classic` and the `llamaindex` extra `llama-index-core`.
+
+### Fixed
+- `synthesize()` failed on every answer of the server. It now fetches the generated samples, so that `.save()` writes them.
+- `traverse()` and `get_node()` called routes that the server did not have. `get_node()` needs a server from 0.7.0.
+- `SpaiderMemory` could not be imported with LangChain 1.0 or later, and `SpaiderQueryEngine` could not be created with
+  any current LlamaIndex. Both are tested with the real libraries now.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

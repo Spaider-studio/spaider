@@ -40,6 +40,19 @@ def ingest(
     )
 
 
+def _origin(item: dict) -> str:
+    """When it was written, by whom, and whether a person approved it."""
+    parts = []
+    if item.get("written_at"):
+        by = f" by {item['written_by']}" if item.get("written_by") else ""
+        parts.append(f"written {item['written_at'][:10]}{by}")
+    if item.get("approved_at"):
+        parts.append(f"approved by {item.get('approved_by') or 'a person'}")
+    if item.get("confirmed_at"):
+        parts.append(f"confirmed {item['confirmed_at'][:10]}")
+    return ", ".join(parts)
+
+
 def recall(
     text: str = typer.Argument(..., help="What to look for."),
     limit: int = typer.Option(10, "--limit", "-n"),
@@ -50,9 +63,11 @@ def recall(
     body = {"agent_id": client.agent_or_exit(agent), "query": text, "limit": limit, "federated": federated}
     results = client.request("POST", "/recall", json=body)["results"]
     if not results:
-        console.print("[dim]Nothing found.[/]")
+        console.print("[dim]Nothing stored fits this.[/]")
     for item in results:
-        console.print(f"[cyan]{item['type']:7}[/] {item['text']}", highlight=False)
+        console.print(f"- {escape(item['text'])}", highlight=False)
+        if said := _origin(item):
+            console.print(f"  [dim]{escape(said)}[/]", highlight=False)
 
 
 def query(
@@ -63,7 +78,9 @@ def query(
     result = client.request("POST", "/query", json={"question": question, "agent_id": client.agent_or_exit(agent)})
     console.print(result["answer"], highlight=False)
     for item in result.get("citations", []):
-        console.print(f"[dim][{item['ref']}] {item['label']}[/]", highlight=False)
+        said = f" ({_origin(item)})" if _origin(item) else ""
+        label = item["label"].removeprefix("fact: ")
+        console.print("[dim]" + escape(f"[{item['ref']}] {label}{said}") + "[/]", highlight=False)
     if result.get("query_id"):
         console.print(f"[dim]query_id: {result['query_id']}[/]")
 

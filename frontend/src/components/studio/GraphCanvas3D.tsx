@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import type { GraphNode, GraphEdge } from "@/lib/types";
-import { NODE_TYPE_COLORS } from "@/lib/constants";
+import { cameraDistance, gather, hasPlace, NameLayer, NOTHING_COVERED, shift, type DrawnNode, type Inset, type Placed } from "@/lib/graphView";
+import { formatCount, graphColor } from "@/lib/utils";
 import { useMemoryMode } from "@/context/MemoryModeContext";
 
 interface Props {
@@ -17,17 +18,14 @@ interface Props {
    * if the user had clicked the node themselves.
    */
   selectedNodeId?: string | null;
-  /**
-   * When true the render cap was applied and a warning banner is shown.
-   * Passed from the parent rather than read from the store so the component
-   * stays testable and free of store coupling.
-   */
-  isCapped?: boolean;
+  /** What lies over the canvas at its sides. The graph is fitted into the rest. */
+  covered?: Inset;
+  /** What is shown, such as the knowledge base and the filters. When it changes, the graph is fitted again. */
+  shown?: string;
 }
 
-function nodeBaseColor(type: string): string {
-  return NODE_TYPE_COLORS[type] ?? NODE_TYPE_COLORS.OTHER ?? "#6B7280";
-}
+// The library draws a node of size 8 with a radius of 4 times the cube root of 8.
+const RADIUS = 4;
 
 function nodeSize(node: GraphNode, edges: GraphEdge[]): number {
   // Cluster LOD nodes: size scales with member count so large groups
@@ -59,9 +57,17 @@ export default function GraphCanvas3D({
   onNodeRightClick,
   highlightedIds = new Set(),
   selectedNodeId,
-  isCapped = false,
+  covered = NOTHING_COVERED,
+  shown = "",
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const namesRef = useRef<HTMLDivElement>(null);
+  const coveredRef = useRef(covered);
+  // Everything stays in view until somebody takes the camera, and again when something else is shown.
+  const followRef = useRef(true);
+  const fitRef = useRef<(milliseconds?: number) => void>(() => {});
+  // Whether anything moved or changed since the names were written.
+  const movedRef = useRef(true);
   const graphRef = useRef<any>(null);
   const mountedRef = useRef(false);
   const selectedNodeIdRef = useRef<string | null>(null);
@@ -85,30 +91,22 @@ export default function GraphCanvas3D({
     const neighbors = selectedId ? getNeighborIds(selectedId, edgesRef.current) : null;
     const hasHighlights = highlightedIds.size > 0;
     const isOn = memoryModeRef.current === "on";
+    // Where a node is already, it stays. Without this, every click laid the graph out from the beginning.
+    const drawn: DrawnNode[] = graphRef.current?.graphData().nodes ?? [];
+    const before = new Map(drawn.map((n) => [n.id, n]));
 
     return {
       nodes: nodesRef.current.map((n) => {
         const isHighlighted = highlightedIds.has(n.id);
         const isNeighbor = neighbors ? neighbors.has(n.id) : true;
-        // Cluster LOD nodes carry the original type in properties so the
-        // sphere inherits the correct palette colour (PERSON clusters
-        // look like PERSONs, ORG clusters like ORGs …).
-        const paletteType =
-          n.type === "CLUSTER"
-            ? (n.properties as { original_type?: string } | undefined)?.original_type ?? "OTHER"
-            : n.type;
-        const color =
-          isHighlighted
-            ? "#FBBF24"
-            : hasHighlights
-            ? isHighlighted ? nodeBaseColor(paletteType) : "#1a1a2e"
-            : neighbors
-            ? isNeighbor ? nodeBaseColor(paletteType) : "#111118"
-            : nodeBaseColor(paletteType);
+        const color = isHighlighted ? "#FBBF24" : hasHighlights ? "#1a1a2e" : isNeighbor ? graphColor(n) : "#111118";
+        const at = before.get(n.id);
 
         return {
           ...n,
+          ...(at?.x !== undefined && { x: at.x, y: at.y, z: at.z }),
           __color: color,
+          __dimmed: hasHighlights ? !isHighlighted : !isNeighbor,
           __size: nodeSize(n, edgesRef.current),
         };
       }),
@@ -157,6 +155,12 @@ export default function GraphCanvas3D({
     if (!containerRef.current || mountedRef.current) return;
     mountedRef.current = true;
     const container = containerRef.current;
+    let left = false;
+    let sizes: ResizeObserver | null = null;
+    let frame = 0;
+    const takeCamera = () => {
+      followRef.current = false;
+    };
 
     (async () => {
       const [{ default: _FG3D }, THREE, { UnrealBloomPass }] =
@@ -166,11 +170,13 @@ export default function GraphCanvas3D({
           import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
         ]);
 
-      if (!container) return;
+      // The page may be gone before the library is there.
+      if (left) return;
 
       const ForceGraph3D = _FG3D as any;
       const graph = ForceGraph3D()(container)
         .backgroundColor("#050508")
+        .showNavInfo(false) // the legend says it
         .width(container.clientWidth)
         .height(container.clientHeight)
         .nodeLabel((n: any) => {
@@ -180,7 +186,7 @@ export default function GraphCanvas3D({
           if (n.type === "CLUSTER") {
             const count = n.properties?.node_count ?? 0;
             const originalType = n.properties?.original_type ?? n.label;
-            return `<div style="${base}">${originalType} cluster · <span style="color:#a78bfa">${count.toLocaleString()} nodes</span> — click to drill in</div>`;
+            return `<div style="${base}">${originalType} cluster · <span style="color:#a78bfa">${formatCount(count)} nodes</span> — click to drill in</div>`;
           }
           return `<div style="${base}">${n.label} · <span style="color:#a78bfa">${n.type}</span></div>`;
         })
@@ -226,6 +232,7 @@ export default function GraphCanvas3D({
           selectedNodeIdRef.current = prev === n.id ? null : n.id;
 
           if (selectedNodeIdRef.current) {
+            followRef.current = false;
             const dist = 80;
             const mag = Math.hypot(n.x ?? 1, n.y ?? 1, n.z ?? 1);
             const ratio = 1 + dist / (mag || 1);
@@ -237,6 +244,7 @@ export default function GraphCanvas3D({
           }
 
           graph.graphData(buildGraphData());
+          movedRef.current = true;
           onNodeClick?.(n as GraphNode);
         })
         .onNodeRightClick((n: any, event: MouseEvent) =>
@@ -247,22 +255,77 @@ export default function GraphCanvas3D({
         // is enough to reach a stable layout on graphs up to ~2000 nodes
         // without blocking the main thread noticeably.
         .warmupTicks(100)
+        .d3Force("gather", gather(0.12))
+        .onEngineTick(() => {
+          movedRef.current = true;
+          if (followRef.current) fitRef.current();
+        })
+        .onEngineStop(() => {
+          if (followRef.current) fitRef.current(400);
+          if (namesRef.current) namesRef.current.dataset.settled = "true";
+        })
         .graphData(buildGraphData());
 
       graphRef.current = graph;
+
+      const focal = () => container.clientHeight / 2 / Math.tan((graph.camera().fov * Math.PI) / 360);
+      const point = new THREE.Vector3();
+
+      fitRef.current = (milliseconds = 0) => {
+        const all = (graph.graphData().nodes as DrawnNode[]).filter(hasPlace).map((n) => new THREE.Vector3(n.x, n.y, n.z));
+        if (all.length === 0) return;
+        const [width, height] = [container.clientWidth, container.clientHeight];
+        const camera = graph.camera();
+        camera.updateMatrixWorld();
+        const [right, up, back] = [0, 1, 2].map((column) => new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, column));
+        const middle = new THREE.Box3().setFromPoints(all).getCenter(new THREE.Vector3());
+        const seen = all.map((at) => at.sub(middle)).map((at) => ({ x: at.dot(right), y: at.dot(up), z: at.dot(back) }));
+        // The middle of what is free, not of the canvas.
+        const { x, y } = shift(coveredRef.current);
+        camera.setViewOffset(width, height, -x, -y, width, height);
+        const away = middle.clone().addScaledVector(back, cameraDistance(seen, focal(), width, height, coveredRef.current));
+        graph.cameraPosition({ x: away.x, y: away.y, z: away.z }, { x: middle.x, y: middle.y, z: middle.z }, milliseconds);
+      };
+
+      const names = namesRef.current && new NameLayer(namesRef.current);
+      let drawn = "";
+      const writeNames = () => {
+        frame = requestAnimationFrame(writeNames);
+        const camera = graph.camera();
+        const [width, height] = [container.clientWidth, container.clientHeight];
+        const view = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, width, height].join();
+        if (view === drawn && !movedRef.current) return;
+        drawn = view;
+        movedRef.current = false;
+        const placed: Placed[] = [];
+        for (const n of (graph.graphData().nodes as DrawnNode[]).filter(hasPlace)) {
+          point.set(n.x, n.y, n.z).applyMatrix4(camera.matrixWorldInverse);
+          const distance = -point.z;
+          point.applyMatrix4(camera.projectionMatrix);
+          const behind = distance <= 0;
+          placed.push({
+            id: n.id, type: n.type, label: n.__dimmed ? "" : n.label,
+            x: behind ? -1 : ((point.x + 1) / 2) * width, y: behind ? -1 : ((1 - point.y) / 2) * height,
+            radius: behind ? 0 : (Math.cbrt(n.__size) * RADIUS * focal()) / distance,
+          });
+        }
+        names?.draw(placed, width, height, coveredRef.current);
+      };
+      writeNames();
+      container.addEventListener("pointerdown", takeCamera);
+      container.addEventListener("wheel", takeCamera, { passive: true });
 
       // UnrealBloom — neon glow
       try {
         const composer = graph.postProcessingComposer();
         if (composer) {
-          // strength / radius / threshold. Lowered strength + higher threshold
-          // so dense graphs don't wash out to a white blob — only bright nodes
-          // glow (mirrors MultiverseCanvas).
+          // strength / radius / threshold. Little enough that every type keeps the
+          // color that the legend and the flat view give it.
           const bloom = new UnrealBloomPass(
             new THREE.Vector2(container.clientWidth, container.clientHeight),
-            0.7,
-            0.5,
-            0.2
+            0.35,
+            0.4,
+            0.6
           );
           composer.addPass(bloom);
         }
@@ -273,16 +336,37 @@ export default function GraphCanvas3D({
       const ro = new ResizeObserver(() => {
         if (graphRef.current) {
           graphRef.current.width(container.clientWidth).height(container.clientHeight);
+          if (followRef.current) fitRef.current();
         }
       });
       ro.observe(container);
+      sizes = ro;
     })();
 
     return () => {
+      left = true;
+      sizes?.disconnect();
+      cancelAnimationFrame(frame);
+      container.removeEventListener("pointerdown", takeCamera);
+      container.removeEventListener("wheel", takeCamera);
+      // Without this it keeps drawing, on every page and once more for each visit.
+      graphRef.current?._destructor();
       mountedRef.current = false;
       graphRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A panel that opens covers a part of the graph.
+  useEffect(() => {
+    coveredRef.current = covered;
+    movedRef.current = true;
+    if (followRef.current) fitRef.current(300);
+  }, [covered]);
+
+  useEffect(() => {
+    followRef.current = true;
+    if (namesRef.current) delete namesRef.current.dataset.settled;
+  }, [shown]);
 
   // Refresh graph data when nodes/edges or engine version changes
   useEffect(() => {
@@ -310,11 +394,9 @@ export default function GraphCanvas3D({
     }
 
     graphRef.current.graphData(buildGraphData());
+    movedRef.current = true;
 
-    // Only reconfigure forces and reheat the simulation when the view MODE
-    // changes (full ↔ cluster).  Reheating on every incremental data update
-    // (e.g. fetchGraph then fetchClusters completing separately) makes the
-    // graph jump and re-layout multiple times per refresh cycle.
+    // Only reconfigure forces when the view MODE changes (full ↔ cluster).
     const isClusterView = nodes.length > 0 && nodes.every((n) => n.type === "CLUSTER");
     const modeChanged = wasClusterViewRef.current !== isClusterView;
     wasClusterViewRef.current = isClusterView;
@@ -333,7 +415,8 @@ export default function GraphCanvas3D({
         if (linkForce) {
           linkForce.distance(isClusterView ? 300 : 30);
         }
-        graphRef.current.d3ReheatSimulation();
+        // The new data starts the simulation by itself. Doing it here as well would start it before the library
+        // has taken the data over, and a frame drawn in between fails.
       } catch {
         // d3Force may not be available in all versions — silent fallback
       }
@@ -350,14 +433,8 @@ export default function GraphCanvas3D({
             "radial-gradient(ellipse at 50% 40%, #0d0820 0%, #050508 65%)",
         }}
       />
-      {isCapped && (
-        // Anchored bottom-centre, z-40 (below the top toolbar / agent dropdown
-        // at z-[60]) and click-through, so it never overlaps or blocks the
-        // controls the way the old top-centre banner did.
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 bg-amber-500/10 border border-amber-500/50 text-amber-400 px-4 py-2 rounded-md backdrop-blur-md text-xs whitespace-nowrap pointer-events-none select-none opacity-90">
-          ⚠️ Showing top 2,000 nodes to preserve performance. Use search to filter.
-        </div>
-      )}
+      {/* Written for the eye. The same nodes are in the lists beside it. */}
+      <div ref={namesRef} aria-hidden data-testid="graph-names" className="graph-names" />
     </div>
   );
 }

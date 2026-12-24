@@ -117,6 +117,10 @@ class MemoryApi:
         body = {"items": list(items), **gate}
         return self._request("POST", f"/api/v1/finetune/jobs/{version_id}/evaluate", json=body)
 
+    def cancel_finetune(self, version_id: str) -> Any:
+        """Stop a job that is still training."""
+        return self._request("POST", f"/api/v1/finetune/jobs/{version_id}/cancel")
+
     def promote_finetune(self, version_id: str) -> Any:
         return self._request("POST", f"/api/v1/finetune/jobs/{version_id}/promote")
 

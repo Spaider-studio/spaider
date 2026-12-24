@@ -6,6 +6,9 @@ version: 2
 # Each group bundles only MINOR and PATCH updates; MAJOR updates get their
 # own individual PRs. A breaking major (e.g. lucide-react 0.x->1.x)
 # must never ride along with — and block — routine safe bumps.
+#
+# A new version waits for seven days. Most of those that were tampered with, or broke something, are withdrawn within
+# that time. Updates that close a known hole do not wait: the setting does not apply to them.
 updates:
   # --- Python packages ---
   # Directories with a committed uv.lock use the uv ecosystem, so a bump updates pyproject.toml and
@@ -14,16 +17,20 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       backend-deps:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: /cli
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       cli-deps:
@@ -34,6 +41,8 @@ updates:
     directory: /sdk/python
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       sdk-deps:
@@ -44,6 +53,8 @@ updates:
     directory: /benchmarks
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       benchmark-deps:
@@ -55,9 +66,42 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # These describe Node itself, so they belong to the version that the Studio is built with.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
     groups:
       frontend-deps:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # --- Small Python packages. They need little or nothing, and have no lock ---
+  - package-ecosystem: pip
+    directories:
+      - /sdk/edge
+      - /sdk/ros2
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      small-sdk-deps:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: /sdk/typescript
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      typescript-deps:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
@@ -66,6 +110,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       actions:

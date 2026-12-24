@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
+from typing import Iterable, Optional
 
 from fastapi import Header, HTTPException, Request, status
 
@@ -105,6 +105,12 @@ INSECURE_PRINCIPAL = Principal(
 )
 
 
+SESSION_COOKIE = "spaider_session"
+STUDIO_HEADER = "X-Spaider-Studio"
+# For the Studio's calls to the API under another address, where its cookie does not go.
+TICKET_HEADER = "X-Spaider-Ticket"
+
+
 def _driver():
     from app.services.graph_service import get_graph_service
 
@@ -119,6 +125,24 @@ def _api_key_from_headers(x_api_key: Optional[str], authorization: Optional[str]
     return None
 
 
+def session_of(request: Request) -> Optional[str]:
+    """The session of a browser that is signed in to the Studio.
+
+    A browser sends a cookie on its own, also for a request that another website started. Only a page
+    of the Studio sets the header: for any other origin the browser asks CORS first, which refuses.
+    """
+    return request.cookies.get(SESSION_COOKIE) if request.headers.get(STUDIO_HEADER) else None
+
+
+async def _caller(request: Request, x_api_key: Optional[str], authorization: Optional[str]) -> Optional[Principal]:
+    ticket = request.headers.get(TICKET_HEADER)
+    if ticket:
+        from app.core.tickets import redeem_ticket
+
+        return await redeem_ticket(ticket)
+    return await resolve_token(_api_key_from_headers(x_api_key, authorization) or session_of(request))
+
+
 async def get_principal(
     request: Request,
     x_api_key: Optional[str] = Header(default=None, alias="X-Api-Key"),
@@ -129,7 +153,7 @@ async def get_principal(
         request.state.principal = INSECURE_PRINCIPAL
         return INSECURE_PRINCIPAL
 
-    principal = await resolve_token(_api_key_from_headers(x_api_key, authorization))
+    principal = await _caller(request, x_api_key, authorization)
     if principal is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -184,6 +208,20 @@ def _org_grants(principal: Principal, action: Action) -> bool:
 def has_org_wide_access(principal: Principal, action: Action) -> bool:
     """Whether the org-level role allows ``action`` on every knowledge base, including ones created later."""
     return _org_grants(principal, action)
+
+
+def org_actions(principal: Principal) -> list[OrgAction]:
+    """What the caller may do in the organization, for a client that shows only what works."""
+    held = OrgAction if principal.insecure else ORG_ROLE_ACTIONS.get(principal.org_role, frozenset())
+    return [action for action in OrgAction if action in held]
+
+
+def kb_actions(principal: Principal, roles: Iterable[str]) -> list[Action]:
+    """What the caller may do with a KB of their organization on which they hold ``roles``."""
+    held = {action for role in roles for action in KB_ROLE_ACTIONS.get(role, frozenset())}
+    return [
+        action for action in Action if principal.insecure or action in held or _org_grants(principal, action)
+    ]
 
 
 async def can(principal: Principal, agent_id: str, action: Action) -> bool:

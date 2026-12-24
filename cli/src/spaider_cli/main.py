@@ -15,6 +15,7 @@ from spaider_cli.commands import doctor as doctor_cmd
 from spaider_cli.commands import governance, memory, ops, review
 from spaider_cli.commands import init as init_cmd
 from spaider_cli.commands import mcp as mcp_cmd
+from spaider_cli.commands import studio as studio_cmd
 
 app = typer.Typer(
     name="spaider",
@@ -65,6 +66,7 @@ app.command("doctor", help="Self-check current install + offer repairs.")(
 # ---------------------------------------------------------------------------
 
 for name, command in {
+    "studio": studio_cmd.studio,
     "up": ops.up, "down": ops.down, "status": ops.status, "logs": ops.logs, "login": ops.login,
     "ingest": memory.ingest, "recall": memory.recall, "query": memory.query, "sleep": memory.sleep,
     "export": memory.export, "import": memory.import_,

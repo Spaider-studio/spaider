@@ -6,6 +6,7 @@ Filesystem operations use ``tmp_path`` so nothing touches the real
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -303,6 +304,15 @@ class TestMcpInstallCommand:
         said = " ".join(result.output.split())
         assert ".gitignore" not in said and "private local scope for this repo, not in a repo file" in said
         assert "sk-proj" not in result.output
+
+    def test_a_new_file_in_the_repository_is_named(self, tmp_path: Path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        install = ["mcp", "install", "--api-key", "sk-proj", "--scope", "project"]
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+        said = " ".join(runner.invoke(app, install).output.split())
+        assert "git shows SKILL.md as a new file" in said and "It holds no key" in said
+        (tmp_path / ".gitignore").write_text(".claude/\n")
+        assert "git shows" not in runner.invoke(app, install).output
 
     def test_install_rejects_bad_scope(self, tmp_path: Path, monkeypatch):
         monkeypatch.setenv("HOME", str(tmp_path))

@@ -2,6 +2,7 @@
 
 import { authFetch } from "@/lib/auth";
 import { backendUrl } from "@/lib/constants";
+import { formatCount } from "@/lib/utils";
 import { useRef, useState } from "react";
 import {
   Download,
@@ -13,6 +14,8 @@ import {
 } from "lucide-react";
 import { importAgentGraph } from "@/lib/api";
 import type { Agent, AgentImportResponse } from "@/lib/types";
+import { useKbMay, useOrgMay } from "@/hooks/useAccess";
+import { NeedsKbRight } from "@/components/shared/NeedsRight";
 import { useToast } from "@/components/shared/Toast";
 import HibernationCadence from "@/components/shared/HibernationCadence";
 import AgentCard from "./AgentCard";
@@ -63,19 +66,19 @@ function ImportResultBanner({ result, onDismiss }: ImportResultBannerProps) {
       <div className="flex items-center gap-4 mb-3 text-[#A1A1AA]">
         <span>
           <span className="text-[#E4E4E7] font-semibold">
-            {result.nodes_restored.toLocaleString()}
+            {formatCount(result.nodes_restored)}
           </span>{" "}
           nodes
         </span>
         <span>
           <span className="text-[#E4E4E7] font-semibold">
-            {result.edges_restored.toLocaleString()}
+            {formatCount(result.edges_restored)}
           </span>{" "}
           edges
         </span>
         <span>
           <span className="text-[#E4E4E7] font-semibold">
-            {result.episodes_restored.toLocaleString()}
+            {formatCount(result.episodes_restored)}
           </span>{" "}
           episodes
         </span>
@@ -144,14 +147,29 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ── Export: fetched so the API key can be sent as a header ───────────────
-  async function handleExport() {
+  const handleExport = () => {
     const params = new URLSearchParams({ include_embeddings: String(includeEmbeddings) });
-    const response = await authFetch(`${BACKEND_URL}/agents/${agent.id}/export?${params}`);
-    if (!response.ok) return;
+    return download(`export?${params}`, `spaider_agent_${agent.id}.ndjson`);
+  };
+  const handleSnapshot = () => download("snapshot", `spaider_snapshot_${agent.id}.json`);
+
+  async function download(path: string, filename: string) {
+    let response: Response;
+    try {
+      response = await authFetch(`${BACKEND_URL}/agents/${agent.id}/${path}`);
+    } catch {
+      toast("Export failed: the API could not be reached.", "error");
+      return;
+    }
+    if (!response.ok) {
+      const { detail } = await response.json().catch(() => ({ detail: undefined }));
+      toast(`Export failed: ${detail ?? `HTTP ${response.status}`}`, "error");
+      return;
+    }
     const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `spaider_agent_${agent.id}.ndjson`;
+    anchor.download = filename;
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -179,8 +197,8 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
       }
 
       toast(
-        `Import complete — ${result.nodes_restored.toLocaleString()} nodes, ` +
-          `${result.edges_restored.toLocaleString()} edges restored.`,
+        `Import complete — ${formatCount(result.nodes_restored)} nodes, ` +
+          `${formatCount(result.edges_restored)} edges restored.`,
         "success"
       );
     } catch (err) {
@@ -194,6 +212,9 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
   }
 
   const busy = importing;
+  const mayManage = useKbMay("kb.manage", agent.id);
+  // A file names the knowledge base it belongs to, so the API leaves importing to administrators.
+  const mayImport = useOrgMay("org.admin");
 
   return (
     <div className="flex flex-col">
@@ -216,8 +237,12 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
           <div className="flex items-center gap-3 flex-wrap">
 
             {/* Autonomous consolidation cadence + manual trigger */}
-            <HibernationCadence agentId={agent.id} initial={agent.consolidation_interval_hours} />
+            <NeedsKbRight right="kb.edit" agentId={agent.id} note="">
+              <HibernationCadence agentId={agent.id} initial={agent.consolidation_interval_hours} />
+            </NeedsKbRight>
 
+            {mayManage && (
+              <>
             {/* Divider */}
             <span className="w-px h-4 bg-[#2A2A35]" />
 
@@ -265,8 +290,26 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               <Download className="w-3 h-3" />
               Export Brain
             </button>
+              </>
+            )}
+
+            {/* What an edge device takes along: names and facts, without relations or settings */}
+            <button
+              onClick={handleSnapshot}
+              disabled={busy}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium
+                bg-[#1A1A25] border border-[#2A2A35] text-[#A1A1AA]
+                hover:text-[#E4E4E7] hover:border-[#3A3A45]
+                disabled:opacity-40 disabled:cursor-not-allowed
+                transition-all"
+              title="The facts you can see, as a small file for a device without a connection. It cannot be imported again."
+            >
+              <Download className="w-3 h-3" />
+              Offline snapshot
+            </button>
 
             {/* Import Brain button */}
+            {mayImport && (
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={busy}
@@ -284,6 +327,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               )}
               {importing ? "Importing…" : "Import Brain"}
             </button>
+            )}
 
             {/* Hidden file input */}
             <input

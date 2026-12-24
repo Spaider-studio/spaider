@@ -25,7 +25,7 @@ def start_native(directory: Optional[Path]) -> None:
         raise typer.Exit(code=1)
 
 
-def _pick_login() -> None:
+def pick_login() -> None:
     """With and without Docker there are different keys for the same address."""
     key = config.api_key()
     if key and not client.accepts(key) and logins.switch(config.api_base()):
@@ -51,8 +51,10 @@ def up(
     if without_docker:
         start_native(directory)
         console.print(f"[green]✓[/] Stack up, without Docker, from {native.home()}")
-        _pick_login()
-        if not config.api_key():
+        pick_login()
+        if config.api_key():
+            console.print("Open the Studio with [bold]spaider studio[/]")
+        else:
             console.print("First time? [bold]spaider init --native[/] sets the model, the owner and your editor.")
         return
     root = stack.locate(directory)
@@ -60,7 +62,9 @@ def up(
     if result.returncode:
         raise typer.Exit(code=result.returncode)
     console.print(f"[green]✓[/] Stack up ({profile}) from {root}")
-    _pick_login()
+    stack.remember(root)
+    pick_login()
+    console.print("Open the Studio with [bold]spaider studio[/]")
 
 
 def down(profile: str = _PROFILE, directory: Optional[Path] = _DIRECTORY) -> None:
@@ -115,6 +119,7 @@ def login(
 ) -> None:
     """Save and verify an API key."""
     key = api_key or typer.prompt("API key", hide_input=True)
-    who = client.request("GET", "/auth/whoami", base=url.rstrip("/"), key=key)
-    path = config.save(api_base=url.rstrip("/"), api_key=key, agent_id=agent or who.get("default_kb"))
+    base = config.with_path(url)
+    who = client.request("GET", "/auth/whoami", base=base, key=key)
+    path = config.save(api_base=base, api_key=key, agent_id=agent or who.get("default_kb"))
     console.print(f"[green]✓[/] Logged in as {who.get('name') or who.get('id')}. Saved to {path}")

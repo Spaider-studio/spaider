@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { login, rig, watch } from "./rig";
 
-const PAGES = ["/studio", "/multiverse", "/agents", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/audit", "/settings"];
+const PAGES = ["/studio", "/multiverse", "/agents", "/reviews", "/synthesizer", "/members", "/sharing", "/learning", "/train", "/usage", "/audit", "/settings"];
 
 async function chooseKb(page: Page, name: string) {
   await page.getByRole("combobox", { name: "Knowledge base" }).selectOption({ label: name });
@@ -105,7 +105,8 @@ test("J10: keyboard, back and forward, deep links and reloads on every page", as
 
   // The command palette opens on the shortcut, filters, moves with the arrows and Enter goes there.
   await page.goto("/studio");
-  await page.waitForLoadState("networkidle"); // the shortcut is attached once the page has loaded its scripts
+  // The shortcut is attached with the menu, which then asks who is signed in.
+  await expect(page.getByRole("button", { name: /^Sign out/ })).toBeVisible();
   await page.keyboard.press("Control+k");
   const search = page.getByPlaceholder("Search pages, nodes, actions...");
   await expect(search).toBeVisible();
@@ -114,30 +115,30 @@ test("J10: keyboard, back and forward, deep links and reloads on every page", as
   await page.keyboard.press("Control+k");
   await search.fill("Agents");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/agents$/);
+  await expect(page).toHaveURL(/\/agents\/?$/);
   await expect(search).toBeHidden();
 
   // Back and forward come back to the same pages, and the Studio still has its graph.
   await page.goBack();
-  await expect(page).toHaveURL(/\/studio$/);
+  await expect(page).toHaveURL(/\/studio\/?$/);
   await page.goForward();
-  await expect(page).toHaveURL(/\/agents$/);
+  await expect(page).toHaveURL(/\/agents\/?$/);
 
   // The palette also finds nothing for nonsense and does not navigate on Enter.
   await page.keyboard.press("Control+k");
   await search.fill("zzzz-no-such-thing");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/agents$/);
+  await expect(page).toHaveURL(/\/agents\/?$/);
   await page.keyboard.press("Escape");
 
   // Every page opens straight from its address, and still after a reload. Neither sends the user
   // back to the sign-in page or leaves the page empty.
   for (const route of PAGES) {
     await page.goto(route);
-    await expect(page).toHaveURL(new RegExp(`${route}$`));
+    await expect(page).toHaveURL(new RegExp(`${route}/?$`));
     await expect(page.getByRole("navigation").getByRole("link").first()).toBeVisible();
     await page.reload();
-    await expect(page).toHaveURL(new RegExp(`${route}$`));
+    await expect(page).toHaveURL(new RegExp(`${route}/?$`));
     await expect(page.getByRole("navigation").getByRole("link").first()).toBeVisible();
     await expect(page.getByLabel("API key", { exact: true })).toHaveCount(0); // the sign-in form
   }
@@ -146,7 +147,7 @@ test("J10: keyboard, back and forward, deep links and reloads on every page", as
   await page.goto("/audit");
   await chooseKb(page, "rig-beta");
   await page.getByRole("navigation").getByRole("link", { name: "Learning" }).click();
-  await expect(page).toHaveURL(/\/learning$/);
+  await expect(page).toHaveURL(/\/learning\/?$/);
   await expect(page.getByRole("combobox", { name: "Knowledge base" })).toHaveValue(rig().kbs["rig-beta"]);
   // rig-beta never slept: the API answers 404 for that, by design, and the page says so.
   await expect(page.getByText("This knowledge base has not slept yet.")).toBeVisible();

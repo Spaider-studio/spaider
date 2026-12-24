@@ -7,15 +7,15 @@ RUN apt-get update \
         libxcb1 libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir --root-user-action=ignore --timeout 600 --retries 5 "uv>=0.11.0"
+# As in Dockerfile: exactly the versions in uv.lock.
+RUN pip install --no-cache-dir --root-user-action=ignore --timeout 600 --retries 5 "uv==0.13.17"
 
-# pyproject.toml is the single source of truth — see Dockerfile for context.
+COPY pyproject.toml uv.lock ./
+RUN uv export --quiet --frozen --no-dev --no-emit-project --output-file /tmp/locked.txt \
+    && uv pip install --system --no-cache --require-hashes --only-binary :all: --requirement /tmp/locked.txt
+
 COPY . .
-
-RUN uv pip install --system --no-cache \
-    --extra-index-url https://download.pytorch.org/whl/cpu \
-    --index-strategy unsafe-best-match \
-    ".[dev]"
+RUN uv pip install --system --no-cache --no-deps .
 
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin spaider \
     && mkdir -p /data /app/data && chown -R 10001:10001 /data /app/data

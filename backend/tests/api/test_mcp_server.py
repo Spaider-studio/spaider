@@ -32,7 +32,7 @@ from app.api.v1.mcp_server import (
     mcp_app,
 )
 from app.core.authz import INSECURE_PRINCIPAL, Principal
-from app.models.schemas import GraphPayload, Node
+from app.models.schemas import Edge, GraphPayload, Node
 
 
 @pytest.fixture(autouse=True)
@@ -243,8 +243,9 @@ async def test_call_tool_query_surfaces_fact_descriptions_separately():
             Node(id="f1", label="fact: …", type="FACT", description=fact_text),
             Node(id="n1", label="Stark Industries", type="ORGANIZATION"),
             Node(id="n2", label="Tony", type="PERSON"),
+            Node(id="n3", label="Unrelated Ltd", type="ORGANIZATION"),
         ],
-        edges=[],
+        edges=[Edge(source_id="f1", target_id=end, relation="MENTIONS") for end in ("n1", "n2")],
     )
     fake_result = type(
         "QR", (), {
@@ -269,6 +270,8 @@ async def test_call_tool_query_surfaces_fact_descriptions_separately():
     assert "Top supporting entities:" in body
     assert "Stark Industries(ORGANIZATION)" in body
     assert "Tony(PERSON)" in body
+    # What none of the facts mentions was only nearby.
+    assert "Unrelated Ltd" not in body
     # The FACT node's label should NOT appear in the entity summary.
     assert "fact: …(FACT)" not in body
 
@@ -311,8 +314,9 @@ async def test_call_tool_query_appends_node_ids_trailer_for_feedback():
             Node(id="fact-1", label="fact: …", type="FACT", description="d"),
             Node(id="ent-1", label="Stark", type="ORGANIZATION"),
             Node(id="ent-2", label="Tony", type="PERSON"),
+            Node(id="ent-3", label="Unrelated Ltd", type="ORGANIZATION"),
         ],
-        edges=[],
+        edges=[Edge(source_id="fact-1", target_id=end, relation="MENTIONS") for end in ("ent-1", "ent-2")],
     )
     fake_result = type(
         "QR", (), {
@@ -326,7 +330,7 @@ async def test_call_tool_query_appends_node_ids_trailer_for_feedback():
         contents = await call_tool("spaider.query", {"question": "q"})
     body = contents[0].text
     assert "Node IDs (for feedback): " in body
-    # Trailer should list every retrieved node id, in subgraph order.
+    # The fact and what it mentions. A verdict on this answer must not reach anything else.
     trailer_line = next(
         line for line in body.splitlines() if line.startswith("Node IDs (for feedback):")
     )
@@ -453,7 +457,7 @@ async def test_call_tool_list_recent_rejects_out_of_range_limit():
 @pytest.mark.asyncio
 async def test_call_tool_ingest_fact_passes_agent_id_and_default_source():
     """The ingest tool must build an IngestRequest with agent_id from the
-    contextvar and default `source = 'claude-code-session'` when omitted."""
+    contextvar and default `source` to the client when omitted."""
     _AGENT_ID.set("agent-w")
 
     fake_response = type(
@@ -482,7 +486,7 @@ async def test_call_tool_ingest_fact_passes_agent_id_and_default_source():
         )
 
     assert captured["agent_id"] == "agent-w"
-    assert captured["source"] == "claude-code-session"
+    assert captured["source"] == "mcp"
     assert captured["text"] == "user prefers merge commits over squash"
     assert captured["metadata"] is None
 

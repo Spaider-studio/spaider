@@ -34,13 +34,13 @@ def _make_query_result(answer: str = "Test answer.") -> QueryResult:
 
 langchain_available = False
 try:
-    import langchain_core  # noqa: F401
+    import langchain_classic  # noqa: F401
     langchain_available = True
 except ImportError:
     pass
 
 
-@pytest.mark.skipif(not langchain_available, reason="langchain-core not installed")
+@pytest.mark.skipif(not langchain_available, reason="langchain-classic not installed")
 class TestSpaiderMemory:
     """Tests for SpaiderMemory (LangChain)."""
 
@@ -114,6 +114,21 @@ class TestSpaiderMemory:
         mock_client = MagicMock()
         mem = self._make_memory(mock_client)
         mem.clear()  # smoke test — no assertion needed
+
+    def test_a_chain_gets_the_memory_and_stores_the_turn(self):
+        from langchain_classic.chains import LLMChain
+        from langchain_core.language_models import FakeListChatModel
+        from langchain_core.prompts import PromptTemplate
+
+        mock_client = MagicMock()
+        mock_client.query.return_value = _make_query_result("Max works at Google.")
+        prompt = PromptTemplate(input_variables=["history", "input"], template="{history} | {input}")
+        model = FakeListChatModel(responses=["At Google."])
+        chain = LLMChain(llm=model, prompt=prompt, memory=self._make_memory(mock_client))
+
+        answer = chain.invoke({"input": "Where does Max work?"})
+
+        assert (answer["history"], answer["text"]) == ("Max works at Google.", "At Google.")
 
     def test_custom_memory_key(self):
         from spaider.integrations.langchain import SpaiderMemory

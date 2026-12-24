@@ -8,9 +8,18 @@ import CommandPalette from "./CommandPalette";
 import { useCommandShortcut } from "./useCommandShortcut";
 
 const PAGE_LABELS: Record<string, string> = {
+  "/start": "First steps",
   "/studio": "Neural Studio",
+  "/multiverse": "Multiverse",
   "/agents": "Agents",
+  "/reviews": "Reviews",
   "/synthesizer": "Synthesizer",
+  "/members": "Members",
+  "/sharing": "Sharing",
+  "/learning": "Learning",
+  "/train": "Train",
+  "/usage": "Usage",
+  "/audit": "Audit Log",
   "/settings": "Settings",
 };
 

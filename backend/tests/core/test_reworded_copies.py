@@ -71,6 +71,8 @@ class _Embeddings:
 @pytest.fixture
 def rewording(monkeypatch):
     monkeypatch.setattr(ingest_module, "_compressor", _Rewording())
+    # Since 0.7 a text in a model's own words is not stored. Older ones are still there and have to go as well.
+    monkeypatch.setattr("app.services.ingest_pipeline.keep_what_was_said", lambda payload, text: None)
     monkeypatch.setattr(ingest_module, "_resolver", EntityResolver(_Embeddings()))
     monkeypatch.setattr(supersession.settings, "default_supersession", False)
 
@@ -275,4 +277,6 @@ async def test_text_from_another_knowledge_base_belongs_to_no_episode_here(auth_
     kpr = await service.create(owner, source["id"], target["id"], [(await _entity(auth_world, source))["id"]], "staff")
     await service.approve(owner, kpr["id"])
     bakery = await _entity(auth_world, target)
-    assert bakery["description"] == "Employer of forty people" and not {"description_from", "properties_from"} & set(bakery)
+    # From a model over there, so it is no evidence here either, but no episode of this one stands behind it.
+    assert bakery["description"] == "Employer of forty people" and bakery["description_from"] == f"kpr:{kpr['id']}"
+    assert "properties_from" not in bakery

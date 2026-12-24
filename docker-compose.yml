@@ -136,6 +136,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      # The API serves the Studio, which is built from here.
+      additional_contexts:
+        frontend: ./frontend
     container_name: spaider-backend-lite
     ports:
       - "${SPAIDER_BIND:-127.0.0.1}:8000:8000"
@@ -170,6 +173,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      # The API serves the Studio, which is built from here.
+      additional_contexts:
+        frontend: ./frontend
     container_name: spaider-backend-api
     ports:
       - "${SPAIDER_BIND:-127.0.0.1}:8000:8000"

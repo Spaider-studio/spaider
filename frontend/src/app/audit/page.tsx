@@ -7,8 +7,11 @@ import Header from "@/components/layout/Header";
 import WorkflowSelector from "@/components/audit/WorkflowSelector";
 import ReplayTimeline from "@/components/audit/ReplayTimeline";
 import EventDetail from "@/components/audit/EventDetail";
+import { useMe } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
 import { useReplay } from "@/hooks/useReplay";
+import { WHY_NOT } from "@/lib/access";
+import { eventLabel } from "@/lib/auditEvents";
 
 export default function AuditPage() {
   const {
@@ -19,6 +22,8 @@ export default function AuditPage() {
     loadingRuns,
     loadingEvents,
     partial,
+    more,
+    fetchMore,
     error,
     fetchRuns,
     selectRun,
@@ -28,9 +33,14 @@ export default function AuditPage() {
   // Which knowledge base is chosen in the header. Null is all of them.
   const agentId = useGraph((s) => s.agentId);
 
+  const { me, failed } = useMe();
+  const agent = useGraph((s) => s.agents.find((one) => one.id === agentId));
+  // An auditor may not see the knowledge base itself, so one that is not in the list is asked for.
+  const allowed = agentId ? (agent?.actions?.includes("kb.audit") ?? true) : failed || (me?.may_audit ?? (me ? true : undefined));
+
   useEffect(() => {
-    void fetchRuns(agentId ?? undefined);
-  }, [agentId, fetchRuns]);
+    if (allowed) void fetchRuns(agentId ?? undefined);
+  }, [agentId, allowed, fetchRuns]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#0A0A0F]">
@@ -48,16 +58,16 @@ export default function AuditPage() {
               Audit Log
             </h1>
             <p className="text-xs text-[#8B93A3]">
-              Durable event log of every ingest and query — ClickHouse-backed
+              Every ingest, question and decision, and who made it
             </p>
           </div>
           {selectedRun && (
             <div className="ml-auto flex items-center gap-2">
               <span className="text-[10px] text-[#8B93A3] px-2 py-1 bg-white/[0.03] rounded-lg border border-[#2A2A35]">
-                {selectedRun.workflow_id}
+                {eventLabel(selectedRun.last_type ?? "")}
               </span>
-              <span className="text-[10px] text-[#A1A1AA]">
-                {events.length} events
+              <span className="text-[10px] text-[#A1A1AA]" title={selectedRun.workflow_id}>
+                {events.length} {events.length === 1 ? "event" : "events"}
               </span>
             </div>
           )}
@@ -81,8 +91,14 @@ export default function AuditPage() {
           </div>
         )}
 
+        {allowed === false && (
+          <p role="note" className="px-6 py-4 text-sm text-zinc-400">
+            {WHY_NOT["kb.audit"]}
+          </p>
+        )}
+
         {/* Three-panel layout */}
-        <div className="flex-1 flex overflow-hidden">
+        <div className={allowed === false ? "hidden" : "flex-1 flex overflow-hidden"}>
           {/* Left: Workflow selector */}
           <div className="w-72 flex-shrink-0 border-r border-[#2A2A35] bg-[#12121A]/50 overflow-hidden">
             <WorkflowSelector
@@ -90,6 +106,7 @@ export default function AuditPage() {
               selectedRun={selectedRun}
               loading={loadingRuns}
               failed={Boolean(error) && runs.length === 0}
+              onMore={more ? fetchMore : undefined}
               onSelectRun={selectRun}
             />
           </div>

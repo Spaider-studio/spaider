@@ -1,0 +1,12 @@
+# What a run from this checkout leaves behind does not belong in an image.
+data
+app/studio
+app/locked.txt
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.venv
+build
+dist
+*.egg-info
+tests/rig/.rig-*

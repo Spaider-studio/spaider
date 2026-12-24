@@ -128,7 +128,7 @@ async def test_recall_finds_nodes_without_a_model(auth_world, openai_stub):
 async def test_recall_federated_uses_grants(auth_world):
     source, target = await auth_world.create_kb("s"), await auth_world.create_kb("t")
     async with auth_world.driver.session() as session:
-        await session.run("CREATE (:SpaiderNode {id: 'n', agent_id: $kb, label: 'Shared Widget', type: 'PERSON'})", kb=source["id"])
+        await session.run("CREATE (:SpaiderNode {id: 'n', agent_id: $kb, label: 'Shared Widget', type: 'PERSON', description: 'A widget that both use'})", kb=source["id"])
     assert await _recall(auth_world, target, key=auth_world.owner_key, query="Widget", federated=True) == []
 
     headers = auth_world.headers(auth_world.owner_key)
@@ -290,8 +290,10 @@ async def test_queued_never_overwrites_a_finished_job(auth_world):
 
 async def test_job_status_is_limited_to_readers_of_the_kb(auth_world):
     first, second = await auth_world.create_kb(), await auth_world.create_kb()
-    await mark_job_queued("job-2", first["id"])
-    url = "/api/v1/ingest/jobs/job-2"
+    # Redis outlives a test run, and a job that is there already is not queued again.
+    job = f"job-{first['id']}"
+    await mark_job_queued(job, first["id"])
+    url = f"/api/v1/ingest/jobs/{job}"
     assert (await auth_world.client.get(url, headers=auth_world.headers(first["api_key"]))).json()["status"] == "queued"
     assert (await auth_world.client.get(url, headers=auth_world.headers(second["api_key"]))).status_code == 404
 
@@ -334,7 +336,7 @@ async def test_snapshot_needs_access_to_the_kb(auth_world):
 async def _crowd(world, kb_id, count=400):
     async with world.driver.session() as session:
         await session.run(
-            "UNWIND range(1, $n) AS i CREATE (:SpaiderNode {id: 'c' + i, agent_id: $kb, label: 'Gizmo Prime ' + i, type: 'CONCEPT'})",
+            "UNWIND range(1, $n) AS i CREATE (:SpaiderNode {id: 'c' + i, agent_id: $kb, label: 'Gizmo Prime ' + i, type: 'CONCEPT', description: 'A gizmo'})",
             n=count, kb=kb_id,
         )
 
@@ -342,7 +344,7 @@ async def _crowd(world, kb_id, count=400):
 async def test_recall_finds_a_small_kbs_nodes_next_to_a_busy_kb(auth_world):
     busy, small = await auth_world.create_kb("busy"), await auth_world.create_kb("small")
     await _crowd(auth_world, busy["id"])
-    await _seed(auth_world, small["id"], "mine", "Gizmo Prime")
+    await _seed(auth_world, small["id"], "mine", "Gizmo Prime", description="The gizmo in our lab")
     results = await _recall(auth_world, small, query="Gizmo", limit=3)
     assert [r["id"] for r in results] == ["mine"]
 

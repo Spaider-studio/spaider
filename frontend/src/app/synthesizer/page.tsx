@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { synthesize, downloadDataset, exportChatML, exportDpo, generateAgenticDataset, getAgents } from "@/lib/api";
-import type { SynthesizeResult, Agent } from "@/lib/types";
+import { useEffect, useState } from "react";
+import { synthesize, downloadDataset, exportChatML, exportDpo, generateAgenticDataset } from "@/lib/api";
+import type { SynthesizeResult } from "@/lib/types";
+import { useOrgMay } from "@/hooks/useAccess";
+import { useGraph } from "@/hooks/useGraph";
 import {
   Database,
   Download,
@@ -20,7 +22,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/shared/Toast";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
-import { SYNTHESIS_STRATEGIES } from "@/lib/constants";
+import { OUTPUT_FORMATS, SYNTHESIS_STRATEGIES } from "@/lib/constants";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 
@@ -32,7 +34,10 @@ const STRATEGY_ICONS: Record<string, React.ReactNode> = {
 
 export default function SynthesizerPage() {
   const { toast } = useToast();
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const agents = useGraph((state) => state.agents);
+  const loadAgents = useGraph((state) => state.loadAgents);
+  // Everything at once is for administrators.
+  const everything = useOrgMay("org.admin");
   const [result, setResult] = useState<SynthesizeResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -52,14 +57,17 @@ export default function SynthesizerPage() {
     agent_id: "",
     strategy: "factual_qa",
     max_samples: 100,
-    output_format: "jsonl",
+    output_format: "openai",
     min_confidence: 0.5,
-    min_path_length: 1,
+    min_path_length: 2,
   });
 
   useEffect(() => {
-    getAgents().then(setAgents).catch(() => {});
-  }, []);
+    void loadAgents();
+  }, [loadAgents]);
+
+  const nobody = agents.length > 0 && !agents.some((agent) => agent.actions?.includes("kb.edit") ?? true);
+  const mayGenerate = (id: string) => agents.find((agent) => agent.id === id)?.actions?.includes("kb.edit") ?? true;
 
   async function handleSynthesize(e: React.FormEvent) {
     e.preventDefault();
@@ -211,8 +219,9 @@ export default function SynthesizerPage() {
                   >
                     <option value="">Select agent…</option>
                     {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
+                      <option key={a.id} value={a.id} disabled={!mayGenerate(a.id)}>
                         {a.name}
+                        {!mayGenerate(a.id) && " (editors and stewards only)"}
                       </option>
                     ))}
                   </select>
@@ -225,9 +234,11 @@ export default function SynthesizerPage() {
                     onChange={(e) => setConfig((c) => ({ ...c, output_format: e.target.value }))}
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-[#3B82F6]/50 transition-colors"
                   >
-                    <option value="jsonl">JSONL (raw triplets)</option>
-                    <option value="alpaca">Alpaca (instruction format)</option>
-                    <option value="sharegpt">ShareGPT (chat format)</option>
+                    {OUTPUT_FORMATS.map((format) => (
+                      <option key={format.id} value={format.id}>
+                        {format.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -270,27 +281,34 @@ export default function SynthesizerPage() {
                     className="accent-[#3B82F6]"
                   />
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs text-[#A1A1AA] font-medium" htmlFor="synth-field-5">
-                    Min Path Length: {config.min_path_length}
-                  </label>
-                  <input id="synth-field-5"
-                    type="range"
-                    min={1}
-                    max={5}
-                    step={1}
-                    value={config.min_path_length}
-                    onChange={(e) =>
-                      setConfig((c) => ({ ...c, min_path_length: Number(e.target.value) }))
-                    }
-                    className="accent-[#3B82F6]"
-                  />
-                </div>
+                {config.strategy === "reasoning_chains" && (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs text-[#A1A1AA] font-medium" htmlFor="synth-field-5">
+                      Min Path Length: {config.min_path_length}
+                    </label>
+                    <input id="synth-field-5"
+                      type="range"
+                      min={1}
+                      max={5}
+                      step={1}
+                      value={config.min_path_length}
+                      onChange={(e) =>
+                        setConfig((c) => ({ ...c, min_path_length: Number(e.target.value) }))
+                      }
+                      className="accent-[#3B82F6]"
+                    />
+                  </div>
+                )}
               </div>
 
+              {nobody && (
+                <p role="note" className="mb-2 text-xs text-[#A1A1AA]">
+                  Only editors and stewards of a knowledge base can generate a dataset from it.
+                </p>
+              )}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !config.agent_id}
                 className="w-full flex items-center justify-center gap-2 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
               >
                 {loading ? (
@@ -319,9 +337,7 @@ export default function SynthesizerPage() {
               <p className="text-xs text-[#8B93A3] mb-5 leading-relaxed">
                 Uses a strong Teacher LLM to synthesise realistic 5-turn{" "}
                 <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">tool_call</code>{" "}
-                trajectories. Samples random sub-graphs across{" "}
-                <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">SHARES_KNOWLEDGE_WITH</code>{" "}
-                bridges. Trains small models to autonomously call{" "}
+                trajectories from random facts of the chosen agent. Trains small models to autonomously call{" "}
                 <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">query_spaider</code>.
               </p>
 
@@ -336,7 +352,7 @@ export default function SynthesizerPage() {
                     onChange={(e) => setAgenticAgentId(e.target.value)}
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-violet-500/40 transition-colors"
                   >
-                    <option value="">🌌 All Agents — Multiverse</option>
+                    <option value="">{everything ? "🌌 All Agents — Multiverse" : "Select agent…"}</option>
                     {agents.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}
@@ -383,7 +399,7 @@ export default function SynthesizerPage() {
 
               <button
                 onClick={handleGenerateAgentic}
-                disabled={agenticLoading}
+                disabled={agenticLoading || (!everything && !agenticAgentId)}
                 className="w-full flex items-center justify-center gap-2 py-2.5 bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 hover:border-violet-500/50 text-violet-300 hover:text-violet-100 text-sm font-medium rounded-lg transition-all disabled:opacity-50"
               >
                 {agenticLoading ? (
@@ -460,10 +476,10 @@ export default function SynthesizerPage() {
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-cyan-400/40 transition-colors"
                   >
                     {/* DPO traverses one agent's usage signal — no multiverse export */}
-                    {exportFormat === "chatml" && (
+                    {exportFormat === "chatml" && everything && (
                       <option value="">🌌 All Agents — Multiverse Export</option>
                     )}
-                    {exportFormat === "dpo" && !exportAgentId && (
+                    {(exportFormat === "dpo" || !everything) && !exportAgentId && (
                       <option value="">Select an agent…</option>
                     )}
                     {agents.map((a) => (
@@ -476,7 +492,7 @@ export default function SynthesizerPage() {
 
                 <button
                   onClick={handleExportTrainingData}
-                  disabled={exporting || (exportFormat === "dpo" && !exportAgentId)}
+                  disabled={exporting || ((exportFormat === "dpo" || !everything) && !exportAgentId)}
                   className="flex items-center gap-2 px-5 py-2 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 hover:border-cyan-400/50 text-cyan-300 hover:text-cyan-100 text-sm font-medium rounded-lg transition-all disabled:opacity-50 whitespace-nowrap"
                 >
                   {exporting ? (

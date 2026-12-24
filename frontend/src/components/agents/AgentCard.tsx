@@ -13,7 +13,9 @@ import {
 import { formatDate, maskApiKey } from "@/lib/utils";
 import type { Agent, ClearanceLevel } from "@/lib/types";
 import { CLEARANCE_LABELS } from "@/lib/types";
+import { useKbMay } from "@/hooks/useAccess";
 import MemoryModeToggle from "@/components/shared/MemoryModeToggle";
+import { NeedsKbRight } from "@/components/shared/NeedsRight";
 import SupersessionToggle from "@/components/shared/SupersessionToggle";
 
 // ---------------------------------------------------------------------------
@@ -100,6 +102,9 @@ interface Props {
 export default function AgentCard({ agent, onDelete, onRotate }: Props) {
   const [copiedId,  setCopiedId]  = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
+
+  const mayEdit = useKbMay("kb.edit", agent.id);
+  const mayManage = useKbMay("kb.manage", agent.id);
 
   // Defensive fallback — backend guarantees the field, but old cached
   // payloads or partial responses may omit it.
@@ -193,8 +198,16 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
 
             {/* Per-agent memory behaviour: synaptic memory + supersession */}
             <div className="mt-3 pt-3 border-t border-[#2A2A35]/60 flex flex-col gap-2">
-              <MemoryModeToggle agentId={agent.id} initial={agent.memory_mode} />
-              <SupersessionToggle agentId={agent.id} initial={agent.supersede} />
+              <NeedsKbRight right="kb.edit" agentId={agent.id} note="">
+                <MemoryModeToggle agentId={agent.id} initial={agent.memory_mode} />
+                <SupersessionToggle agentId={agent.id} initial={agent.supersede} />
+              </NeedsKbRight>
+              {mayManage === false && (
+                <p role="note" className="text-[11px] text-[#A1A1AA]">
+                  {mayEdit ? "Only stewards can" : "Editors can change these settings. Only stewards can"} export it,
+                  replace its key or delete it.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -206,20 +219,24 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
 
           <div className="flex items-center gap-3">
             <span className="text-xs text-[#8B93A3]">{formatDate(agent.created_at)}</span>
+            {mayManage && (
+              <>
             <button
               onClick={onRotate}
-              className="opacity-0 group-hover:opacity-100 p-1.5 text-[#8B93A3] hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-all"
+              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 text-[#8B93A3] hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-all"
               title="Rotate API key"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onDelete}
-              className="opacity-0 group-hover:opacity-100 p-1.5 text-[#8B93A3] hover:text-[#EF4444] hover:bg-[#EF4444]/10 rounded-lg transition-all"
+              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 text-[#8B93A3] hover:text-[#EF4444] hover:bg-[#EF4444]/10 rounded-lg transition-all"
               title="Delete agent"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
+              </>
+            )}
           </div>
         </div>
 

@@ -1,12 +1,14 @@
 """One way to build the ClickHouse client, shared by the audit log and analytics."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections import deque
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from app.config import settings
+from app.services.audit_result import quotes
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,60 @@ def create_client():
         password=settings.clickhouse_password,
         autogenerate_session_id=False,
     )
+
+
+_TABLES = ("workflow_events", "ingest_events", "query_events", "extraction_failed_events")
+
+
+async def _with_tables(work: Callable[[Any, set[str]], None]) -> None:
+    """Run ``work`` with a connection of its own and the tables that exist. No-op without ClickHouse."""
+    if not settings.clickhouse_host:
+        return
+
+    def run() -> None:
+        client = create_client()
+        try:
+            found = client.query("SELECT name FROM system.tables WHERE database = 'spaider'").result_rows
+            work(client, {row[0] for row in found})
+        finally:
+            client.close()
+
+    await asyncio.to_thread(run)
+
+
+async def erase_kb(agent_id: str) -> None:
+    """Delete everything ClickHouse holds about a KB. Raises if it cannot."""
+
+    def work(client, tables: set[str]) -> None:
+        for table in tables.intersection(_TABLES):
+            client.command(f"DELETE FROM spaider.{table} WHERE agent_id = {{kb:String}}", parameters={"kb": agent_id})
+
+    await _with_tables(work)
+
+
+async def erase_answers(agent_id: str, text: str) -> None:
+    """Empty the audit entries of a KB in which an answer quotes ``text``. Raises if it cannot.
+
+    Answers are no longer recorded. Entries written before 0.7.0 have them.
+    """
+
+    def work(client, tables: set[str]) -> None:
+        if "workflow_events" not in tables:
+            return
+        rows = client.query(
+            "SELECT event_id, payload FROM spaider.workflow_events"
+            " WHERE agent_id = {kb:String} AND event_type = 'query_answered' AND position(payload, '\"answer\"') > 0",
+            parameters={"kb": agent_id},
+        ).result_rows
+        quoting = [event_id for event_id, payload in rows if quotes(payload, text)]
+        if quoting:
+            client.command(
+                "ALTER TABLE spaider.workflow_events UPDATE payload = '{}' WHERE event_id IN {ids:Array(String)}"
+                " SETTINGS mutations_sync = 1",
+                parameters={"ids": quoting},
+            )
+
+    await _with_tables(work)
 
 
 def log_write_failure(what: str, exc: Exception) -> None:

@@ -15,12 +15,12 @@ use the name it lists.
 | `spaider.query(question, top_k?)` | Natural-language question against the calling agent's graph; returns LLM-synthesised answer + supporting nodes + a `Node IDs (for feedback): ...` trailer |
 | `spaider.list_recent(limit?)` | The N most recently created nodes for the calling agent; the fastest "what was I just doing?" probe |
 | `spaider.ingest_fact(text, source?, metadata?)` | Write a fact through the standard extraction pipeline |
-| `spaider.recall(query, limit?, federated?)` | Search memory directly with no LLM call. Fast and cheap; returns raw memories, not an answer |
+| `spaider.recall(query, limit?, federated?)` | Search memory directly with no LLM call. Fast and cheap; returns what was said, not an answer, and says so if nothing fits |
 | `spaider.remember(content, kind?, session_id?, idempotency_key?)` | Store an observation immediately with no LLM call; the sleep cycle extracts knowledge later |
 | `spaider.status()` | Read the knowledge base's memory settings |
 | `spaider.sleep_report()` | What the last consolidation cycle did, in counts |
 | `spaider.compact()` | Fold old episodes into summaries now. Needs the steward role |
-| `spaider.feedback(used_node_ids, success, rationale?)` | Apply Hebbian +0.1 / −0.1 reinforcement to the RELATION edges between the named nodes; shapes which paths future queries see |
+| `spaider.feedback(used_node_ids, success, rationale?)` | Say that facts were right, or that one is wrong or outdated. Not for incomplete answers |
 
 ---
 
@@ -61,9 +61,14 @@ answered. Examples that should hit the graph first:
 - "Did we decide yes or no on adding the X dependency?"
 
 If the answer comes back with low confidence, treat it as a hint, not a fact,
-and confirm with the user.
+and confirm with the user. If nothing stored fits, say so and go on. Do not guess.
 
 ### Session end
+
+**Keep the user's words.** "we deploy the shop with Heroku" becomes *"We deploy the shop with
+Heroku."* Add only what a reader without this conversation needs, and nothing you were not told.
+Which project it belongs to is a guess unless the user said so. Local paths and session details
+mean nothing to others who share this memory.
 
 Capture **non-obvious** learnings via `spaider.ingest_fact`. The bar is "would
 a future session save real time if it knew this?", not a diary. Examples
@@ -93,52 +98,24 @@ When something you know is outdated, write the new fact and name what it replace
 
 ---
 
-## Feedback protocol: `spaider.feedback`
+## Feedback: `spaider.feedback`
 
-When `spaider.query` returns useful (or actively misleading) supporting nodes,
-echo that judgment back to the graph via `spaider.feedback`. Hebbian rules:
-every RELATION edge between the named nodes gets ±0.1 (capped to [0.1, 2.0]).
-The engine prunes weak edges over time; your feedback shapes which paths
-future queries see.
+Feedback changes how strongly facts count for everyone who shares this memory, and
+SpAIder writes a lesson from every answer that was marked as a failure. So it is about
+whether the facts are **right**, not about whether they were enough.
 
-### Decision rule: high vs low confidence
+| What `spaider.query` returned | Call |
+|---|---|
+| Facts that are right and about the question, also if they answer only a part of it | `success=true` |
+| A fact that is wrong, outdated or misleading | `success=false`, and store the right one with `spaider.ingest_fact` |
+| Right, but something is missing (`Complete: no`) | never `success=false`. The rest was simply never stored |
+| Nothing, or you cannot tell | no call |
 
-```
-After a spaider.query result informs my next step:
+Example: you ask "How do we deploy the shop?" and get "We deploy the shop with Heroku." The
+steps are missing, but the fact is right. That is a success.
 
-  Confident outcome (clearly helped or clearly didn't)?
-    → POST feedback immediately
-       spaider.feedback(used_node_ids=[...from trailer], success=True/False)
-
-  Uncertain outcome?
-    → Ask the user "👍 was that useful? (y/N within 10s)"
-      ├─ y → POST success=true
-      ├─ N → POST success=false
-      └─ silence (10s timeout) → no POST
-         (neutral; we don't fake either signal)
-```
-
-**When you have high confidence**: the query gave you the exact fact you
-needed (e.g. you asked for the user's preferred branch convention and got
-`feature/issue-NN-...`), or it gave you something demonstrably wrong (it
-returned five entity names with no relevance to the question). Fire feedback
-unprompted.
-
-**When you have low confidence**: the supporting nodes were related but not
-directly useful, or your subsequent answer was generated mostly from training-set
-knowledge rather than the retrieved context. Prompt the user; if they don't
-respond in ~10 seconds, skip the POST. Silence is *not* neutral if you encode
-it as either success or failure; it pollutes the graph more than no signal.
-
-**Don't fire feedback when**:
-
-- The query failed to return any supporting nodes (no edges to update).
-- You can't tell which nodes informed your answer (don't guess; skip).
-- The answer's correctness depended on user-supplied context, not retrieval.
-
-**Operational note**: the `Node IDs (for feedback): id1, id2, ...` trailer
-that `spaider.query` appends is the canonical source for `used_node_ids`.
-Don't fabricate IDs from labels.
+`Confidence` says how clearly the facts are about the question. Take the ids from the
+`Node IDs (for feedback): ...` line. Do not make any up.
 
 ---
 

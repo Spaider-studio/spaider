@@ -61,6 +61,8 @@ export interface GraphPayload {
   /** Pagination envelope echoed from the server. */
   limit?: number;
   offset?: number;
+  /** How many nodes there are without the limit, not counting the knowledge bases. */
+  total_nodes?: number;
 }
 
 /**
@@ -128,6 +130,8 @@ export interface Agent {
   memory_mode?: "off" | "on" | null;
   supersede?: boolean | null;
   consolidation_interval_hours?: number | null;
+  /** What the signed-in person may do with it. */
+  actions?: string[];
   api_key?: string;
   created_at: string;
 }
@@ -157,9 +161,19 @@ export interface IngestResponse {
   latency_ms: number;
 }
 
+/** What a claim in an answer rests on, and where that comes from. */
+export interface Citation {
+  ref: string;
+  label: string;
+  written_at?: string | null;
+  written_by?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+}
+
 export interface QueryResponse {
   query_id?: string | null;
-  citations?: { ref: string; label: string }[];
+  citations?: Citation[];
   question: string;
   answer: string;
   subgraph: GraphPayload;
@@ -208,24 +222,13 @@ export interface AuditLogEntry {
 
 // ---- Audit log (workflow events) ---------------------------------------------
 
-// The event types the backend actually emits (ingest.py / query.py replay
-// events). The previous union ("reasoning", "output", …) described a model
-// that never existed and forced a lossy heuristic mapping in api.ts.
-export type ReplayEventType =
-  | "ingest_received"
-  | "ingest_queued"
-  | "graph_mutation"
-  | "ingest_completed"
-  | "ingest_failed"
-  | "query_received"
-  | "query_answered"
-  | "query_failed"
-  | "other";
-
 export interface ReplayEvent {
   id: string;
   timestamp: string;
-  type: ReplayEventType;
+  /** Who did it. */
+  by_name?: string | null;
+  /** The event type as the server records it. See lib/auditEvents.ts for its label. */
+  type: string;
   agent_id: string;
   agent_name?: string;
   /** The full event payload as recorded — counts, latencies, answer preview. */
@@ -253,9 +256,13 @@ export interface WorkflowRun {
   workflow_id: string;
   agent_id: string;
   agent_name?: string;
-  status: "completed" | "failed" | "in_progress";
   started_at: string;
   finished_at?: string;
   event_count: number;
-  topic?: string;
+  /** The type of the last event: what became of it. */
+  last_type?: string | null;
+  /** Where the text came from, if it stored one. */
+  source?: string | null;
+  /** Who did it, or decided it last. */
+  by_name?: string | null;
 }

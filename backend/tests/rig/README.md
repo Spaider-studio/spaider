@@ -14,6 +14,20 @@ own ports and every script refuses any address except the rig's.
 The language model is a deterministic stub (`backend/tests/stubs`) that answers "ok", so the runs are
 repeatable and free. Answer quality is not tested here.
 
+## Only the browser tests
+
+`small.py` starts the stub model, the API and the Studio as plain processes, next to the databases of the
+backend tests, and runs `frontend/e2e`. CI does this for every pull request, with the Studio in its own
+server and with the one that the API serves. A test that needs the API to restart gets that in both rigs, through
+`restartApi()` in `frontend/e2e/rig.ts`:
+
+```bash
+docker compose -p spaider-test -f backend/tests/docker-compose.test.yml up -d --wait neo4j redis
+backend/.venv/bin/python backend/tests/rig/small.py
+backend/.venv/bin/python backend/tests/rig/small.py --static
+backend/.venv/bin/python backend/tests/rig/small.py --static -- --config pictures/playwright.config.ts   # docs/images
+```
+
 ## Start
 
 From the repository root, with Docker running:

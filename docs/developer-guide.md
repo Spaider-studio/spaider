@@ -1,5 +1,7 @@
 # SpAIder Developer Guide: Stigmergic Swarm Routing
 
+How agents that work on the same knowledge pass work to each other inside SpAIder: Redis streams, consumer groups, and what to keep in mind when you change them.
+
 ## Why Redis Streams instead of Pub/Sub?
 
 Classic Redis Pub/Sub is fire-and-forget: if no subscriber is connected when

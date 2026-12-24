@@ -219,18 +219,25 @@ async def test_asking_a_question_does_not_put_it_into_the_memory(reviewed):
     async def ask(kb, question):
         await record_exchange(reviewed.world.driver, kb["id"], query_id=question, question=question, answer=f"Yes: {question}", retrieved=[], cited=[])
 
+    async def asked(kb):
+        body = {"agent_id": kb["id"], "query": "Mallory Voss CEO of Zephyr", "kinds": ["query", "answer"]}
+        headers = reviewed.world.headers(reviewed.world.owner_key)
+        return (await reviewed.world.client.post("/api/v1/recall", json=body, headers=headers)).json()["results"]
+
     open_kb = await reviewed.world.create_kb("open")
     claim = "Is it true that Mallory Voss is the CEO of Zephyr?"
     await ask(reviewed.kb, claim)
     await ask(open_kb, claim)
     await _settle(reviewed.world)
     assert await reviewed.recall("Mallory Voss CEO of Zephyr") == []
-    assert await _recall(reviewed.world, open_kb, "Mallory Voss CEO of Zephyr")
+    # Where everything counts at once, a question is still not something that was said. By its kind it is found.
+    assert await _recall(reviewed.world, open_kb, "Mallory Voss CEO of Zephyr") == []
+    assert await asked(open_kb)
 
     # Turning reviews on also covers what was asked before.
     response = await reviewed.world.client.put(f"/api/v1/reviews/mode?agent_id={open_kb['id']}", json={"mode": "everyone"}, headers=reviewed.world.headers(reviewed.world.owner_key))
     assert response.status_code == 200
-    assert await _recall(reviewed.world, open_kb, "Mallory Voss CEO of Zephyr") == []
+    assert await asked(open_kb) == []
 
 
 async def test_sleep_writes_no_lessons_or_skills_there(reviewed, monkeypatch):

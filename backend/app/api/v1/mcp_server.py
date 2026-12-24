@@ -65,16 +65,25 @@ import contextvars
 import json
 import logging
 import re
-from typing import Any, Optional
+import uuid
+from typing import Any, Mapping, Optional
 
 import mcp.types as mcp_types
+from fastapi import HTTPException
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
+from app.config import settings
 from app.core.authorship import Author, author_for
 from app.core.authz import Action, Principal, authorize, resolve_token
+from app.core.relevance import Question
+from app.core.review_mode import ReviewMode, get_review_mode
+from app.core.secret_guard import find_secret, refuse_secrets
+from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
+from app.services.ingest_pipeline import fire_replay_event
+from app.services.provenance import for_an_agent, in_words, origins
 from app.services.query_service import QueryService
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.review_service import Draft, ReviewService, episodes_draft, propose, text_draft
@@ -88,6 +97,7 @@ logger = logging.getLogger(__name__)
 _AGENT_ID: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
     "spaider_mcp_agent_id", default=None,
 )
+_CLIENT: contextvars.ContextVar[str] = contextvars.ContextVar("spaider_mcp_client", default="mcp")
 _PRINCIPAL: contextvars.ContextVar[Optional[Principal]] = contextvars.ContextVar(
     "spaider_mcp_principal", default=None,
 )
@@ -127,9 +137,9 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.query",
             description=(
-                "Ask SpAIder a question. Searches the calling agent's "
-                "knowledge graph and returns an LLM-generated answer plus a "
-                "short summary of the supporting nodes."
+                "Ask SpAIder a question. Searches the calling agent's knowledge and returns "
+                "an answer with the facts it rests on. `Confidence` says how clearly these facts "
+                "are about the question, `Complete: no` that a part of it was never stored."
             ),
             inputSchema={
                 "type": "object",
@@ -168,13 +178,11 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.ingest_fact",
             description=(
-                "Write a fact into the calling agent's knowledge graph. "
-                "The text is run through the standard extraction pipeline "
-                "(LLM extraction -> entity resolution -> Neo4j MERGE) just "
-                "like POST /api/v1/ingest/sync. Use this at session end to "
-                "record lessons learned, user preferences, project state — "
-                "anything you want a future session to recall via "
-                "`spaider.query` or `spaider.list_recent`."
+                "Store a fact for future sessions and for everyone who shares this memory: a "
+                "decision, a preference, how something is done. Keep the user's words. Add only what "
+                "a reader without this conversation needs to understand it, and nothing you were not "
+                "told: no guesses about which project it belongs to. Leave out local paths, session "
+                "details, secrets, and SpAIder itself, unless the fact is about SpAIder."
             ),
             inputSchema={
                 "type": "object",
@@ -182,15 +190,16 @@ async def list_tools() -> list[mcp_types.Tool]:
                     "text": {
                         "type": "string",
                         "description": (
-                            "The fact to ingest. Plain natural language is "
-                            "fine; the extractor will produce nodes and edges."
+                            "One or two plain sentences, as close to what was said as "
+                            "possible. Said: 'we deploy the shop with Heroku'. Store: 'We "
+                            "deploy the shop with Heroku.'"
                         ),
                     },
                     "source": {
                         "type": "string",
                         "description": (
-                            "Optional provenance tag stored on the resulting "
-                            "nodes. Defaults to `claude-code-session`."
+                            "Where the fact comes from, if not from this "
+                            "conversation. Defaults to the name of your client."
                         ),
                     },
                     "metadata": {
@@ -208,13 +217,11 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.feedback",
             description=(
-                "Apply Hebbian feedback to the calling agent's knowledge "
-                "graph based on whether a recent retrieval helped. Wraps "
-                "POST /api/v1/system/feedback synchronously — by the time "
-                "this tool returns, every RELATION edge between the named "
-                "nodes has had its `utility_weight` nudged ±0.1 (capped to "
-                "[0.1, 2.0]). Use after `spaider.query` when you can "
-                "confidently judge the outcome."
+                "Say whether facts from `spaider.query` were right. `success: true` when they "
+                "were right and about the question, also if they answered only a part of it. "
+                "`success: false` only when a fact is wrong, outdated or misleading: that makes "
+                "it weaker for everyone and teaches a lesson from it. Something missing is not a "
+                "failure. When in doubt, do not call this."
             ),
             inputSchema={
                 "type": "object",
@@ -232,10 +239,8 @@ async def list_tools() -> list[mcp_types.Tool]:
                     "success": {
                         "type": "boolean",
                         "description": (
-                            "True if the retrieved nodes shaped a useful "
-                            "answer; False if they led the model astray. "
-                            "Do NOT call with a fabricated value when "
-                            "uncertain — just skip the feedback call."
+                            "True: right and on topic, complete or not. False: wrong, "
+                            "outdated or misleading. Not for incomplete answers."
                         ),
                     },
                     "rationale": {
@@ -269,8 +274,9 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.recall",
             description=(
-                "Search memory with no LLM call and return matching episodes and "
-                "nodes. Faster and cheaper than spaider.query; gives raw memories, not an answer."
+                "Search what was said, without a language model. Faster and cheaper than "
+                "spaider.query; returns the statements themselves, not an answer. Says so when "
+                "nothing stored fits."
             ),
             inputSchema={
                 "type": "object",
@@ -312,6 +318,48 @@ async def list_tools() -> list[mcp_types.Tool]:
     ]
 
 
+_NOTHING_FITS = (
+    "Nothing stored here fits this. That is an answer: do not search again in other words more than once, "
+    "and do not guess what the memory might hold."
+)
+
+
+async def _all_is_reviewed(agent_id: str) -> bool:
+    """Whether everything needs an approval. Where editors write directly, theirs is as good as one."""
+    return await get_review_mode(_get_graph_service()._driver, agent_id) is ReviewMode.EVERYONE
+
+
+# A question with a credential in it is answered, but not remembered.
+_READ_ONLY = {"query", "question"}
+
+
+def _refuse_secrets(arguments: dict) -> None:
+    try:
+        refuse_secrets(*(json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
+                         for name, value in arguments.items() if name not in _READ_ONLY))
+    except HTTPException as exc:
+        raise ValueError(exc.detail) from None
+
+
+def _audit(agent_id: str, principal: Principal, event: str, *, run: Optional[str] = None, **details) -> str:
+    """What an agent did, never what it said or read. Returns the id of the run, for the event that ends it."""
+    run = run or f"mcp-{uuid.uuid4()}"
+    fire_replay_event(run, agent_id, event, {"actor_id": principal.id, "source": _CLIENT.get(), **details})
+    return run
+
+
+def _facts_behind(question: str, result, *, nearest: bool, limit: int = 8) -> list:
+    """The facts an answer rests on: those it cites, then others that are about the question."""
+    facts = [n for n in (result.subgraph.nodes if result.subgraph else []) if n.type == "FACT" and n.description]
+    cited = {item.get("node_id") for item in getattr(result, "citations", None) or []}
+    asked = Question(question, [n.description for n in facts])
+    scored = [(n.id in cited, asked.covered_by(n.description), n) for n in facts]
+    fitting = [item for item in scored if item[0] or item[1] >= settings.recall_min_relevance]
+    fitting.sort(key=lambda item: item[:2], reverse=True)
+    # The words may differ from the question's. Then the first ones say more than none.
+    return [n for *_, n in (fitting or (scored[:3] if nearest else []))][:limit]
+
+
 async def _hold(agent_id: str, author: Author, draft: Draft) -> list[mcp_types.TextContent]:
     held = (await propose(_get_graph_service()._driver, agent_id, author, [draft]))[0]
     state = "is already waiting" if held["duplicate"] else "now waits"
@@ -348,6 +396,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         raise ValueError("Tool called without an authenticated caller (auth bug?)")
     required = Action.MANAGE if name in _MANAGE_TOOLS else Action.WRITE if name in _WRITE_TOOLS else Action.READ
     await authorize(principal, agent_id, required)
+    _refuse_secrets(arguments)
 
     if name == "spaider.status":
         graph = _get_graph_service()
@@ -388,6 +437,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # model needs enough context that the relevant FACT-type nodes
         # actually surface alongside the entity nodes.
         top_k = arguments.get("top_k", 15)
+        asked = _audit(agent_id, principal, "query_received", question_length=len(question))
         result = await _get_query_service().query_nl(
             question,
             agent_id,
@@ -395,13 +445,18 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             max_clearance=_PRINCIPAL.get().clearance_level if _PRINCIPAL.get() else None,
         )
         nodes = result.subgraph.nodes if result.subgraph else []
+        _audit(agent_id, principal, "query_answered", run=asked, nodes_in_result=len(nodes))
 
-        # Split the subgraph by node type. FACT nodes carry the
-        # original ingested text in `description`; surface them verbatim so
-        # the calling model has raw facts to synthesise from, not just the
-        # secondary entity-name list. Other types stay in the entity summary.
-        fact_nodes = [n for n in nodes if n.type == "FACT" and n.description]
-        entity_nodes = [n for n in nodes if n.type != "FACT"]
+        # FACT nodes carry what was said, word for word. The subgraph also holds their
+        # neighbours, so only facts that the answer cites or that are about the question are shown.
+        notes = list(getattr(result, "notes", None) or [])
+        fact_nodes = _facts_behind(question, result, nearest=not notes)
+        shown = {n.id for n in fact_nodes}
+        linked = {
+            end for edge in (result.subgraph.edges if result.subgraph else [])
+            for end in (edge.source_id, edge.target_id) if shown & {edge.source_id, edge.target_id}
+        }
+        entity_nodes = [n for n in nodes if n.type != "FACT" and (n.id in linked or not shown)]
 
         # Lead with the bare answer span for factoid questions so a caller
         # answering "in as few words as possible" echoes it verbatim instead of
@@ -417,14 +472,23 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             f"Iterations: {result.iterations_used}  |  "
             f"From cache: {result.from_cache}"
         )
+        if nodes and getattr(result, "complete", None) is False:
+            missing = ", ".join(dict.fromkeys(result.verifier_feedback or []))
+            sections.append(
+                "Complete: no. What is stored is above; the rest was never stored"
+                + (f" ({missing})" if missing else "") + ". That does not make these facts wrong."
+            )
 
-        if fact_nodes:
+        if fact_nodes or notes:
             # Cap the per-fact preview so a single huge ingest can't blow
             # past the model's context. 600 chars ≈ 150 tokens, plenty for
             # the facts we ingest in `spaider.ingest_fact` (capped at 50k).
+            behind = [*((note["id"], note["text"]) for note in notes), *((n.id, n.description) for n in fact_nodes)]
+            known = await origins(_get_graph_service()._driver, agent_id, [item for item, _ in behind])
+            reviewed = await _all_is_reviewed(agent_id)
             fact_lines = [
-                f"- {(n.description or '').strip()[:600]}"
-                for n in fact_nodes[:8]
+                f"- {text.strip()[:600]}" + (f" [{said}]" if (said := in_words(known.get(item, {}), reviewed)) else "")
+                for item, text in behind
             ]
             sections.append("Top supporting facts:\n" + "\n".join(fact_lines))
 
@@ -437,9 +501,9 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # caller (e.g. the benchmark runner) echo these node IDs back to
         # /api/v1/feedback so Hebbian utility_weight updates fire on every
         # successful query. Strictly additive — clients ignoring this line
-        # behave exactly as before. ID list capped at the 50 most relevant
-        # so the trailer can't bloat the response on huge subgraphs.
-        node_ids = [n.id for n in nodes if getattr(n, "id", None)][:50]
+        # behave exactly as before. Only the facts above and what they are linked to: a
+        # verdict on this answer must not reach facts that had no part in it.
+        node_ids = [n.id for n in [*fact_nodes, *entity_nodes] if getattr(n, "id", None)][:50]
         if node_ids:
             sections.append("Node IDs (for feedback): " + ", ".join(node_ids))
 
@@ -467,27 +531,34 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             kind=str(arguments.get("kind") or "observation"),
             session_id=arguments.get("session_id"),
             idempotency_key=arguments.get("idempotency_key"),
-            source="mcp",
+            source=_CLIENT.get(),
             author=author,
         )
         if author.needs_review:
             return await _hold(agent_id, author, episodes_draft([episode]))
         written = await EpisodeStore(_get_graph_service()._driver).write_batch(agent_id, [episode])
+        _audit(agent_id, principal, "note_stored", source=episode.source, text_length=len(episode.content))
         return [mcp_types.TextContent(type="text", text=json.dumps(written[0]))]
 
     if name == "spaider.recall":
         text = arguments.get("query")
         if not isinstance(text, str) or not text.strip():
             raise ValueError("`query` is required and must be a non-empty string")
-        results = await RecallService(_get_graph_service()._driver).recall(
+        results = await RecallService(_get_graph_service()._driver, EmbeddingService().embed).recall(
             RecallQuery(
                 agent_id=agent_id,
                 text=text,
                 limit=min(int(arguments.get("limit") or 10), 100),
                 clearance=principal.clearance_level,
                 federated=bool(arguments.get("federated")),
+                provenance=True,
             )
         )
+        _audit(agent_id, principal, "memory_searched", question_length=len(text), hits=len(results))
+        if not results:
+            return [mcp_types.TextContent(type="text", text=_NOTHING_FITS)]
+        reviewed = await _all_is_reviewed(agent_id)
+        results = [for_an_agent(item, reviewed) for item in results]
         return [mcp_types.TextContent(type="text", text=json.dumps(results, default=str))]
 
     if name == "spaider.sleep_report":
@@ -510,7 +581,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # `/api/v1/ingest/file` etc. instead.
         if len(text) > 50_000:
             raise ValueError("`text` must be <= 50_000 characters")
-        source = arguments.get("source") or "claude-code-session"
+        source = arguments.get("source") or _CLIENT.get()
         if not isinstance(source, str):
             raise ValueError("`source` must be a string when provided")
         metadata = arguments.get("metadata")
@@ -644,9 +715,38 @@ async def _on_list_tools(
     return mcp_types.ListToolsResult(tools=await list_tools())
 
 
+# Libraries and browsers, not the program someone works with.
+_NOT_A_CLIENT = re.compile(
+    r"^(node|node-fetch|undici|axios|got|bun|deno|mozilla|python|python-httpx|httpx|python-requests|aiohttp"
+    r"|python-urllib|go-http-client|okhttp|reqwest|curl|mcp|mcp-remote)$"
+)
+
+
+def _client_name(client_info: Any, headers: Mapping[str, str]) -> str:
+    """Which program is writing, as far as it says: ``claude-code``, ``cursor``, or ``mcp`` if it does not.
+
+    Newer clients name themselves with every call. For the others `spaider mcp install` adds a
+    header, and some name themselves in the User-Agent. All of it is a claim, not a proof.
+    """
+    named = getattr(client_info, "name", None)
+    agent = re.split(r"[/ (]", headers.get("user-agent") or "", maxsplit=1)[0]
+    for candidate in (named, headers.get("x-spaider-client"), agent):
+        name = re.sub(r"[^a-z0-9._]+", "-", str(candidate or "").lower()).strip("-")[:40]
+        if find_secret(str(candidate or "")):
+            continue
+        if name and not _NOT_A_CLIENT.match(name):
+            return name
+    return "mcp"
+
+
 async def _on_call_tool(
     ctx, params: mcp_types.CallToolRequestParams
 ) -> mcp_types.CallToolResult:
+    initialized = getattr(getattr(ctx, "session", None), "client_params", None)
+    _CLIENT.set(_client_name(
+        getattr(initialized, "client_info", None),
+        getattr(getattr(ctx, "request", None), "headers", None) or {},
+    ))
     try:
         content = await call_tool(params.name, params.arguments or {})
         return mcp_types.CallToolResult(content=content)
@@ -746,8 +846,11 @@ SERVER_INSTRUCTIONS = (
     "SpAIder is durable memory across sessions.\n"
     "- Before work that may depend on earlier sessions: spaider.recall (fast, no LLM) or spaider.query "
     "(an answer with sources).\n"
-    "- While you work: spaider.remember for a quick note, spaider.ingest_fact for a durable, non-obvious fact.\n"
-    "- After you use retrieved facts, say whether they helped: spaider.feedback(used_node_ids, success).\n"
+    "- While you work: spaider.remember for a quick note, spaider.ingest_fact for a durable, non-obvious fact. "
+    "Keep the user's words; no local paths, no secrets.\n"
+    "- Results say when something was written and by whom. Say so when it matters, above all if it is old.\n"
+    "- If a retrieved fact is wrong or outdated, say so: spaider.feedback(used_node_ids, success=false). A right but "
+    "incomplete answer is not a failure.\n"
     "- Skip memory for trivial one-off requests. If a tool fails, carry on without it and say so once."
 )
 
@@ -775,6 +878,8 @@ mcp_server = Server(
 # stateful manager spawns the session task once and would never see a later
 # request's identity. These four tools need no cross-request session, server
 # push, or resumability, so stateless is both correct and simpler.
+PATH = "/api/v1/mcp"
+
 mcp_session_manager = StreamableHTTPSessionManager(
     app=mcp_server,
     event_store=None,
@@ -849,3 +954,20 @@ async def mcp_app(scope, receive, send) -> None:
     finally:
         _AGENT_ID.reset(ctx_token)
         _PRINCIPAL.reset(principal_token)
+
+
+class _Endpoint:
+    """``mcp_app`` for a route. A plain function would be taken for one that returns a response."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        await mcp_app(scope, receive, send)
+
+
+def mount(app) -> None:
+    """Serve MCP at ``/api/v1/mcp``, with and without a slash at the end.
+
+    `spaider mcp install` writes the address without one. Left to a mount alone, that is a redirect, and clients follow
+    it only to the same origin, which it is not behind a proxy that ends HTTPS.
+    """
+    app.add_route(PATH, _Endpoint(), include_in_schema=False)
+    app.mount(PATH, mcp_app)

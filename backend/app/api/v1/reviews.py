@@ -8,11 +8,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.core.authorship import Author
-from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
+from app.core.authz import Action, Principal, authorize, can, get_principal, resolve_kb
 from app.core.review_mode import ReviewMode, get_review_mode
 from app.models.responses import PendingReviewResponse
+from app.services import still_true
 from app.services.graph_service import get_graph_service
-from app.services.review_service import STATUSES, Draft, ReviewService, propose, set_review_mode
+from app.services.review_service import APPLYING, GROUPS, STATUSES, Draft, ReviewService, propose, set_review_mode
 
 router = APIRouter()
 
@@ -39,6 +40,10 @@ class AcceptBody(BaseModel):
         description="Statements that are no longer true with this one: a `ref` from `related`, or the sentence itself.",
     )
     via: Optional[str] = Field(default=None, max_length=300, description="Where the decision was made, e.g. a comment.")
+    wait: bool = Field(
+        default=True,
+        description="False to get an answer before the language model is done: 202, with the status `applying`.",
+    )
 
 
 class RejectBody(BaseModel):
@@ -64,23 +69,39 @@ def _kb(auth: Principal, agent_id: Optional[str]) -> str:
 @router.get("")
 async def list_reviews(
     agent_id: Optional[str] = Query(default=None),
-    status: str = Query(default="open", description=f"One of {', '.join(STATUSES)}, or 'all'."),
+    status: str = Query(default="open", description=f"One of {', '.join(STATUSES)}, or 'decided' or 'all'."),
     limit: int = Query(default=100, ge=1, le=500),
+    before: Optional[str] = Query(default=None, max_length=64, description="The id of the last entry you have."),
     auth: Principal = Depends(get_principal),
 ):
-    """Proposals waiting for a decision, newest first. Without edit rights, only your own."""
-    if status not in (*STATUSES, "all"):
-        raise HTTPException(status_code=422, detail=f"status must be one of {', '.join(STATUSES)}, or 'all'.")
+    """
+    Proposals waiting for a decision, newest first. Without edit rights, only your own.
+
+    `actions` says what you may do with each: accept, reject, keep-both, revert, erase.
+    `more` is true if there are older ones, which `before` asks for.
+    """
+    if status not in (*STATUSES, *GROUPS):
+        raise HTTPException(
+            status_code=422, detail=f"status must be one of {', '.join(STATUSES)}, or 'decided' or 'all'."
+        )
     agent_id = _kb(auth, agent_id)
-    wanted = None if status == "all" else status
-    return {"agent_id": agent_id, "reviews": await _service().list_for(auth, agent_id, wanted=wanted, limit=limit)}
+    page = await _service().list_for(auth, agent_id, wanted=status, limit=limit, before=before)
+    return {"agent_id": agent_id, **page}
+
+
+@router.get("/count")
+async def count_reviews(auth: Principal = Depends(get_principal)):
+    """How many proposals wait for your decision, in all your knowledge bases."""
+    waiting = await _service().count_waiting(auth)
+    return {"waiting": sum(row["waiting"] for row in waiting), "knowledge_bases": waiting}
 
 
 @router.get("/mode")
 async def read_review_mode(agent_id: Optional[str] = Query(default=None), auth: Principal = Depends(get_principal)):
     agent_id = _kb(auth, agent_id)
     await authorize(auth, agent_id, Action.READ)
-    return {"agent_id": agent_id, "mode": (await get_review_mode(get_graph_service()._driver, agent_id)).value}
+    mode = await get_review_mode(get_graph_service()._driver, agent_id)
+    return {"agent_id": agent_id, "mode": mode.value, "may_change": await can(auth, agent_id, Action.MANAGE)}
 
 
 @router.put("/mode")
@@ -90,11 +111,72 @@ async def write_review_mode(
     """
     Whose new statements wait for approval: nobody's (`off`), those of writers
     without edit rights (`contributors`), or `everyone`'s. Stewards only.
+
+    In a knowledge base made with 0.7 or later, "Supersede updates" is on while reviews are, until somebody sets it.
+    `supersede` says whether it is on now.
     """
     agent_id = _kb(auth, agent_id)
     await authorize(auth, agent_id, Action.MANAGE)
-    await set_review_mode(get_graph_service()._driver, agent_id, body.mode, auth.id)
-    return {"agent_id": agent_id, "mode": body.mode.value}
+    supersede = await set_review_mode(get_graph_service()._driver, agent_id, body.mode, auth.id)
+    return {"agent_id": agent_id, "mode": body.mode.value, "supersede": supersede}
+
+
+class StillTrueSettings(BaseModel):
+    after_days: int = Field(ge=0, le=3650, description="After how many days without use to ask. 0 switches it off.")
+
+
+class StillTrueAnswer(BaseModel):
+    still_true: bool = Field(description="false retires the fact: it is withheld like one that was replaced.")
+    via: Optional[str] = Field(default=None, max_length=300)
+
+
+@router.get("/still-true")
+async def list_still_true(
+    agent_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    auth: Principal = Depends(get_principal),
+):
+    """
+    Facts that nobody wrote, confirmed or used for a long time, oldest first. `total` counts all of them.
+
+    Nothing happens to them by itself. Someone with edit rights keeps or retires each.
+    """
+    agent_id = _kb(auth, agent_id)
+    await authorize(auth, agent_id, Action.READ)
+    found = await still_true.questions(get_graph_service()._driver, auth, agent_id, limit)
+    return {
+        "agent_id": agent_id, **found,
+        "may_decide": await _service().may_decide(auth, agent_id),
+        "may_change": await can(auth, agent_id, Action.MANAGE),
+    }
+
+
+@router.put("/still-true")
+async def change_still_true(
+    body: StillTrueSettings, agent_id: Optional[str] = Query(default=None), auth: Principal = Depends(get_principal)
+):
+    """After how many days without use this knowledge base asks. Stewards only."""
+    agent_id = _kb(auth, agent_id)
+    await authorize(auth, agent_id, Action.MANAGE)
+    await still_true.set_after_days(get_graph_service()._driver, agent_id, body.after_days)
+    return {"agent_id": agent_id, "after_days": body.after_days}
+
+
+@router.post("/still-true/{fact_id}")
+async def answer_still_true(
+    fact_id: str, body: StillTrueAnswer, agent_id: Optional[str] = Query(default=None),
+    auth: Principal = Depends(get_principal),
+):
+    """Keep a fact as it is, or retire it. Returns the decision, which `POST /reviews/{id}/revert` takes back."""
+    agent_id = _kb(auth, agent_id)
+    await authorize(auth, agent_id, Action.READ)
+    if not await _service().may_decide(auth, agent_id):
+        raise HTTPException(status_code=403, detail="Only a person with edit rights can decide this.")
+    driver = get_graph_service()._driver
+    decision = await still_true.answer(
+        driver, auth, agent_id, fact_id, still_true=body.still_true, via=body.via
+    )
+    return await _service().get(auth, decision)
 
 
 @router.get("/{proposal_id}")
@@ -103,7 +185,7 @@ async def get_review(proposal_id: str, auth: Principal = Depends(get_principal))
     return await _service().get(auth, proposal_id)
 
 
-@router.post("/{proposal_id}/accept")
+@router.post("/{proposal_id}/accept", responses={202: {"description": "Being written, if you asked not to wait."}})
 async def accept_review(proposal_id: str, body: AcceptBody, auth: Principal = Depends(get_principal)):
     """
     Write it. For a dispute, the new statement wins.
@@ -111,7 +193,8 @@ async def accept_review(proposal_id: str, body: AcceptBody, auth: Principal = De
     Needs a person with edit rights, or a steward, other than whoever proposed it.
     Org admins may decide their own.
     """
-    return await _service().accept(auth, proposal_id, replaces=body.replaces, via=body.via)
+    view = await _service().accept(auth, proposal_id, replaces=body.replaces, via=body.via, wait=body.wait)
+    return JSONResponse(status_code=202, content=view) if view["status"] == APPLYING else view
 
 
 @router.post("/{proposal_id}/reject")

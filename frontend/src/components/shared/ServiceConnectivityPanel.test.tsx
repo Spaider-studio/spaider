@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/api", () => ({ getServiceHealth: vi.fn(), getSwarmHealth: vi.fn() }));
+vi.mock("@/lib/api", () => ({ getServiceHealth: vi.fn(), getSwarmHealth: vi.fn(), getAgents: vi.fn(), whoAmI: vi.fn() }));
 
-import { getServiceHealth, getSwarmHealth } from "@/lib/api";
+import { useMe } from "@/hooks/useAccess";
+import { getServiceHealth, getSwarmHealth, whoAmI } from "@/lib/api";
 import ServiceConnectivityPanel from "./ServiceConnectivityPanel";
 
 type States = Record<string, "ok" | "unavailable" | "disabled">;
@@ -19,12 +20,25 @@ function health(services: States) {
 }
 
 beforeEach(() => {
+  useMe.getState().forget();
+  vi.mocked(whoAmI).mockResolvedValue({ org_actions: ["org.admin"] } as never);
   vi.mocked(getServiceHealth).mockReset();
   vi.mocked(getSwarmHealth).mockReset();
   vi.mocked(getSwarmHealth).mockResolvedValue({ active_agents: [], total: 0 });
 });
 
 describe("ServiceConnectivityPanel", () => {
+  it("asks for the workers only on behalf of an administrator", async () => {
+    vi.mocked(whoAmI).mockResolvedValue({ org_actions: [] } as never);
+    health({ neo4j: "ok" });
+
+    render(<ServiceConnectivityPanel />);
+
+    await screen.findByText("Neo4j");
+    expect(screen.queryByText("Swarm Intelligence")).toBeNull();
+    expect(getSwarmHealth).not.toHaveBeenCalled();
+  });
+
   it("lists the services the backend reports, not invented ones", async () => {
     health({ neo4j: "ok", redis: "ok", kafka: "ok", clickhouse: "ok", postgres: "ok", vector_index: "ok" });
 

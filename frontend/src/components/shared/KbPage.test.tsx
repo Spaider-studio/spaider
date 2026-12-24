@@ -24,7 +24,7 @@ const agents = [
 beforeEach(() => {
   // Braces matter: a function returned from beforeEach is called as cleanup.
   vi.mocked(getAgents).mockReset();
-  useGraph.setState({ agentId: null, agents: [], agentsError: null });
+  useGraph.setState({ agentId: null, agents: [], agentsError: null, agentsLoaded: false });
 });
 
 const page = () => <KbPage title="Members">{(id) => <p>page for {id}</p>}</KbPage>;
@@ -81,7 +81,7 @@ describe("KbPage", () => {
 
     render(page());
 
-    expect(await screen.findByText("No knowledge bases yet.")).toBeTruthy();
+    expect(await screen.findByText(/^There is no knowledge base you can open/)).toBeTruthy();
   });
 
   it("says the list could not be loaded, instead of claiming there are none", async () => {
@@ -92,7 +92,7 @@ describe("KbPage", () => {
 
     expect(await screen.findByText(/Could not load your knowledge bases/)).toBeTruthy();
     expect(screen.getByText(/API rate limit exceeded/)).toBeTruthy();
-    expect(screen.queryByText("No knowledge bases yet.")).toBeNull();
+    expect(screen.queryByText(/^There is no knowledge base you can open/)).toBeNull();
   });
 
   it("lets the user try again after a failure", async () => {

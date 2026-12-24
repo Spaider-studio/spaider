@@ -12,6 +12,7 @@ export const NODE_TYPE_COLORS: Record<string, string> = {
   TEAM: "#2DD4BF",
   ROLE: "#FB923C",
   PROJECT: "#34D399",
+  FACT: "#CBD5E1",
   OTHER: "#6B7280",
 };
 
@@ -29,10 +30,10 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   TEAM: "Team",
   ROLE: "Role",
   PROJECT: "Project",
+  FACT: "Fact",
   OTHER: "Other",
 };
 
-export const ALL_NODE_TYPES = Object.keys(NODE_TYPE_COLORS);
 
 
 export const GRAPH_MAX_NODES = 500;
@@ -82,4 +83,8 @@ export const SYNTHESIS_STRATEGIES = [
   },
 ] as const;
 
-export const OUTPUT_FORMATS = ["jsonl", "alpaca", "sharegpt"] as const;
+export const OUTPUT_FORMATS = [
+  { id: "openai", label: "OpenAI (messages)" },
+  { id: "alpaca", label: "Alpaca (instruction, input, output)" },
+  { id: "sharegpt", label: "ShareGPT (conversations)" },
+] as const;

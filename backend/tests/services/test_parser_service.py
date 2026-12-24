@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 
+import docx
 import pytest
 
 from app.services.parser_service import (
@@ -132,21 +133,29 @@ def test_parse_html_detects_js_fallback_marker():
 
 
 # ---------------------------------------------------------------------------
-# PDF — generate a minimal valid PDF via reportlab if available, else skip
+# PDF, written by hand: it needs no library, so this test always runs
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
 def small_pdf() -> bytes:
-    reportlab = pytest.importorskip("reportlab")
-    from reportlab.pdfgen import canvas
-
-    buf = io.BytesIO()
-    c = canvas.Canvas(buf)
-    c.drawString(72, 720, "Hello SpAIder PDF parser test.")
-    c.showPage()
-    c.save()
-    return buf.getvalue()
+    drawn = b"BT /F1 12 Tf 72 720 Td (Hello SpAIder PDF parser test.) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(drawn), drawn),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    pdf, places = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        places.append(len(pdf))
+        pdf += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    table = b"".join(b"%010d 00000 n \n" % place for place in places)
+    return pdf + (
+        b"xref\n0 %d\n0000000000 65535 f \n%strailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF"
+        % (len(objects) + 1, table, len(objects) + 1, len(pdf))
+    )
 
 
 def test_parse_pdf_extracts_text(small_pdf: bytes):
@@ -168,9 +177,8 @@ def test_parse_pdf_garbage_raises_unsupported_parser_error():
 
 @pytest.fixture
 def small_docx() -> bytes:
-    docx_module = pytest.importorskip("docx")  # python-docx
     buf = io.BytesIO()
-    doc = docx_module.Document()
+    doc = docx.Document()
     doc.add_paragraph("Hello DOCX parser.")
     doc.add_paragraph("Second paragraph for assertion.")
     doc.save(buf)

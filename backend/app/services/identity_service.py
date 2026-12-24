@@ -14,8 +14,8 @@ from __future__ import annotations
 import logging
 import secrets
 import uuid
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime, timedelta, timezone
+from typing import Iterable, Optional
 
 from neo4j.exceptions import ConstraintError
 
@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 USER_KEY_PREFIX = "sk-"
 SERVICE_KEY_PREFIX = "ss-"
+SESSION_PREFIX = "se-"
 DEFAULT_WORKSPACE = "default"
 
 
@@ -127,6 +128,45 @@ class IdentityService:
             default_kb=record["default_kb"],
             name=record["name"] or "",
         )
+
+    async def why_refused(self, raw_key: str) -> str:
+        """``unknown``, ``disabled`` or ``replaced``. Only whoever holds the key can ask."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (:ApiKey {hash: $hash})-[:AUTHENTICATES]->(p:Principal)
+                RETURN coalesce(p.disabled, false) AS disabled
+                """,
+                hash=hash_api_key(raw_key),
+            )
+            record = await result.single()
+        if record is None:
+            return "unknown"
+        return "disabled" if record["disabled"] else "replaced"
+
+    async def start_session(self, principal_id: str, days: int) -> str:
+        """A key for one browser that ends by itself. Replacing or revoking the principal's keys ends it, too."""
+        raw = _new_key(SESSION_PREFIX)
+        now = datetime.now(timezone.utc)
+        async with self._driver.session() as session:
+            await session.run(
+                """
+                MATCH (p:Principal {id: $pid})
+                OPTIONAL MATCH (old:ApiKey)-[:AUTHENTICATES]->(p)
+                WHERE old.expires_at <= $now
+                DETACH DELETE old
+                WITH DISTINCT p
+                CREATE (:ApiKey {hash: $hash, prefix: $short, name: 'Studio', session: true,
+                                 created_at: $now, expires_at: $end})-[:AUTHENTICATES]->(p)
+                """,
+                pid=principal_id, hash=hash_api_key(raw), short=raw[:10],
+                now=now.isoformat(), end=(now + timedelta(days=days)).isoformat(),
+            )
+        return raw
+
+    async def end_session(self, raw: str) -> None:
+        async with self._driver.session() as session:
+            await session.run("MATCH (k:ApiKey {hash: $hash, session: true}) DETACH DELETE k", hash=hash_api_key(raw))
 
     async def principal_by_id(self, principal_id: str) -> Optional[Principal]:
         """The principal as it stands now; None if it is gone or disabled."""
@@ -236,6 +276,34 @@ class IdentityService:
             )
             return [dict(record) async for record in result]
 
+    async def set_clearance(self, org_id: str, principal_id: str, level: int) -> None:
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (p:Principal {id: $pid})-[:IN_ORG]->(:Org {id: $org}) WHERE NOT p:Group
+                SET p.clearance_level = $level
+                RETURN p.id AS id
+                """,
+                pid=principal_id, org=org_id, level=level,
+            )
+            if await result.single() is None:
+                raise UnknownPrincipal(principal_id)
+
+    async def enable_principal(self, org_id: str, principal_id: str) -> str:
+        """Let a disabled account in again. Its keys were revoked for good, so it gets a new one."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (p:Principal {id: $pid})-[:IN_ORG]->(:Org {id: $org}) WHERE coalesce(p.disabled, false)
+                REMOVE p.disabled, p.disabled_at
+                RETURN p.id AS id
+                """,
+                pid=principal_id, org=org_id,
+            )
+            if await result.single() is None:
+                raise UnknownPrincipal(principal_id)
+        return await self.rotate_key(principal_id)
+
     async def disable_principal(self, org_id: str, principal_id: str) -> None:
         async with self._driver.session() as session:
             result = await session.run(
@@ -249,6 +317,18 @@ class IdentityService:
             if await result.single() is None:
                 raise UnknownPrincipal(principal_id)
         await self.revoke_keys(principal_id)
+
+    async def names(self, ids: Iterable[Optional[str]]) -> dict[str, str]:
+        """The names of these principals, disabled ones included. Unknown ids are left out."""
+        wanted = sorted({one for one in ids if one})
+        if not wanted:
+            return {}
+        async with self._driver.session() as session:
+            result = await session.run(
+                "MATCH (p:Principal) WHERE p.id IN $ids AND p.name IS NOT NULL RETURN p.id AS id, p.name AS name",
+                ids=wanted,
+            )
+            return {record["id"]: record["name"] async for record in result}
 
     async def org_role_of(self, org_id: str, principal_id: str) -> Optional[str]:
         async with self._driver.session() as session:
@@ -273,6 +353,32 @@ class IdentityService:
                 role=OrgRole.MEMBER.value, now=_now(),
             )
         return {"id": group_id, "name": name}
+
+    async def list_groups(self, org_id: str) -> list[dict]:
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (g:Group)-[:IN_ORG]->(:Org {id: $org})
+                OPTIONAL MATCH (p:Principal)-[:IN_GROUP]->(g)
+                WITH g, p ORDER BY p.name
+                RETURN g.id AS id, g.name AS name,
+                       [m IN collect(p {.id, .name}) WHERE m.id IS NOT NULL] AS members,
+                       COUNT { (g)-[:HAS_ROLE]->(:SystemAgent) } AS knowledge_bases
+                ORDER BY name
+                """,
+                org=org_id,
+            )
+            return [dict(record) async for record in result]
+
+    async def delete_group(self, org_id: str, group_id: str) -> None:
+        """The people stay. What they could open only through the group, they cannot open any more."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                "MATCH (g:Group {id: $gid})-[:IN_ORG]->(:Org {id: $org}) WITH g, g.id AS id DETACH DELETE g RETURN id",
+                gid=group_id, org=org_id,
+            )
+            if await result.single() is None:
+                raise UnknownPrincipal(group_id)
 
     async def add_to_group(self, org_id: str, group_id: str, principal_id: str) -> None:
         async with self._driver.session() as session:
@@ -374,7 +480,9 @@ class IdentityService:
                 MATCH (p:Principal)-[r:HAS_ROLE]->(:SystemAgent {agent_id: $kb})
                 RETURN p.id AS id, p.name AS name, r.role AS role,
                        CASE WHEN p:Group THEN 'group'
-                            WHEN p:ServiceAccount THEN 'service_account' ELSE 'user' END AS kind
+                            WHEN p:ServiceAccount THEN 'service_account' ELSE 'user' END AS kind,
+                       CASE WHEN NOT p:Group THEN coalesce(p.clearance_level, 1) END AS clearance_level,
+                       coalesce(p.disabled, false) AS disabled
                 ORDER BY name
                 """,
                 kb=agent_id,

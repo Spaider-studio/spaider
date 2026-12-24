@@ -8,6 +8,7 @@ import {
   useImperativeHandle,
 } from "react";
 import type { GraphNode, GraphEdge } from "@/lib/types";
+import { agentColor } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -39,28 +40,6 @@ export interface MultiverseCanvasHandle {
 // ---------------------------------------------------------------------------
 // Colour helpers
 // ---------------------------------------------------------------------------
-
-const AGENT_PALETTE = [
-  "#8B5CF6", // violet
-  "#EC4899", // pink
-  "#06B6D4", // cyan
-  "#10B981", // emerald
-  "#F59E0B", // amber
-  "#EF4444", // red
-  "#3B82F6", // blue
-  "#84CC16", // lime
-  "#F97316", // orange
-  "#A78BFA", // lavender
-];
-
-function agentColor(agentId: string | undefined | null): string {
-  if (!agentId) return "#6B7280";
-  let hash = 0;
-  for (let i = 0; i < agentId.length; i++) {
-    hash = (Math.imul(31, hash) + agentId.charCodeAt(i)) | 0;
-  }
-  return AGENT_PALETTE[Math.abs(hash) % AGENT_PALETTE.length];
-}
 
 function withOpacity(hex: string, opacity: number): string {
   const clamped = Math.min(1, Math.max(0, opacity));
@@ -465,6 +444,8 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
       if (!containerRef.current || mountedRef.current) return;
       mountedRef.current = true;
       const container = containerRef.current;
+      let left = false;
+      let sizes: ResizeObserver | null = null;
 
       (async () => {
         const [{ default: _FG3D }, THREE, { UnrealBloomPass }] =
@@ -474,7 +455,7 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
             import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
           ]);
 
-        if (!container) return;
+        if (left) return;
 
         const ForceGraph3D = _FG3D as any;
         const graph = ForceGraph3D()(container)
@@ -540,9 +521,14 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
             .height(container.clientHeight);
         });
         ro.observe(container);
+        sizes = ro;
       })();
 
       return () => {
+        left = true;
+        sizes?.disconnect();
+        // Without this it keeps drawing after the page is left.
+        graphRef.current?._destructor();
         mountedRef.current = false;
         graphRef.current = null;
       };

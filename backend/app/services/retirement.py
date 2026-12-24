@@ -183,6 +183,10 @@ RETURN DISTINCT episode_id
 """
 
 
+def sentences_of(text: str) -> list[str]:
+    return [part.strip() for part in _SENTENCE_END.split(text.strip()) if part.strip()]
+
+
 def is_one_sentence(text: str) -> bool:
     return len(_SENTENCE_END.split(text.strip())) == 1
 

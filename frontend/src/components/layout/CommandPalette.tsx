@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Network, Users, Database, Settings, Search, ArrowRight } from "lucide-react";
+import { Network, Users, Database, Settings, Search, ArrowRight, ClipboardCheck } from "lucide-react";
 import { useGraph } from "@/hooks/useGraph";
 import { truncate } from "@/lib/utils";
 import { NODE_TYPE_COLORS } from "@/lib/constants";
@@ -50,6 +50,14 @@ export default function CommandPalette({ open, onClose }: Props) {
       description: "Manage AI agents and API keys",
       icon: <Users className="w-4 h-4 text-[#8B5CF6]" />,
       onSelect: () => navigate("/agents"),
+      category: "Pages",
+    },
+    {
+      id: "reviews",
+      label: "Reviews",
+      description: "Decide what the memory may believe",
+      icon: <ClipboardCheck className="w-4 h-4 text-[#FBBF24]" />,
+      onSelect: () => navigate("/reviews"),
       category: "Pages",
     },
     {

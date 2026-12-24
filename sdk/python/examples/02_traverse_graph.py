@@ -1,11 +1,7 @@
-"""Traverse the graph from a starting node.
+"""Walk the graph from one node: everything that is connected to it.
 
-Useful for "show me everything connected to X" use cases — visualisations,
-audit reports, GDPR data-subject-access requests. Pick a node by querying
-first (to get its ID), then walk N hops from there.
-
-    export SPAIDER_API_KEY=sk-...
-    export SPAIDER_BASE_URL=http://localhost:8080
+    export SPAIDER_API_KEY=ss-...
+    export SPAIDER_AGENT_ID=...        # the knowledge base, see `spaider agent list`
     python 02_traverse_graph.py
 """
 
@@ -13,44 +9,39 @@ import os
 
 from spaider import Spaider
 
+FACTS = (
+    "Alice founded Acme Corp in 2018.",
+    "Acme Corp acquired Beta LLC in 2022.",
+    "Beta LLC is based in Berlin and was founded by Bob in 2015.",
+    "Bob and Alice studied together at TU Munich.",
+)
+
 
 def main() -> None:
-    api_key = os.environ["SPAIDER_API_KEY"]
-    base_url = os.environ.get("SPAIDER_BASE_URL", "http://localhost:8080")
-    agent_id = os.environ.get("SPAIDER_AGENT_ID", "examples-02")
+    base_url = os.environ.get("SPAIDER_BASE_URL", "http://localhost:8000")
+    agent_id = os.environ["SPAIDER_AGENT_ID"]
 
-    with Spaider(api_key=api_key, agent_id=agent_id, base_url=base_url) as sp:
-        # Seed some interconnected facts so the traversal has something to walk.
-        for text in (
-            "Alice founded Acme Corp in 2018.",
-            "Acme Corp acquired Beta LLC in 2022.",
-            "Beta LLC is based in Berlin and was founded by Bob in 2015.",
-            "Bob and Alice studied together at TU Munich.",
-        ):
-            sp.ingest(text, source="examples-02")
+    with Spaider(api_key=os.environ["SPAIDER_API_KEY"], agent_id=agent_id, base_url=base_url) as sp:
+        for text in FACTS:
+            sp.ingest(text, source="examples-02", wait=True)
 
-        # Find Alice's node by querying for her name.
-        result = sp.query("Who is Alice?", top_k=3)
-        if not result.subgraph.nodes:
-            print("No matching node found — ingest may still be processing.")
+        # Ask for her to learn the id of her node.
+        nodes = sp.query("Who is Alice?", top_k=3).subgraph.nodes
+        if not nodes:
+            print("Nothing about Alice was found.")
             return
+        start = next((node for node in nodes if "alice" in node.label.lower()), nodes[0])
+        print(f"Start: {start.label} (id={start.id})")
 
-        seed = next(
-            (n for n in result.subgraph.nodes if "alice" in n.label.lower()),
-            result.subgraph.nodes[0],
-        )
-        print(f"Starting traversal from node: {seed.label} (id={seed.id})")
+        subgraph = sp.traverse(node_id=start.id, depth=3)
 
-        # Walk 3 hops out from Alice. Should reach Acme, Beta, Bob, TU Munich.
-        subgraph = sp.traverse(node_id=seed.id, depth=3)
-
-        print(f"\nReached {subgraph.total_nodes} nodes via {subgraph.total_edges} edges:")
+        labels = {node.id: node.label for node in subgraph.nodes}
+        print(f"\n{len(subgraph.nodes)} nodes within three steps:")
         for node in subgraph.nodes:
             print(f"  - {node.type}: {node.label}")
-
-        print("\nRelationships:")
+        print(f"\n{len(subgraph.edges)} relations:")
         for edge in subgraph.edges:
-            print(f"  - {edge.source_id[:8]}… --[{edge.relation}]--> {edge.target_id[:8]}…")
+            print(f"  - {labels.get(edge.source_id)} --[{edge.relation}]--> {labels.get(edge.target_id)}")
 
 
 if __name__ == "__main__":

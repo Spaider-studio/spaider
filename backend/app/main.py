@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
@@ -14,6 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import studio_files
 from app.api.router import api_router
 from app.config import settings
 from app.logging_config import configure_logging
@@ -110,6 +112,17 @@ async def run_graph_migrations(driver) -> None:
             except Exception as exc:
                 # Migrations are non-fatal — log and continue
                 logger.error("Migration FAILED (%s): %s", name, exc)
+
+
+async def tidy_descriptions(driver) -> None:
+    """Up to 0.6, a model could describe a name with what it knew from elsewhere."""
+    from app.services.evidence import drop_invented_descriptions
+
+    try:
+        if dropped := await drop_invented_descriptions(driver):
+            logger.info("Removed %d descriptions that said something their text does not", dropped)
+    except Exception as exc:  # noqa: BLE001 — tried again at the next start
+        logger.warning("Could not check the descriptions: %s", type(exc).__name__)
 
 
 async def report_unfinished_replacements(driver) -> None:
@@ -362,7 +375,7 @@ app = FastAPI(
         "Ingest unstructured text, build a persistent knowledge graph, query it in natural language, "
         "and synthesise fine-tuning datasets for downstream models."
     ),
-    version="0.6.0",
+    version="0.7.0",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -407,8 +420,8 @@ app.include_router(api_router, prefix="/api/v1")
 # the MCP surface (compliance / policy / "REST only") can disable it
 # without code changes.
 if settings.spaider_mcp_enabled:
-    from app.api.v1.mcp_server import mcp_app
-    app.mount("/api/v1/mcp", mcp_app)
+    from app.api.v1.mcp_server import mount as _mount_mcp
+    _mount_mcp(app)
     logger.info("MCP server mounted at /api/v1/mcp")
 else:
     logger.info("MCP server disabled via settings.spaider_mcp_enabled=False")
@@ -503,6 +516,9 @@ async def _prepare_neo4j() -> bool:
     try:
         await check_embedding_dimension_consistency(_graph_service._driver)
         await report_unfinished_replacements(_graph_service._driver)
+        from app.core.jobs import spawn
+
+        spawn(tidy_descriptions(_graph_service._driver), name="tidy-descriptions")
     except Exception as exc:  # noqa: BLE001
         logger.warning("Embedding dimension check failed unexpectedly: %s", exc)
     return True
@@ -579,6 +595,8 @@ async def _connect_kafka() -> None:
     logger.info("Kafka producer started")
 
 
+# The second address is for the Studio when the API serves it.
+@app.get("/api/health", include_in_schema=False)
 @app.get("/health", tags=["health"], summary="Service health check")
 async def health() -> dict[str, Any]:
     """
@@ -587,8 +605,12 @@ async def health() -> dict[str, Any]:
     """
     status: dict[str, Any] = {
         "app": settings.app_name,
-        "version": "0.6.0",
+        "version": "0.7.0",
         "environment": settings.environment,
+        # How the API runs: in a container, or directly on the machine (`spaider start` without Docker).
+        "runtime": "container" if any(map(os.path.exists, ("/.dockerenv", "/run/.containerenv"))) else "native",
+        # Whether the Studio is served on this address.
+        "studio": studio_files.included(),
         "services": {},
     }
 
@@ -754,3 +776,6 @@ async def generic_error_handler(request: Request, exc: Exception) -> JSONRespons
         status_code=500,
         content={"detail": "An internal server error occurred.", "type": type(exc).__name__},
     )
+
+
+studio_files.mount(app)

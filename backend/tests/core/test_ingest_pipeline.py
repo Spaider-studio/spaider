@@ -146,13 +146,9 @@ async def test_background_ingest_works_without_kafka(auth_world, stubs, monkeypa
 
 @pytest.fixture
 def judge_replaces_everything(monkeypatch):
-    async def is_state(_text):
-        return True
-
     async def judge(_text, candidates):
         return {candidate["edge_id"] for candidate in candidates}
 
-    monkeypatch.setattr(supersession, "_is_state_update", is_state)
     monkeypatch.setattr(supersession, "_judge", judge)
     monkeypatch.setattr(supersession.settings, "default_supersession", True)
 
@@ -224,22 +220,40 @@ async def test_supersession_stays_inside_the_kb(auth_world, judge_replaces_every
 async def test_supersession_llm_calls_are_bounded(auth_world, monkeypatch):
     running = peak = 0
 
-    async def is_state(_text):
+    async def judge(_text, _candidates):
         nonlocal running, peak
         running += 1
         peak = max(peak, running)
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
+        await asyncio.sleep(0.05)
         running -= 1
-        return False
+        return set()
 
-    monkeypatch.setattr(supersession, "_is_state_update", is_state)
+    monkeypatch.setattr(supersession, "_judge", judge)
     monkeypatch.setattr(supersession.settings, "default_supersession", True)
     monkeypatch.setattr(supersession.settings, "supersession_max_concurrency", 2)
     kb = await auth_world.create_kb()
     graph = get_graph_service()
-    await supersession.resolve_supersession(graph._driver, kb["id"], _payload(kb["id"], list(range(8))))
+    older, newer = _payload(kb["id"], [100]), _payload(kb["id"], list(range(8)))
+    await graph.write_graph(older, kb["id"])
+    await graph.write_graph(newer, kb["id"])
+    await supersession.resolve_supersession(graph._driver, kb["id"], newer)
     assert peak == 2
+
+
+async def test_no_model_is_asked_if_nothing_older_is_about_the_same(auth_world, monkeypatch):
+    """Until 0.6 every statement cost a call, only to find out whether it is a state."""
+
+    async def refuse(prompt):
+        raise AssertionError("asked the model")
+
+    monkeypatch.setattr(supersession, "_llm_json", refuse)
+    monkeypatch.setattr(supersession.settings, "default_supersession", True)
+    kb = await auth_world.create_kb()
+    graph = get_graph_service()
+    await graph.write_graph(payload := _payload(kb["id"], list(range(3))), kb["id"])
+    await supersession.resolve_supersession(graph._driver, kb["id"], payload)
+    rows = await _rows(auth_world, "MATCH ()-[r:RELATION {agent_id: $kb}]->() RETURN r.contradiction_checked AS c", kb=kb["id"])
+    assert [row["c"] for row in rows] == [True] * 3
 
 
 async def test_commit_many_writes_together_and_finishes_each(auth_world, stubs):

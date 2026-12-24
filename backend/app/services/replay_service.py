@@ -28,7 +28,7 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from app.config import settings
 from app.core.clickhouse import BACKLOG_RETRY_SECONDS, WriteBuffer, log_write_failure
 from app.core.throttled_log import warn_throttled
-from app.services.audit_result import AuditResult, AuditStoreUnavailable
+from app.services.audit_result import FINAL_EVENTS, USE, AuditResult, AuditStoreUnavailable, Before, about
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ class ReplayService:
                 await producer.stop()
             except Exception:  # noqa: BLE001 - the start error is the one that matters
                 pass
-            logger.warning("ReplayService: Kafka is not reachable (%s); events go to ClickHouse only for now", exc)
+            logger.warning("ReplayService: Kafka is not reachable (%s); events go to ClickHouse only until it is", exc)
             return
         self._producer = producer
         logger.info("ReplayService producer started")
@@ -257,12 +257,9 @@ class ReplayService:
     async def _insert_event_clickhouse(self, event: dict) -> None:
         try:
             ts = self._parse_event_ts(event.get("timestamp", ""))
-            ts_naive = (
-                ts.astimezone(timezone.utc).replace(tzinfo=None)
-                if ts else datetime.now(timezone.utc).replace(tzinfo=None)
-            )
+            # With its time zone. The driver takes a time without one for local time.
             data = [[
-                ts_naive,
+                ts.astimezone(timezone.utc) if ts else datetime.now(timezone.utc),
                 event.get("event_id", ""),
                 event.get("workflow_id", ""),
                 event.get("agent_id") or "",
@@ -368,11 +365,11 @@ class ReplayService:
         )
         params: dict = {"wf": workflow_id, "lim": limit}
         if start_time is not None:
-            sql += " AND timestamp >= {start:DateTime64(3)}"
-            params["start"] = start_time.replace(tzinfo=None)
+            sql += " AND timestamp >= parseDateTime64BestEffort({start:String}, 6, 'UTC')"
+            params["start"] = self._ensure_utc(start_time).isoformat()
         if end_time is not None:
-            sql += " AND timestamp <= {end:DateTime64(3)}"
-            params["end"] = end_time.replace(tzinfo=None)
+            sql += " AND timestamp <= parseDateTime64BestEffort({end:String}, 6, 'UTC')"
+            params["end"] = self._ensure_utc(end_time).isoformat()
         if event_types:
             sql += " AND event_type IN {types:Array(String)}"
             params["types"] = list(event_types)
@@ -499,32 +496,51 @@ class ReplayService:
     async def list_workflows(
         self,
         *,
-        agent_id: Optional[str] = None,
+        agent_ids: Optional[list[str]] = None,
         limit: int = 50,
+        before: Before = None,
     ) -> list[dict]:
         """
         List distinct workflow runs (workflow_id, agent_id, first/last event
-        timestamps, event count). ClickHouse-first; Kafka-scan fallback.
+        timestamps, event count), newest first. ClickHouse-first; Kafka-scan fallback.
         """
         await self._ensure_connected()
         clickhouse_failed = False
         if self._ch_ready:
-            workflows = await self._list_workflows_clickhouse(
-                agent_id=agent_id, limit=limit
-            )
+            workflows = await self._list_workflows_clickhouse(agent_ids=agent_ids, limit=limit, before=before)
             if workflows is not None:
                 return AuditResult(workflows)
             clickhouse_failed = True
-        workflows = await self._list_workflows_kafka(agent_id=agent_id, limit=limit)
+        workflows = await self._list_workflows_kafka(agent_ids=agent_ids, limit=limit, before=before)
         if clickhouse_failed and not workflows:
             raise AuditStoreUnavailable("ClickHouse failed and the Kafka fallback found no workflows.")
         return AuditResult(workflows, source="kafka", complete=False)
 
+    async def usage(self, agent_id: str, since: str) -> list[dict]:
+        """How often this KB was written to and asked, by day and by whom. Counts only."""
+        if self._ch_client is None:
+            raise AuditStoreUnavailable("ClickHouse is not connected")
+        sql = (
+            "SELECT toString(toDate(timestamp, 'UTC')) AS day, event_type AS type, "
+            "JSONExtractString(payload, 'actor_id') AS by, uniqExact(workflow_id) AS n "
+            "FROM spaider.workflow_events WHERE agent_id = {agent:String} AND event_type IN {types:Array(String)} "
+            "AND timestamp >= parseDateTime64BestEffort({since:String}, 6, 'UTC') GROUP BY day, type, by"
+        )
+        params = {"agent": agent_id, "types": list(USE), "since": since}
+        try:
+            result = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: self._ch_client.query(sql, parameters=params)
+            )
+        except Exception as exc:
+            raise AuditStoreUnavailable(type(exc).__name__) from exc
+        return [dict(zip(result.column_names, row)) for row in result.result_rows]
+
     async def _list_workflows_clickhouse(
         self,
         *,
-        agent_id: Optional[str],
+        agent_ids: Optional[list[str]] = None,
         limit: int,
+        before: Before = None,
     ) -> Optional[list[dict]]:
         """Aggregate workflow summaries from the audit table. Returns None on
         failure so the caller falls back to Kafka."""
@@ -533,18 +549,24 @@ class ReplayService:
             # below as a filter on the aggregate and rejects the query.
             "SELECT workflow_id, any(agent_id) AS run_agent_id, "
             "min(timestamp) AS first_event, max(timestamp) AS last_event, "
-            "count() AS event_count "
+            "count() AS event_count, "
+            "argMax(event_type, (timestamp, event_type IN {final:Array(String)})) AS last_type, "
+            "argMin(payload, timestamp) AS first_payload, "
+            "argMax(payload, (timestamp, event_type IN {final:Array(String)})) AS last_payload "
             "FROM spaider.workflow_events"
         )
-        params: dict = {"lim": limit}
-        if agent_id:
-            sql += " WHERE agent_id = {agent:String}"
-            params["agent"] = agent_id
-        sql += (
-            " GROUP BY workflow_id"
-            " ORDER BY last_event DESC"
-            " LIMIT {lim:UInt32}"
-        )
+        params: dict = {"lim": limit, "final": list(FINAL_EVENTS)}
+        if agent_ids is not None:
+            sql += " WHERE agent_id IN {agents:Array(String)}"
+            params["agents"] = agent_ids
+        sql += " GROUP BY workflow_id"
+        if before:
+            sql += (
+                " HAVING (last_event, workflow_id)"
+                " < (parseDateTime64BestEffort({before_at:String}, 6, 'UTC'), {before_id:String})"
+            )
+            params["before_at"], params["before_id"] = before
+        sql += " ORDER BY last_event DESC, workflow_id DESC LIMIT {lim:UInt32}"
         try:
             result = await asyncio.get_event_loop().run_in_executor(
                 None, lambda: self._ch_client.query(sql, parameters=params)
@@ -569,14 +591,17 @@ class ReplayService:
                 "first_event": _iso(record.get("first_event")),
                 "last_event": _iso(record.get("last_event")),
                 "event_count": int(record.get("event_count") or 0),
+                "last_type": record.get("last_type"),
+                **about(record.get("first_payload"), record.get("last_payload")),
             })
         return out
 
     async def _list_workflows_kafka(
         self,
         *,
-        agent_id: Optional[str] = None,
+        agent_ids: Optional[list[str]] = None,
         limit: int = 50,
+        before: Before = None,
     ) -> list[dict]:
         """Legacy Kafka topic scan (bounded by topic retention)."""
         topic = settings.kafka_topic_workflow_events
@@ -612,7 +637,7 @@ class ReplayService:
                             continue
 
                         ev_agent = event.get("agent_id", "")
-                        if agent_id and ev_agent != agent_id:
+                        if agent_ids is not None and ev_agent not in agent_ids:
                             continue
 
                         ts = event.get("timestamp", "")
@@ -624,14 +649,20 @@ class ReplayService:
                                 "first_event": ts,
                                 "last_event": ts,
                                 "event_count": 0,
+                                "last_type": event.get("event_type"),
+                                "first": event.get("payload"),
+                                "last": event.get("payload"),
                             }
 
                         wf = workflows[wf_id]
                         wf["event_count"] += 1
                         if ts < wf["first_event"]:
                             wf["first_event"] = ts
+                            wf["first"] = event.get("payload")
                         if ts > wf["last_event"]:
                             wf["last_event"] = ts
+                            wf["last_type"] = event.get("event_type")
+                            wf["last"] = event.get("payload")
 
         except Exception as exc:
             logger.error("Error listing workflows: %s", exc)
@@ -639,7 +670,9 @@ class ReplayService:
         finally:
             await consumer.stop()
 
-        result = sorted(
-            workflows.values(), key=lambda w: w["last_event"], reverse=True
-        )
-        return result[:limit]
+        for run in workflows.values():
+            run |= about(run.pop("first"), run.pop("last"))
+        found = sorted(workflows.values(), key=lambda run: (run["last_event"], run["workflow_id"]), reverse=True)
+        if before:
+            found = [run for run in found if (run["last_event"], run["workflow_id"]) < before]
+        return found[:limit]

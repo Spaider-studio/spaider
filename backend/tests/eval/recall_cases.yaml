@@ -1,0 +1,111 @@
+# What a small team and one person might store, and what they might ask. All invented.
+#
+# `asked`: a question and a part of the statement that answers it.
+# `meaning`: the same, but the words differ, so only an embedding model can find it.
+# `unrelated`: nothing here answers it. The right result is nothing.
+facts:
+  - We deploy the shop with Heroku.
+  - The staging server runs in Frankfurt.
+  - Priya Nair is the CEO of Zephyr.
+  - The launch of Atlas is planned for 28 June.
+  - The minimum Python version is 3.12.
+  - Backups run every night at 3 am and are kept for 30 days.
+  - The statistics exam is on 12 February in room B204.
+  - Invoices are sent with Lexware on the first working day of the month.
+  - Tom Beck owns the payment service.
+  - The mobile app uses Flutter.
+  - We renamed the billing module to ledger in March.
+  - Customers in Switzerland pay in francs.
+  - The support team answers tickets within four hours on weekdays.
+  - Passwords are hashed with Argon2.
+  - The office in Bonn has twelve desks and one meeting room.
+  - Our logging goes to Grafana Loki, not to Elasticsearch.
+  - Mara Quist reviews every database migration.
+  - The API returns errors as problem+json.
+  - Feature flags live in the file flags.yaml.
+  - The standup is at 9:30 on Tuesdays and Thursdays.
+  - The coffee machine is maintained by the company Kaffeewerk.
+  - Load tests are run with k6 before each release.
+  - Der Mietvertrag für das Lager endet am 31. Oktober.
+  - Die Rechnungen werden von Jana Vogt geprüft.
+  - Das Projekt Nordlicht wird in Rust geschrieben.
+  - Die Katze bekommt morgens und abends je 60 Gramm Futter.
+  - Der Hausarzt hat mittwochs nachmittags geschlossen.
+  - Für die Masterarbeit gilt eine Seitenzahl von 60 bis 80 Seiten.
+  - The rate limit of the public API is 600 requests per minute.
+  - The database password is rotated every 90 days.
+  - Releases are cut from the branch main on Wednesdays.
+  - The landing page was written by Ines Albrecht.
+  - Search in the shop is powered by Meilisearch.
+  - The design system is called Pebble and lives in Figma.
+  - Integration tests need Docker, unit tests do not.
+  - The insurance covers laptops up to 2,000 euros.
+asked:
+  - ["Which provider do we deploy with?", "Heroku"]
+  - ["How do we deploy the shop?", "Heroku"]
+  - ["Where does the staging server run?", "Frankfurt"]
+  - ["Who is the CEO of Zephyr?", "Priya Nair"]
+  - ["Atlas launch date", "28 June"]
+  - ["When is the launch of Atlas?", "28 June"]
+  - ["What Python version do we need?", "3.12"]
+  - ["How long are backups kept?", "30 days"]
+  - ["When is the statistics exam?", "12 February"]
+  - ["Who owns payments?", "Tom Beck"]
+  - ["What is the mobile app built with?", "Flutter"]
+  - ["What is the billing module called now?", "ledger"]
+  - ["Which currency do Swiss customers pay in?", "francs"]
+  - ["How fast does support answer tickets?", "four hours"]
+  - ["How are passwords hashed?", "Argon2"]
+  - ["How many desks does the Bonn office have?", "twelve desks"]
+  - ["Where do our logs go?", "Grafana Loki"]
+  - ["Who reviews database migrations?", "Mara Quist"]
+  - ["Where are feature flags stored?", "flags.yaml"]
+  - ["When is standup?", "9:30"]
+  - ["Which tool do we use for load testing?", "k6"]
+  - ["Wann endet der Mietvertrag?", "31. Oktober"]
+  - ["Wer prüft die Rechnungen?", "Jana Vogt"]
+  - ["In welcher Sprache ist Nordlicht geschrieben?", "Rust"]
+  - ["Wie viel Futter bekommt die Katze?", "60 Gramm"]
+  - ["Wann hat der Hausarzt zu?", "mittwochs"]
+  - ["Wie viele Seiten hat die Masterarbeit?", "60 bis 80"]
+  - ["public API rate limit", "600 requests"]
+  - ["How often is the database password rotated?", "90 days"]
+  - ["Which branch are releases cut from?", "main"]
+  - ["Who wrote the landing page?", "Ines Albrecht"]
+  - ["What powers the shop search?", "Meilisearch"]
+  - ["Do unit tests need Docker?", "Integration tests need Docker"]
+  - ["What is our design system called?", "Pebble"]
+  - ["laptop insurance", "2,000 euros"]
+meaning:
+  - ["Where is our store hosted?", "Heroku"]
+  - ["Who runs the company Zephyr?", "Priya Nair"]
+  - ["When do we go live with Atlas?", "28 June"]
+  - ["Which framework is our phone client made with?", "Flutter"]
+  - ["Who fixes the espresso maker?", "Kaffeewerk"]
+  - ["Wann läuft die Miete für die Halle aus?", "31. Oktober"]
+unrelated:
+  - How do penguins sleep in winter?
+  - What is the capital of Mongolia?
+  - Which wine goes with grilled salmon?
+  - Who won the chess championship in 1972?
+  - How tall is Mount Kilimanjaro?
+  - What causes thunder?
+  - Recommend a novel by Dostoevsky.
+  - How do I knit a scarf?
+  - What is the boiling point of ethanol?
+  - Explain the offside rule in football.
+  - Which planets have rings?
+  - How long does a tattoo take to heal?
+  - What is a haiku?
+  - Who painted the ceiling of the Sistine Chapel?
+  - How does a violin make sound?
+  - Is it safe to eat raw mushrooms?
+  - Wie backt man ein Sauerteigbrot?
+  - Welche Vögel ziehen im Herbst nach Süden?
+  - Wer hat die Glühbirne erfunden?
+  - Wie entsteht ein Regenbogen?
+  - Was hilft gegen Schluckauf?
+  - Which visa do I need for Japan?
+  - How do I tie a bow tie?
+  - What do hedgehogs eat?
+  - Where can I go surfing in Portugal?

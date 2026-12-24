@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -24,7 +25,11 @@ logger = logging.getLogger(__name__)
 
 _SYNTH_PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "synthesizer_qa.txt"
 
-_MIN_CONFIDENCE = 0.0  # placeholder – nodes/edges don't have confidence yet; extend as needed
+# Reasoning chains: how long, how many, and how much of the graph to try for them.
+_USUAL_MAX_STEPS = 4
+_MAX_PATHS = 30
+_PATHS_PER_START = 3
+_MAX_TRIES = 20_000
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +43,7 @@ class SynthesizeConfig(BaseModel):
     )
     output_format: str = Field(
         default="openai",
-        description="'openai' for messages format, 'alpaca' for instruction/context/response.",
+        description="'openai' for messages, 'alpaca' for instruction/input/output, 'sharegpt' for conversations.",
     )
     node_types: Optional[list[str]] = Field(
         default=None,
@@ -46,8 +51,9 @@ class SynthesizeConfig(BaseModel):
     )
     min_confidence: float = Field(
         default=0.0,
-        description="Minimum confidence score for nodes/edges to include.",
+        description="Leave out nodes and edges that extraction was less sure of. Without a score they are kept.",
     )
+    min_path_length: int = Field(default=2, ge=1, description="Fewest steps in a reasoning chain.")
     max_examples: int = Field(
         default=500,
         description="Maximum total training examples to generate.",
@@ -123,6 +129,12 @@ class ModelSynthesizer:
             graph = GraphPayload(
                 nodes=[n for n in graph.nodes if n.type.lower() in types_lower],
                 edges=graph.edges,
+            )
+
+        if config.min_confidence > 0:
+            graph = GraphPayload(
+                nodes=[n for n in graph.nodes if self._confidence(n) >= config.min_confidence],
+                edges=[e for e in graph.edges if self._confidence(e) >= config.min_confidence],
             )
 
         if not graph.nodes:
@@ -206,7 +218,7 @@ class ModelSynthesizer:
             return []
 
         facts = self._nodes_to_facts(high_degree, graph.edges, node_map)
-        return await self._llm_generate_qa(facts, "factual_qa", config.max_examples // 3)
+        return await self._llm_generate_qa(facts, "factual_qa", self._share(config))
 
     # ------------------------------------------------------------------
     # Strategy 2: Reasoning Chains
@@ -218,8 +230,11 @@ class ModelSynthesizer:
         node_map: dict[str, Node],
         config: SynthesizeConfig,
     ) -> list[dict]:
-        """Find paths of length 2-4 and generate multi-hop Q&A."""
-        paths = self._find_paths(graph, node_map, min_len=2, max_len=4, max_paths=30)
+        """Find paths of the requested length and generate multi-hop Q&A."""
+        shortest = config.min_path_length
+        paths = self._find_paths(
+            graph, node_map, min_len=shortest, max_len=max(shortest, _USUAL_MAX_STEPS), max_paths=_MAX_PATHS
+        )
         if not paths:
             return []
 
@@ -235,7 +250,7 @@ class ModelSynthesizer:
             path_strs.append(" ".join(parts))
 
         facts = "\n".join(path_strs)
-        return await self._llm_generate_qa(facts, "reasoning_chains", config.max_examples // 3)
+        return await self._llm_generate_qa(facts, "reasoning_chains", self._share(config))
 
     # ------------------------------------------------------------------
     # Strategy 3: Relation Extraction
@@ -252,7 +267,10 @@ class ModelSynthesizer:
             return []
 
         examples: list[dict] = []
-        for edge in graph.edges[:100]:
+        wanted = self._share(config)
+        for edge in graph.edges:
+            if len(examples) >= wanted:
+                break
             src = node_map.get(edge.source_id)
             tgt = node_map.get(edge.target_id)
             if not src or not tgt:
@@ -273,7 +291,19 @@ class ModelSynthesizer:
                 {"instruction": instruction, "context": context, "response": response}
             )
 
-        return examples[: config.max_examples // 3]
+        return examples
+
+    @staticmethod
+    def _share(config: SynthesizeConfig) -> int:
+        """How many examples one strategy may add. All of them, if it runs alone."""
+        return max(1, config.max_examples // max(1, len(config.strategies)))
+
+    @staticmethod
+    def _confidence(item: Node | Edge) -> float:
+        try:
+            return float((item.properties or {}).get("confidence", 1.0))
+        except (TypeError, ValueError):
+            return 1.0
 
     # ------------------------------------------------------------------
     # LLM helper
@@ -354,28 +384,27 @@ class ModelSynthesizer:
         max_len: int,
         max_paths: int,
     ) -> list[list[Node]]:
-        """Simple BFS path finder."""
+        """Up to ``max_paths`` chains of ``min_len`` to ``max_len`` steps, a few from each start.
+
+        Depth first: a long chain is found without building every shorter one before it.
+        """
         adj: dict[str, list[str]] = {}
         for edge in graph.edges:
-            adj.setdefault(edge.source_id, []).append(edge.target_id)
+            if edge.source_id in node_map and edge.target_id in node_map:
+                adj.setdefault(edge.source_id, []).append(edge.target_id)
 
         paths: list[list[Node]] = []
-        queue: list[list[str]] = [[nid] for nid in node_map]
-
-        while queue and len(paths) < max_paths:
-            path = queue.pop(0)
-            if len(path) > max_len + 1:
-                continue
-            if min_len <= len(path) - 1 <= max_len:
-                node_path = [node_map[nid] for nid in path if nid in node_map]
-                if len(node_path) == len(path):
-                    paths.append(node_path)
-            if len(path) <= max_len:
-                last = path[-1]
-                for neighbor in adj.get(last, []):
-                    if neighbor not in path:  # avoid cycles
-                        queue.append(path + [neighbor])
-
+        tries = 0
+        for start in adj:
+            stack, found = [[start]], 0
+            while stack and found < _PATHS_PER_START and len(paths) < max_paths and tries < _MAX_TRIES:
+                path = stack.pop()
+                tries += 1
+                if len(path) - 1 >= min_len:
+                    paths.append([node_map[node_id] for node_id in path])
+                    found += 1
+                if len(path) - 1 < max_len:
+                    stack += [[*path, neighbor] for neighbor in adj.get(path[-1], []) if neighbor not in path]
         return paths
 
     @staticmethod
@@ -396,23 +425,22 @@ class ModelSynthesizer:
         output_format: str,
         max_clearance: int = 5,
     ) -> str:
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        # The name is the dataset's id. Two made in the same second must not share it.
+        name = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
         out_dir = dataset_root() / agent_id
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = out_dir / f"{timestamp}.jsonl"
+        out_path = out_dir / f"{name}.jsonl"
 
-        from app.utils.jsonl_formatter import to_alpaca_format, to_openai_format
+        from app.utils.jsonl_formatter import to_alpaca_format, to_openai_format, to_sharegpt_format
 
+        write = {"openai": to_openai_format, "sharegpt": to_sharegpt_format, "alpaca": to_alpaca_format}[output_format]
         lines: list[str] = []
         for ex in examples:
             instruction = ex.get("instruction", "")
             context = ex.get("context", "")
             response = ex.get("response", "")
 
-            if output_format == "openai":
-                lines.append(to_openai_format(instruction, context, response))
-            else:
-                lines.append(to_alpaca_format(instruction, context, response))
+            lines.append(write(instruction, context, response))
 
         out_path.write_text("\n".join(lines), encoding="utf-8")
         # The file is as sensitive as the most sensitive node it could contain.

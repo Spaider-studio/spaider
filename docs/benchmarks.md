@@ -1,5 +1,7 @@
 # Benchmarks
 
+How good answers with SpAIder are, what they cost, and how that was measured, including what was not measured and where SpAIder is no better than others.
+
 > **Re-measured on 0.5.0 (November 2026), private corpus only:** 16 questions, 4 sweeps per arm, independent `gpt-4o` judge. GEval went from 0.00 to 0.96 (95% CI 0.89 to 1.00), F1 to 0.78 and Exact Match to 0.69, all within the intervals published below. See the [full scorecard](../benchmarks/reports/scorecard_acmeai_0.5.md). The public HotpotQA figures, the cost figures and the head-to-head comparison below were measured on earlier versions and have not been rerun.
 
 

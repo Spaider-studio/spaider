@@ -46,26 +46,33 @@ router = APIRouter()
 #
 # The API surface accepts singular ``strategy`` ("factual" | "reasoning" |
 # "relations") for backward compat; the service expects a list of
-# canonical strategy keys ("factual_qa" | "reasoning_chains" |
-# "relation_extraction"). Unknown values fall back to the full default
-# strategy set so the endpoint never silently produces an empty dataset
-# for a misspelled strategy name.
+# canonical strategy keys, which are accepted as well. An unknown name is
+# refused: running something else instead went unnoticed.
 # ---------------------------------------------------------------------------
-_STRATEGY_NAME_MAP: dict[str, str] = {
-    "factual":    "factual_qa",
-    "reasoning":  "reasoning_chains",
-    "relations":  "relation_extraction",
+_ALL_STRATEGIES = ["factual_qa", "reasoning_chains", "relation_extraction"]
+_STRATEGY_NAME_MAP: dict[str, list[str]] = {
+    "all":       _ALL_STRATEGIES,
+    "factual":   ["factual_qa"],
+    "qa":        ["factual_qa"],
+    "reasoning": ["reasoning_chains"],
+    "relations": ["relation_extraction"],
+    **{name: [name] for name in _ALL_STRATEGIES},
 }
 
-# B3 — Output format translation. The API contract permits "both" as a
-# legacy value; the service supports only "openai" | "alpaca". "both"
-# maps to "openai" because OpenAI's chat-messages format is the
-# unambiguously-correct default for modern fine-tuning workflows.
+# "both" and "jsonl" are older names for the chat messages of OpenAI.
 _OUTPUT_FORMAT_MAP: dict[str, str] = {
-    "both":    "openai",
-    "openai":  "openai",
-    "alpaca":  "alpaca",
+    "openai":   "openai",
+    "both":     "openai",
+    "jsonl":    "openai",
+    "alpaca":   "alpaca",
+    "sharegpt": "sharegpt",
 }
+
+
+def _choice(value: str, choices: dict, what: str):
+    if value not in choices:
+        raise HTTPException(status_code=422, detail=f"{what} must be one of {', '.join(choices)}.")
+    return choices[value]
 
 
 # ---------------------------------------------------------------------------
@@ -343,8 +350,12 @@ async def synthesize_dataset(
     - factual: simple entity-attribute Q&A pairs       → service: factual_qa
     - reasoning: multi-hop chain-of-thought examples   → service: reasoning_chains
     - relations: relation extraction training examples → service: relation_extraction
+    - all: a third of the samples from each
 
-    Output formats: openai (chat JSONL), alpaca, or both (→ openai).
+    Output formats: openai (chat messages), alpaca, sharegpt.
+
+    `min_confidence` leaves out what extraction was less sure of. `min_path_length`
+    is the least number of steps in a reasoning chain.
 
     B3 fix: previously this endpoint called ``synthesizer.synthesize``
     with the wrong kwargs (``nodes=``, ``edges=``, ``strategy=``,
@@ -356,6 +367,8 @@ async def synthesize_dataset(
     signature, and maps the service result onto the API contract.
     """
     await authorize(auth, request.agent_id, Action.EDIT)
+    strategies = _choice(request.strategy, _STRATEGY_NAME_MAP, "strategy")
+    output_format = _choice(request.output_format, _OUTPUT_FORMAT_MAP, "output_format")
     synthesizer = _get_synthesizer()
     graph = _get_graph_service()
 
@@ -372,20 +385,11 @@ async def synthesize_dataset(
             )
 
         # ── Build the service config from the request ────────────────────
-        canonical_strategy = _STRATEGY_NAME_MAP.get(request.strategy)
-        strategies: list[str] = (
-            [canonical_strategy]
-            if canonical_strategy is not None
-            # Unknown strategy → run the full default set rather than
-            # silently emitting zero examples for a misspelled name.
-            else ["factual_qa", "reasoning_chains", "relation_extraction"]
-        )
-        service_output_format = _OUTPUT_FORMAT_MAP.get(request.output_format, "openai")
-
         config = ServiceSynthesizeConfig(
             strategies=strategies,
-            output_format=service_output_format,
+            output_format=output_format,
             min_confidence=request.min_confidence,
+            min_path_length=request.min_path_length,
             max_examples=request.max_samples,
             # node_types stays at its None default — the API has no field for it today.
         )

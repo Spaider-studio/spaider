@@ -21,6 +21,7 @@ from app.core.authz import (
     accessible_kbs,
     authorize,
     get_principal,
+    kb_actions,
     require_org,
 )
 from app.core.kv import bump_cache_generation
@@ -38,7 +39,7 @@ from app.services.archive import Importer, export_lines, restore_settings
 from app.services.audit_store import AuditStore
 from app.services.embedding_service import EmbeddingService
 from app.services.identity_service import get_identity_service
-from app.services.purge_service import purge_kb
+from app.services.purge_service import purge_clickhouse, purge_kb
 from app.services.sleep_service import SleepBusy, SleepOrchestrator, latest_report
 
 logger = logging.getLogger(__name__)
@@ -164,11 +165,13 @@ async def create_agent(
             await _session.run(
                 "MATCH (a:SystemAgent {agent_id: $aid}) "
                 "SET a.memory_mode = $mode, "
-                "    a.consolidation_interval_hours = $interval, a.supersede = $supersede",
+                "    a.consolidation_interval_hours = $interval, a.supersede = $supersede, "
+                "    a.supersede_with_reviews = $with_reviews",
                 aid=agent.id,
                 mode=settings.default_memory_mode,
                 interval=settings.default_consolidation_interval_hours,
-                supersede=settings.default_supersession,
+                supersede=bool(settings.default_supersession),
+                with_reviews=settings.default_supersession is None or None,
             )
         await _attach_to_org(auth, agent.id)
         raw_key = await _issue_kb_key(auth, agent, request.key_role.value)
@@ -436,10 +439,10 @@ async def get_supersession(agent_id: str, auth: Principal = Depends(get_principa
                 "MATCH (a:SystemAgent {agent_id: $aid}) "
                 "RETURN coalesce(a.supersede, $d) AS supersede",
                 aid=agent_id,
-                d=settings.default_supersession,
+                d=bool(settings.default_supersession),
             )
             record = await result.single()
-        supersede = bool(record["supersede"]) if record else settings.default_supersession
+        supersede = bool(record["supersede"]) if record else bool(settings.default_supersession)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Could not read supersede: {exc}")
 
@@ -466,6 +469,7 @@ async def set_supersession(
         async with graph._driver.session() as _session:
             result = await _session.run(
                 "MERGE (a:SystemAgent {agent_id: $aid}) SET a.supersede = $supersede "
+                "REMOVE a.supersede_with_reviews "  # somebody has chosen
                 "RETURN a.agent_id AS aid",
                 aid=agent_id,
                 supersede=body.supersede,
@@ -658,18 +662,23 @@ async def rotate_api_key(
 
 @router.get("", response_model=AgentListResponse)
 async def list_agents(auth: Principal = Depends(get_principal)):
-    """List the knowledge bases the caller can read."""
+    """List the knowledge bases the caller can read, and what the caller may do with each."""
     ids = await accessible_kbs(auth)
     async with _get_graph_service()._driver.session() as session:
         result = await session.run(
             """
             MATCH (a:SystemAgent)
             WHERE $ids IS NULL OR a.agent_id IN $ids
-            RETURN properties(a) AS p
+            RETURN properties(a) AS p,
+                   [(:Principal {id: $me})-[:IN_GROUP*0..1]->(:Principal)-[role:HAS_ROLE]->(a) | role.role] AS roles
             """,
             ids=ids,
+            me=auth.id,
         )
-        agents = [_record_to_agent(record["p"]) async for record in result]
+        agents = [
+            _record_to_agent(record["p"]).model_copy(update={"actions": kb_actions(auth, record["roles"])})
+            async for record in result
+        ]
     agents.sort(key=lambda a: a.created_at.isoformat())
     return AgentListResponse(agents=agents, total=len(agents))
 
@@ -819,6 +828,14 @@ async def delete_agent(agent_id: str, auth: Principal = Depends(get_principal)):
     existing = await _load_agent(agent_id)
     # Even if the agent record doesn't exist, we should try to clean up any orphaned graph data.
     # existing might be None if the agent was partially deleted before.
+
+    try:
+        await purge_clickhouse(agent_id)
+    except Exception as exc:  # noqa: BLE001 — nothing was deleted so far, so it can simply be tried again
+        logger.error("ClickHouse did not delete the rows of %s: %s", agent_id, exc)
+        raise HTTPException(
+            status_code=503, detail="The audit store is unavailable, so nothing was deleted. Try again."
+        )
 
     # Roles and keys go first: if the purge below fails, nobody can keep using
     # a half-deleted KB, and the roles still exist only as long as the node does.

@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from app.services.replacing import differ_in_one_value, names_what_it_replaces, replaces
+
 # What a thing has one of at a time, in the words that name it. Everything else
 # may be a list, so a person decides.
 _ONE_AT_A_TIME = {
@@ -40,7 +42,8 @@ _SAYS_IT_CHANGED = re.compile(
 _ADDS_TO_A_LIST = re.compile(
     r"\b(?:also|too|as well|additionally|another|supports|supported|speaks|offers|an? (?:\w+ )?office|offices|"
     r"uses|members?|customers?|clients?|partners?|"
-    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|büros?|niederlassung(?:en)?|"
+    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|ein(?:e|en)? (?:\w+ )?büro|büros|"
+    r"niederlassung(?:en)?|"
     r"mitglied(?:er)?|kund(?:en?|in(?:nen)?)|partner(?:in(?:nen)?)?)\b",
     re.IGNORECASE,
 )
@@ -88,6 +91,13 @@ _BECOMES = (
     rf"(?:{_IS} {_VALUE}|{_BE}(?P<verb>{_CHANGED}) {_FROM}to (?P<to>[^;:?]+)"
     rf"|(?:wurde|hat) {_FROM}{_TO_GERMAN} (?P<nach>[^;:?]+?) {_DONE_GERMAN})"
 )
+_WHO = rf"(?P<value>{_WORD}(?: {_WORD}){{0,4}}?)"
+_REPLACED = rf"(?P<replaced>{_WORD}(?: {_WORD}){{0,4}}?)"
+_LATELY = (
+    r"(?: (?:now|today|yesterday|this week|this month|last week|last month|"
+    r"jetzt|heute|gestern|diese woche|diesen monat|letzte woche|letzten monat))?"
+)
+_AS = rf"as {_WHAT} {_OF} {_THING}{_LATELY}"
 _SHAPES = [
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -98,6 +108,13 @@ _SHAPES = [
         # Team Heron is the owner of the billing service.
         rf"(?P<value>{_WORD}(?: {_WORD}){{0,7}}?) (?:{_IS}|became|wurde) {_ADVERBS}?{_WHAT} {_OF} {_THING}"
         rf"(?: (?:now|today|jetzt|heute))?",
+        # Tom Beck replaced Ana Roth as CEO of Zephyr. Tom Beck took over as CEO of Zephyr.
+        rf"{_REPLACED} (?:was|has been|is) (?:replaced|succeeded) by {_WHO} {_AS}",
+        rf"{_WHO} (?:has )?(?:replaced|replaces|succeeded|succeeds) {_REPLACED} {_AS}",
+        rf"{_WHO} (?:has )?(?:took|taken|takes) over (?:from {_REPLACED} )?{_AS}",
+        # Tom Beck löst Ana Roth als CEO von Zephyr ab.
+        rf"{_WHO} (?:löste?|ersetzte?|folgte? auf) {_REPLACED}{_LATELY} als {_WHAT} {_OF} {_THING}{_LATELY}(?: ab)?",
+        rf"{_WHO} hat {_REPLACED}{_LATELY} als {_WHAT} {_OF} {_THING}{_LATELY} (?:abgelöst|ersetzt)",
         # Vexa moved its headquarters to Oslo.
         rf"{_THING} (?:(?:has|have) )?{_CHANGED} {_WHAT} {_FROM}to {_VALUE}",
         rf"{_THING} hat {_WHAT} {_FROM}{_TO_GERMAN} (?P<value>[^;:?]+?) {_DONE_GERMAN}",
@@ -136,6 +153,7 @@ _SAME_AS_WITHOUT = re.compile(
 )
 _ADVERB = re.compile(r"^(?:now|currently|presently|still|jetzt|nun|aktuell|derzeit|momentan|weiterhin) ", re.IGNORECASE)
 _NO = re.compile(r"^(?:no longer|not|nicht mehr|nicht|kein\w{0,2}) ", re.IGNORECASE)
+_DENIED = re.compile(r"\b(?:not|never|nicht|nie)\b", re.IGNORECASE)
 _PRONOUN = re.compile(
     r"^(?:i|we|he|she|they|it|this|that|you|who|there|ich|wir|er|sie|es|dies\w*|ihr|wer)\b", re.IGNORECASE
 )
@@ -184,6 +202,7 @@ class Stated:
     which: str = ""  # "european" of "the European headquarters"
     condition: str = ""  # "in staging"
     negated: bool = False
+    replaced: str = ""  # "Ana Roth" of "Tom Beck replaced Ana Roth as CEO"
     about_them: bool = False  # "The CEO of Zephyr moved to Oslo" does not say who it is
 
     @property
@@ -210,10 +229,20 @@ class Stated:
         """Whether only one of the two can be true, going by their wording."""
         if (self.attribute, self.which, self.condition) != (other.attribute, other.which, other.condition):
             return False
+        if self.replaced and _bare(self.replaced) != _bare(other.value):
+            # Nothing is known about how the one before the last came to go.
+            return False
+        if other.replaced and _bare(other.replaced) == _bare(self.value):
+            # The older one says that they were replaced, so this may just be out of date.
+            return False
         if self.negated or other.negated:
             # "No longer Team Falcon" says nothing against Team Heron.
             return self.negated != other.negated and self.value.lower() == other.value.lower()
         return self.answers and other.answers
+
+
+def _bare(name: str) -> str:
+    return re.sub(rf"^{_ARTICLE} ", "", name.lower())
 
 
 def _base(thing: str, of: Optional[str]) -> str:
@@ -239,6 +268,8 @@ def states(text: str) -> Optional[Stated]:
         if not match:
             continue
         found = match.groupdict()
+        if "replaced" in found and (_UNSURE.search(text) or _DENIED.search(found["value"])):
+            continue
         thing = found["thing"]
         if _NOT_ONE_THING.search(thing):
             continue
@@ -262,6 +293,7 @@ def states(text: str) -> Optional[Stated]:
             which=" ".join(_SAME_AS_WITHOUT.sub("", found["which"]).lower().split()),
             condition=" ".join(filter(None, [lead, condition and condition[0]])).lower(),
             negated=negated,
+            replaced=found.get("replaced") or "",
             about_them=attribute in _PEOPLE and (found.get("verb") or "").lower() in _DONE_BY_PEOPLE,
         )
     return None
@@ -275,51 +307,57 @@ def named_thing(text: str) -> Optional[str]:
 
 # ── Deciding ──────────────────────────────────────────────────────────────
 
-_PLAIN_STATEMENT = re.compile(
-    rf"\b(?:is|are|ist|lautet)\b.*\b(?:{_ANY})\b|\b(?:{_ANY})\b.*\b(?:is|are|ist|lautet)\b", re.IGNORECASE | re.DOTALL,
-)
 # "The owner of the billing service now works from home", "Zephyr's CEO moved to Oslo"
 _SAYS_MORE_ABOUT = re.compile(
     rf"^(?:{_ARTICLE} )?(?:[\w-]+ ){{0,3}}?(?:{_ANY}) {_OF} "
     rf"|^(?:{_WORD} ){{0,6}}?{_WORD}['’]s? (?:[\w-]+ ){{0,3}}?(?:{_ANY})\b",
     re.IGNORECASE,
 )
+# "wird jetzt von Mira Koch geleitet" is how it is. "wird jetzt nach Berlin ziehen" is a plan.
+_IS_BEING_DONE = re.compile(
+    r"\bwird(?= (?:(?:jetzt|nun|ab sofort|inzwischen|mittlerweile) )?(?:[^,;]+ )?"
+    r"(?:\w*ge\w+t|\w+iert|(?:be|ver|er|ent|über|unter)\w+t|betrieben|übernommen|gehalten|geschrieben|getragen)"
+    r"[.!]?\s*$)"
+)
 # Longer than any sentence worth reading, and matching takes ever longer.
 _LONGEST_SENTENCE = 500
-
-
-def states_the_present(text: str) -> bool:
-    """Whether the wording alone shows a current state, so that no model has to be asked.
-
-    "Vexa moved its headquarters to Oslo" is told as an event, and models take
-    it for one, but it leaves a new state behind.
-    """
-    if len(text) > _LONGEST_SENTENCE:
-        return False
-    if _PLAIN_STATEMENT.search(text):
-        return True
-    stated = states(text)
-    return bool(stated) and not (stated.about_them or _UNSURE.search(text) or _LONG_AGO.search(text))
 
 
 def leaves_no_doubt(new: str, old: str) -> bool:
     """Whether the wording alone shows that ``new`` replaces ``old``, given that a model thinks so.
 
     Either both state the same attribute of the same thing, and it is one that
-    has a single value, or the new sentence says that something changed.
+    has a single value, or the new sentence says that something changed, and both
+    are otherwise the same (see ``replacing``).
     """
+    if max(len(new), len(old)) > _LONGEST_SENTENCE:
+        return False
     now, before = states(new), states(old)
+    if _UNSURE.search(_IS_BEING_DONE.sub("", new)) or _LONG_AGO.search(new):
+        return False
     # The customer portal is no list of customers.
     rest = re.sub(re.escape(now.name), "", new, flags=re.IGNORECASE) if now else new
-    if _ADDS_TO_A_LIST.search(rest) or _UNSURE.search(new) or _LONG_AGO.search(new):
-        return False
-    changed = bool(_SAYS_IT_CHANGED.search(new))
+    adds = _ADDS_TO_A_LIST.search(rest)
     if now and before:
-        return now.rules_out(before) and (now.thing == before.thing or changed and now.about_the_same(before))
-    if not changed or now is None and _SAYS_MORE_ABOUT.search(new.strip()):
+        return not adds and now.rules_out(before) and (
+            now.thing == before.thing or bool(_SAYS_IT_CHANGED.search(new)) and now.about_the_same(before)
+        )
+    if adds and not names_what_it_replaces(new) or now is None and _SAYS_MORE_ABOUT.search(new.strip()):
         return False
     # Only one of the two can be read, so what it adds cannot be compared.
-    return all(
+    if not all(
         one is None or one.plain and one.answers and (not one.negated or one.value.lower() in other.lower())
+        and (one is before or _bare(one.replaced) in other.lower())
         for one, other in ((now, old), (before, new))
-    )
+    ):
+        return False
+    attribute = " ".join(re.findall(rf"\b(?:{_ANY})\b", f"{new} {old}", re.IGNORECASE)) if now or before else ""
+    return replaces(new, old, ignore=attribute)
+
+
+def conflicts(new: str, old: str) -> bool:
+    """Whether both can hardly be true, going by the wording alone. A hint for a person, never a reason to replace."""
+    now, before = states(new), states(old)
+    if now and before:
+        return now.thing == before.thing and now.rules_out(before)
+    return leaves_no_doubt(new, old) or not _ADDS_TO_A_LIST.search(new) and differ_in_one_value(new, old)

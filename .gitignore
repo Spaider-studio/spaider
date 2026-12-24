@@ -100,7 +100,17 @@ sdk/typescript/dist/
 
 # Test rig state: generated secrets and keys.
 backend/tests/rig/.rig-*
+backend/tests/rig/logs/
 
 # Playwright output
 frontend/test-results/
 frontend/playwright-report/
+
+# What the API writes when it runs from a checkout: connector state, datasets, training files
+backend/data/
+
+# The Studio as plain files, built by scripts/build_studio.py
+backend/app/studio/
+# The versions in backend/uv.lock, written by scripts/export_lock.py for the package
+backend/app/locked.txt
+frontend/out/

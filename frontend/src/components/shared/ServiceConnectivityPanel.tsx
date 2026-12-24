@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { RefreshCw, CheckCircle2, XCircle, Circle, Wifi, Activity } from "lucide-react";
 import { getServiceHealth, getSwarmHealth } from "@/lib/api";
 import type { ServiceHealthResponse, SwarmHealthResponse } from "@/lib/api";
+import { useOrgMay } from "@/hooks/useAccess";
+
+const NO_WORKERS: SwarmHealthResponse = { active_agents: [], total: 0 };
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -51,10 +53,9 @@ export default function ServiceConnectivityPanel() {
   const [healthError, setHealthError] = useState<string | null>(null);
 
   // ── Swarm Pulse (from /swarm/health) ────────────────────────────────────
-  const [swarmHealth, setSwarmHealth] = useState<SwarmHealthResponse>({
-    active_agents: [],
-    total: 0,
-  });
+  // Which workers are online is for administrators.
+  const maySeeWorkers = useOrgMay("org.admin");
+  const [swarmHealth, setSwarmHealth] = useState<SwarmHealthResponse>(NO_WORKERS);
 
   // ── Shared UI state ──────────────────────────────────────────────────────
   const [checking,     setChecking]     = useState(false);
@@ -79,7 +80,7 @@ export default function ServiceConnectivityPanel() {
       // cancelled mid-flight, both requests are aborted atomically.
       const [healthData, swarmData] = await Promise.all([
         getServiceHealth(controller.signal),
-        getSwarmHealth(controller.signal),
+        maySeeWorkers ? getSwarmHealth(controller.signal) : NO_WORKERS,
       ]);
 
       // Guard against a race where the component unmounted while awaiting.
@@ -98,7 +99,7 @@ export default function ServiceConnectivityPanel() {
     } finally {
       if (!controller.signal.aborted) setChecking(false);
     }
-  }, []);
+  }, [maySeeWorkers]);
 
   useEffect(() => {
     runCheck();
@@ -197,12 +198,12 @@ export default function ServiceConnectivityPanel() {
       </SectionBlock>
 
       {/* ── Section 2: Swarm Intelligence (animated worker dots) ──────── */}
-      <SwarmSection swarmHealth={swarmHealth} />
+      {maySeeWorkers && <SwarmSection swarmHealth={swarmHealth} />}
 
       {/* ── Timestamp ─────────────────────────────────────────────────── */}
       {lastChecked && (
         <div className="text-[10px] text-[#8B93A3] text-right">
-          Last checked: {lastChecked.toLocaleTimeString()} · auto-refresh every{" "}
+          Last checked: {lastChecked.toLocaleTimeString("en-US")} · auto-refresh every{" "}
           {POLL_INTERVAL_MS / 1000}s
         </div>
       )}
@@ -335,37 +336,30 @@ function SwarmSection({ swarmHealth }: SwarmSectionProps) {
             </span>
           </div>
 
-          {/* Animated worker entries */}
-          <AnimatePresence initial={false}>
-            {swarmHealth.active_agents.map((agentId, i) => (
-              <motion.div
-                key={agentId}
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: 12 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-                className={`flex items-center justify-between py-2.5 px-1 ${
-                  i < swarmHealth.active_agents.length - 1
-                    ? "border-b border-[#1A1A25]"
-                    : ""
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  {/* Pulsing LED dot */}
-                  <div className="relative flex-shrink-0">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" />
-                  </div>
-                  {/* Worker ID */}
-                  <code className="text-[11px] text-[#A1A1AA] font-mono truncate">
-                    {agentId}
-                  </code>
+          {swarmHealth.active_agents.map((agentId, i) => (
+            <div
+              key={agentId}
+              className={`animate-fade-in flex items-center justify-between py-2.5 px-1 ${
+                i < swarmHealth.active_agents.length - 1
+                  ? "border-b border-[#1A1A25]"
+                  : ""
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                {/* Pulsing LED dot */}
+                <div className="relative flex-shrink-0">
+                  <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" />
                 </div>
-                <span className="text-[10px] font-medium text-[#10B981] flex-shrink-0 ml-2">
-                  ● live
-                </span>
-              </motion.div>
-            ))}
-          </AnimatePresence>
+                {/* Worker ID */}
+                <code className="text-[11px] text-[#A1A1AA] font-mono truncate">
+                  {agentId}
+                </code>
+              </div>
+              <span className="text-[10px] font-medium text-[#10B981] flex-shrink-0 ml-2">
+                ● live
+              </span>
+            </div>
+          ))}
         </div>
       )}
     </SectionBlock>

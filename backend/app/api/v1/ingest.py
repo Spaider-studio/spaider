@@ -27,6 +27,7 @@ from app.core.authz import Action, Principal, authorize, can, get_principal
 from app.core.jobs import QueueFull, job_status, mark_job_queued
 from app.core.kv import get_kv
 from app.core.net_guard import BlockedTarget, PolicyRefused, check_image_url
+from app.core.secret_guard import refuse_secrets, texts_of
 from app.core.throttled_log import warn_throttled
 from app.models.requests import IngestRequest
 from app.models.responses import IngestQueuedResponse, IngestSyncResponse, SlimEdge, SlimNode
@@ -293,7 +294,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
             job_id,
             request.agent_id,
             "ingest_queued",
-            {"text_length": len(request.text), "source": request.source},
+            {"text_length": len(request.text), "source": request.source, "actor_id": auth.id},
         )
         return IngestQueuedResponse(status="queued", message_id=job_id, agent_id=request.agent_id)
 
@@ -313,7 +314,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
             message_id,
             request.agent_id,
             "ingest_queued",
-            {"text_length": len(request.text), "source": request.source},
+            {"text_length": len(request.text), "source": request.source, "actor_id": auth.id},
         )
     except Exception as exc:
         logger.error("Failed to queue ingest message: %s", exc)
@@ -352,7 +353,7 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
     # Replay: pipeline started
     _fire_replay_event(
         workflow_id, request.agent_id, "ingest_received",
-        {"text_length": len(request.text), "source": request.source},
+        {"text_length": len(request.text), "source": request.source, "actor_id": auth.id},
     )
 
     try:
@@ -537,7 +538,8 @@ async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depen
         )
         _attach_image_node(payload, image_ref, caption, request.source)
 
-        # Everything after extraction is the same as for text.
+        # Everything after extraction is the same as for text. A screenshot can show a key as well.
+        refuse_secrets(*texts_of(payload))
         author = await author_for(auth, request.agent_id)
         if author.needs_review:
             # What the model read in the image, so that there is something to judge.
@@ -601,7 +603,10 @@ async def _run_stream_ingest(request: IngestRequest, job_id: str, author: Option
     # Replay: pipeline started (job_id == workflow_id)
     _fire_replay_event(
         job_id, request.agent_id, "ingest_received",
-        {"text_length": len(request.text), "source": request.source},
+        {
+            "text_length": len(request.text), "source": request.source,
+            "actor_id": author.id if author else None,
+        },
     )
 
     try:
@@ -756,6 +761,7 @@ async def ingest_file_stream(
     content = await file.read()
     text = content.decode("utf-8")
     req = IngestRequest(text=text, agent_id=agent_id, source=source or file.filename)
+    refuse_secrets(req.text)
     author = await author_for(auth, agent_id)
     if author.needs_review:
         return await hold(agent_id, author, [text_draft(req.text, req.source)])
@@ -812,6 +818,7 @@ async def ingest_file_sync(
 
     # Single file → single record; delegate to the established sync pipeline.
     record = records[0]
+    refuse_secrets(record.text, record.source_uri)
     req = IngestRequest(
         text=record.text,
         agent_id=agent_id,
@@ -885,6 +892,7 @@ async def ingest_files_multi(
         agent_id, len(file_tuples), len(records),
     )
 
+    refuse_secrets(*(part for r in records for part in (r.text, r.source_uri)))
     author = await author_for(auth, agent_id)
     if author.needs_review:
         return await hold(agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
@@ -997,6 +1005,7 @@ async def ingest_url(request: _IngestURLRequest, auth: Principal = Depends(get_p
         request.agent_id, len(request.urls), len(records),
     )
 
+    refuse_secrets(*(part for r in records for part in (r.text, r.source_uri)))
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
@@ -1133,6 +1142,7 @@ async def ingest_mcp(request: _IngestMCPRequest, auth: Principal = Depends(get_p
         request.agent_id, len(records),
     )
 
+    refuse_secrets(*(part for r in records for part in (r.text, r.source_uri)))
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
@@ -1267,6 +1277,7 @@ async def ingest_sql(request: _IngestSQLRequest, auth: Principal = Depends(get_p
         request.agent_id, len(records),
     )
 
+    refuse_secrets(*(part for r in records for part in (r.text, r.source_uri)))
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])

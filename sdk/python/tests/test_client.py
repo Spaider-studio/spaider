@@ -55,6 +55,23 @@ class TestConstructor:
 # ── Ingest ────────────────────────────────────────────────────────────────────
 
 class TestIngest:
+    def test_waiting_returns_the_counts(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/api/v1/ingest/sync"
+            return httpx.Response(200, json={"success": True, "nodes_created": 2, "edges_created": 1})
+
+        result = make_client(httpx.MockTransport(handler)).ingest("Max works at Google.", wait=True)
+
+        assert (result.status, result.nodes_created, result.edges_created) == ("ok", 2, 1)
+
+    def test_waiting_does_not_hide_that_a_person_must_approve(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(202, json={"status": "pending_review", "proposal_id": "p-1", "agent_id": "a"})
+
+        result = make_client(httpx.MockTransport(handler)).ingest("Max works at Google.", wait=True)
+
+        assert (result.status, result.proposal_id) == ("pending_review", "p-1")
+
     def test_ingest_success(self):
         response_body = {
             "nodes_created": 2,
@@ -178,7 +195,7 @@ class TestTraverse:
         }
 
         def handler(request: httpx.Request) -> httpx.Response:
-            assert "traverse/uuid-1" in request.url.path
+            assert json.loads(request.content)["start_node_id"] == "uuid-1"
             return httpx.Response(200, json=response_body)
 
         sp = make_client(httpx.MockTransport(handler))
@@ -210,6 +227,26 @@ class TestGetNode:
         sp = make_client(httpx.MockTransport(handler))
         with pytest.raises(NotFoundError):
             sp.get_node("nonexistent")
+
+
+# ── Synthesize ────────────────────────────────────────────────────────────────
+
+class TestSynthesize:
+    def test_the_samples_are_fetched_and_can_be_saved(self, tmp_path):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "POST":
+                made = {"status": "completed", "dataset_id": "d-1", "dataset_path": "/x", "stats": {"total_samples": 2}}
+                return httpx.Response(200, json=made)
+            assert request.url.path == "/api/v1/synthesize/download/d-1"
+            return httpx.Response(200, text='{"messages": [1]}\n{"messages": ["ü\u2028"]}')
+
+        dataset = make_client(httpx.MockTransport(handler)).synthesize()
+        dataset.save(str(tmp_path / "new" / "training.jsonl"))
+
+        assert (dataset.dataset_id, dataset.total, dataset.stats) == ("d-1", 2, {"total_samples": 2})
+        lines = (tmp_path / "new" / "training.jsonl").read_text(encoding="utf-8").split("\n")
+        assert dataset.samples == [{"messages": [1]}, {"messages": ["ü\u2028"]}]
+        assert [json.loads(line) for line in lines if line] == dataset.samples
 
 
 # ── Delete Node ───────────────────────────────────────────────────────────────

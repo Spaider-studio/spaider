@@ -17,6 +17,11 @@ export interface QueryResult {
   answer: string;
   query_id?: string | null;
   citations: Citation[];
+  /** How clearly the stored facts are about the question, also if they answer only a part of it. */
+  confidence_score?: number;
+  /** False if something that was asked is not stored. `verifier_feedback` names it. */
+  complete?: boolean | null;
+  verifier_feedback?: string[] | null;
 }
 
 export interface RecallItem {
