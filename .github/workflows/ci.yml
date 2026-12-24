@@ -70,6 +70,7 @@ jobs:
               - 'docker-compose.dev.yml'
               - '.env.example'
               - 'scripts/export_lock.py'
+              - 'scripts/merge_small.py'
               - '.github/workflows/containers-release.yml'
               - '.github/workflows/ci.yml'
             frontend:

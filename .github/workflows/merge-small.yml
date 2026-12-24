@@ -1,0 +1,37 @@
+name: Merge small changes
+
+# Updates without a major version, and a maintainer's changes to documentation or tests alone, do not wait for a click.
+# The rules are in scripts/merge_small.py. It is taken from main, and nothing of a pull request is checked out or run.
+#
+# To stop it: gh variable set CREW_STOPPED --body true
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  # A draft that becomes ready after CI has passed starts nothing.
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: merge-small
+
+jobs:
+  merge:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python3 scripts/merge_small.py --merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREW_STOPPED: ${{ vars.CREW_STOPPED }}
