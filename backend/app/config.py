@@ -97,13 +97,14 @@ class Settings(BaseSettings):
     rate_limit_requests_per_minute: int = 600
 
     # Recall leaves out what covers less of the question than this, by its words (0 to 1), and what is less similar
-    # than this by its meaning (cosine). 0.3 fits text-embedding-3-small; other embedding models differ.
+    # than this by its meaning (cosine). 0.4 fits text-embedding-3-small: there, unrelated questions reached 0.39 and
+    # related ones began at 0.44. Other embedding models differ.
     recall_min_relevance: float = Field(default=0.3, ge=0.0, le=1.0)
-    recall_min_similarity: float = Field(default=0.3, ge=0.0, le=1.0)
+    recall_min_similarity: float = Field(default=0.4, ge=0.0, le=1.0)
     # A question is only put to the language model if something stored comes this close. Lower than for recall,
     # because the model can still say that the facts do not answer it.
     query_min_relevance: float = Field(default=0.2, ge=0.0, le=1.0)
-    query_min_similarity: float = Field(default=0.25, ge=0.0, le=1.0)
+    query_min_similarity: float = Field(default=0.35, ge=0.0, le=1.0)
 
     # How long a browser stays signed in to the Studio.
     studio_session_days: int = Field(default=7, ge=1, le=90)

@@ -6,12 +6,13 @@ depends only on Neo4j. Both always find something, so what they find is then hel
 against the question: a text that covers too little of it is left out, and if
 nothing is left, nothing is what we remember (see ``app.core.relevance``).
 
-With ``meaning``, a question whose words fit poorly is also compared by meaning.
-That takes one request to the embedding model, and none if the words fit.
+If the words find nothing, the question is compared by meaning. That takes one
+request to the embedding model. With ``meaning=True`` this also happens if the
+words fit poorly, with ``False`` never.
 
 Left out, because they are not knowledge: questions that were asked and the
-answers to them, unless asked for by kind. Entities, whose text a model wrote
-about a statement, stand in only if no statement fits.
+answers to them, unless asked for by kind, and what a model wrote about an
+entity. An entity counts only with a description that somebody gave it.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ from app.core.relevance import Question
 from app.core.temporal import node_visible, text_at, to_utc_iso
 from app.core.vector_index import window_was_full
 from app.services.episode_store import Location
+from app.services.evidence import WRITTEN_BY_A_MODEL
 from app.services.federation import FederationService, policy_predicate, sources_param
 
 _RRF_K = 60
@@ -83,11 +85,13 @@ class RecallQuery:
     federated: bool = False
     as_of: Optional[datetime] = None
     include_nodes: bool = True
+    # Things of which only the name is known, too. That is no statement, but there may be relations to follow.
+    names: bool = False
     # The share of the question a text has to cover. None is the server's setting, 0 lets everything through.
     min_relevance: Optional[float] = None
     min_similarity: Optional[float] = None
-    # Compare by meaning, too, if the words fit poorly.
-    meaning: bool = False
+    # Compare by meaning, too: True if the words fit poorly, None only if they find nothing, False never.
+    meaning: Optional[bool] = None
     extra: dict = field(default_factory=dict)
 
 
@@ -117,7 +121,9 @@ class RecallService:
         for row in found:
             row["score"] = round(question.covered_by(self._said(row)), 3)
         best = max((row["score"] for row in found), default=0.0)
-        if query.meaning and query.include_nodes and best < _WORDS_FIT:
+        floor = settings.recall_min_relevance if query.min_relevance is None else query.min_relevance
+        poor = _WORDS_FIT if query.meaning else floor
+        if query.meaning is not False and query.include_nodes and best < poor:
             found = self._merge(found, await self._by_meaning(query), ranked=True)
         return self._choose(found, query)
 
@@ -132,13 +138,9 @@ class RecallService:
         fitting = [row for row in found if row["score"] >= floor or row.pop("close", False)]
         # Stable, so that equal ones keep the order in which they were found.
         fitting.sort(key=lambda row: row["score"], reverse=True)
-        statements = [row for row in fitting if not row["described"]]
-        chosen = (statements or fitting)[: query.limit]
-        for row in chosen:
+        for row in fitting:
             row.pop("close", None)
-            if row.pop("described"):
-                row["text"] = self._said(row)
-        return chosen
+        return fitting[: query.limit]
 
     async def _by_meaning(self, query: RecallQuery) -> list[dict]:
         """Nodes whose meaning is close to the question. Nothing, if the embedding model does not answer."""
@@ -211,7 +213,6 @@ class RecallService:
         for row in rows:
             row["type"] = "episode"
             row["metadata"] = json.loads(row.get("metadata") or "{}")
-            row["described"] = False
         return rows
 
     async def _nodes(self, query: RecallQuery, embedding: Optional[list[float]] = None) -> list[dict]:
@@ -232,6 +233,7 @@ class RecallService:
             "CALL db.index.fulltext.queryNodes('spaider_label_fulltext', $search, {limit: $k})"
             if embedding is None else "CALL db.index.vector.queryNodes('spaider_embedding', $k, $embedding)"
         )
+        written_by_a_model = WRITTEN_BY_A_MODEL.format(n="n")
         cypher = f"""
             {source}
             YIELD node AS n, score
@@ -240,12 +242,12 @@ class RecallService:
               AND coalesce(n.status, 'active') = 'active'
               AND coalesce(n.type, '') <> 'SKILL'
               AND NOT n:SystemAgent
+              // A name alone says nothing, and what a model wrote about it is not evidence.
+              AND ($names OR n.type = 'FACT' OR n.description IS NOT NULL AND NOT {written_by_a_model})
               {as_of_filter}
-            RETURN n.id AS id, coalesce({text_at('n', 'description')}, n.label) AS text,
-                   n.type AS kind, n.label AS label, n.agent_id AS agent_id, score,
-                   // A model wrote this about something that was said, or there is only a name.
-                   coalesce(n.type, '') <> 'FACT' AND (n.description IS NULL OR n.description_from IS NOT NULL)
-                       AS described
+            RETURN n.id AS id,
+                   coalesce(CASE WHEN NOT {written_by_a_model} THEN {text_at('n', 'description')} END, n.label) AS text,
+                   n.type AS kind, n.label AS label, n.agent_id AS agent_id, score
             ORDER BY score DESC LIMIT $limit
         """
         async with self._driver.session() as session:
@@ -257,10 +259,13 @@ class RecallService:
                 fed_sources=allowed,
                 limit=limit,
                 as_of=to_utc_iso(query.as_of),
+                names=query.names,
             )
             rows = [dict(record) async for record in result]
         for row in rows:
             row["type"] = "node"
+            if row["kind"] != "FACT":
+                row["text"] = self._said(row)
         return rows
 
     @staticmethod

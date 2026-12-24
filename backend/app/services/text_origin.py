@@ -7,8 +7,11 @@ the episode it was extracted from instead: ``description_from`` and
 ``source_text_from`` for the two columns, and ``properties_from``, a JSON object
 with an id for each entry of ``properties``.
 
-Without an id nobody knows. That is so for entities written before 0.6, sent
-without a text, or copied from another knowledge base.
+A text that was sent along with an entity, by a person or a connector, has no
+episode. Its origin is ``GIVEN``.
+
+Without an origin nobody knows. That is so for entities written before 0.6,
+sent before 0.7, or copied from another knowledge base.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ import json
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
+GIVEN = "given"
 FIELDS = ("description_from", "source_text_from", "properties_from")
 
 
@@ -49,7 +53,8 @@ class TextOrigin:
 
 
 def origin_params(node, episode_id: Optional[str]) -> dict:
-    """The origin fields for a node about to be written on behalf of ``episode_id``."""
+    """The origin fields for a node about to be written on behalf of ``episode_id``, or given as it is."""
+    episode_id = episode_id or GIVEN
     earlier: Optional[TextOrigin] = node._text_origin
 
     def origin(name: str) -> Optional[str]:
@@ -72,8 +77,11 @@ def origin_params(node, episode_id: Optional[str]) -> dict:
 
 def renamed(fields: dict, new_id: Callable[[str], str]) -> dict:
     """The origin fields among ``fields``, for a copy whose episodes have other ids."""
-    changed = {name: new_id(fields[name]) for name in FIELDS[:2] if isinstance(fields.get(name), str)}
+    def moved(origin: str) -> str:
+        return origin if origin == GIVEN else new_id(origin)
+
+    changed = {name: moved(fields[name]) for name in FIELDS[:2] if isinstance(fields.get(name), str)}
     if fields.get("properties_from"):
-        known = {name: new_id(item) for name, item in load(fields["properties_from"]).items() if isinstance(item, str)}
+        known = {name: moved(item) for name, item in load(fields["properties_from"]).items() if isinstance(item, str)}
         changed["properties_from"] = json.dumps(known)
     return changed

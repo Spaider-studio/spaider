@@ -51,6 +51,7 @@ from app.models.schemas import Edge, GraphPayload, Node, VerifierResult
 from app.services import recall_ranker
 from app.services.cognitive_engine import CognitiveGraphService
 from app.services.embedding_service import EmbeddingService
+from app.services.evidence import stream_without_invented_years, without_invented_years, written_by_a_model
 from app.services.federation import FederationService, sources_param
 from app.services.finetune.service import serving_override
 from app.services.graph_service import GraphService
@@ -71,6 +72,7 @@ _WRITE_KEYWORDS = re.compile(
 
 _CACHE_TTL = 300              # 5 minutes
 NOTHING_STORED = "Nothing stored here is about this."
+_WRITTEN_ON = re.compile(r"\(written \d{4}-\d\d-\d\d\)")
 _NOTES = 5
 _NOTE_CHARS = 600
 # Synaptic score below which nodes/edges are invisible in synaptic (v2) modes.
@@ -652,7 +654,8 @@ class QueryService:
                     return embedding
 
                 hits = await RecallService(self._graph._driver, known).recall(RecallQuery(
-                    agent_id, text=question, limit=_NOTES, clearance=clearance, federated=True, meaning=True,
+                    agent_id, text=question, limit=_NOTES, clearance=clearance, federated=True,
+                    meaning=True, names=True,
                     min_relevance=settings.query_min_relevance, min_similarity=settings.query_min_similarity,
                 ))
                 found |= {hit["id"]: hit for hit in hits}
@@ -672,9 +675,23 @@ class QueryService:
                 id=note["id"], label=note["text"][:80], agent_id=note["agent_id"], clearance_level=1,
                 text=note["text"],
             ))
-            written = (note["occurred_at"] or "")[:10]
-            lines.append(f"[n{len(context_nodes)}] [Source: {source}] - Note ({written}): {note['text'][:_NOTE_CHARS]}")
+            written = f" (written {note['occurred_at'][:10]})" if note["occurred_at"] else ""
+            lines.append(f"[n{len(context_nodes)}] [Source: {source}] - Note{written}: {note['text'][:_NOTE_CHARS]}")
         return lines
+
+    @staticmethod
+    def _said_so(context: str, question: str) -> str:
+        """The evidence without the dates on which it was written, which are not part of what was said."""
+        return _WRITTEN_ON.sub("", context) + "\n" + question
+
+    async def _described(self, node_ids) -> frozenset:
+        """Entities whose description a model wrote. In doubt, none of the descriptions is used."""
+        ids = [node_id for node_id in node_ids if node_id]
+        try:
+            return frozenset(await written_by_a_model(self._graph._driver, ids)) if ids else frozenset()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Origin of the descriptions unknown: %s", type(exc).__name__)
+            return frozenset(ids)
 
     @staticmethod
     def _nothing_stored(question: str) -> QueryResult:
@@ -1040,7 +1057,8 @@ class QueryService:
             return "No relevant context found.", allowed_agent_ids
 
         context, involved = self._format_context_records(
-            records, v2_mode=False, names=names, cited_order=cited_order
+            records, v2_mode=False, names=names, cited_order=cited_order,
+            described=await self._described(r.get("node_id") for r in records),
         )
 
         # Fire-and-forget: boost energy on every node returned to the LLM
@@ -1283,7 +1301,8 @@ class QueryService:
                 records = records[:_MMR_SELECT_K]
 
         context, involved = self._format_context_records(
-            records, v2_mode=True, names=names, cited_order=cited_order
+            records, v2_mode=True, names=names, cited_order=cited_order,
+            described=await self._described(r.get("node_id") for r in records),
         )
 
         # Fire-and-forget: boost energy on every node returned to the LLM
@@ -1319,6 +1338,7 @@ class QueryService:
         v2_mode: bool,
         names: Optional[dict] = None,
         cited_order: Optional[list] = None,
+        described: frozenset = frozenset(),
     ) -> tuple[str, set[str]]:
         """
         Convert Neo4j records to the LLM context string.
@@ -1327,6 +1347,9 @@ class QueryService:
         [Strength: X.X] prefix annotation so the LLM can weight them
         accordingly.  Low-weight facts (but above forget threshold) are
         included but unmarked.
+
+        ``described`` are entities that a model wrote about. Of those only the
+        quote is shown, because their description is not evidence.
         """
         lines: list[str] = []
         involved: set[str] = set()
@@ -1367,6 +1390,8 @@ class QueryService:
             # properties JSON for rows written before the column migration.
             description: str = rec.get("description") or props.get("description") or ""
             source_text: str = rec.get("source_text") or props.get("source_text") or ""
+            if rec.get("node_id") in described:
+                description, props = "", {}
             temporal: str = str(props.get("temporal") or "").strip()
 
             content = f"{label} ({node_type})"
@@ -1644,8 +1669,9 @@ class QueryService:
                         cumulative_edges[e.id] = e
 
             # ── Verify evidence sufficiency (Pydantic structured output) ─────
+            described = await self._described(cumulative_nodes)
             verify_context = "\n".join([
-                *notes, self._build_context(GraphPayload(nodes=list(cumulative_nodes.values())))
+                *notes, self._build_context(GraphPayload(nodes=list(cumulative_nodes.values())), described=described)
             ])
             verifier_result = await self._verify_evidence(question, verify_context)
 
@@ -1702,7 +1728,7 @@ class QueryService:
         )
 
         # ── 5. Merge swarm text context with accumulated node context ─────────
-        vector_context = self._build_context(subgraph, context_nodes)
+        vector_context = self._build_context(subgraph, context_nodes, await self._described(cumulative_nodes))
         if vector_context and vector_context != "No relevant entities found in the knowledge graph.":
             vector_lines = [
                 f"[Source: {source_names.get(agent_id, agent_id)}] - {line.lstrip('• ')}"
@@ -1722,6 +1748,7 @@ class QueryService:
             v2_mode=use_v2,
             **({"model_override": served_by} if served_by else {}),
         )
+        answer = without_invented_years(answer, self._said_so(merged_context, question))
 
         # ── 6b. Concise answer span (factoid questions) ───────────────────────
         direct_answer = await self._extract_direct_answer(question, answer)
@@ -1908,7 +1935,7 @@ class QueryService:
         # updates even though the same nodes are retrieved. Fire-and-forget.
         _labels = {nid: getattr(n, "label", "") for nid, n in subgraph_nodes.items() if node_clearance(n) <= 1}
 
-        vector_context = self._build_context(subgraph, context_nodes)
+        vector_context = self._build_context(subgraph, context_nodes, await self._described(subgraph_nodes))
         if vector_context and vector_context != "No relevant entities found in the knowledge graph.":
             vector_lines = [
                 f"[Source: {source_names.get(agent_id, agent_id)}] - {line.lstrip('• ')}"
@@ -1922,12 +1949,13 @@ class QueryService:
         is_swarm = len(involved_agents) > 1
         full_answer = ""
         served_by = await serving_override(self._graph._driver, agent_id, agent_clearance)
-        async for token in self._stream_answer(
+        tokens = self._stream_answer(
             question, merged_context,
             is_swarm=is_swarm,
             v2_mode=use_v2,
             **({"model_override": served_by} if served_by else {}),
-        ):
+        )
+        async for token in stream_without_invented_years(tokens, self._said_so(merged_context, question)):
             full_answer += token
             yield token
 
@@ -2022,7 +2050,9 @@ class QueryService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _build_context(subgraph: GraphPayload, cited_order: Optional[list] = None) -> str:
+    def _build_context(
+        subgraph: GraphPayload, cited_order: Optional[list] = None, described: frozenset = frozenset()
+    ) -> str:
         """Convert a subgraph into a compact text context for the LLM.
 
         B3 + B4 — Hebbian-aware context assembly. Pre-patch, the [:30]
@@ -2085,7 +2115,7 @@ class QueryService:
         lines: list[str] = []
         for node in sorted_nodes[:_CONTEXT_MAX_NODES]:
             props = node.properties or {}
-            desc = node.description or props.get("description", "")
+            desc = "" if node.id in described else node.description or props.get("description", "")
             if desc and len(desc) > MAX_SOURCE_TEXT_CHARS:
                 desc = desc[:MAX_SOURCE_TEXT_CHARS] + "..."
             # The raw extracted fact frequently carries the answer itself
@@ -2125,6 +2155,11 @@ class QueryService:
         citation_rule = (
             " Evidence lines start with a tag such as [n3]. Put the tag of the line you used "
             "right after each claim. Cite only tags that appear in the context."
+            " Use only what these lines say. You may recognise a name: whatever you know about it from elsewhere "
+            "does not belong in the answer. Give names, numbers and dates exactly as they stand. If a line says "
+            "June 28, answer June 28 and do not add a year. A date marked as written says when a line was stored. "
+            "It is not part of what the line says. If the lines mention something but do not say what it is, say "
+            "what they do say about it."
         )
         if is_swarm:
             return (

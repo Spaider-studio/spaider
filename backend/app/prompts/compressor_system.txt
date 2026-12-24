@@ -7,38 +7,38 @@ IMPORTANT: Return ONLY the raw JSON object — no markdown fences, no explanatio
 {
   "nodes": [
     {
-      "label": "Elon Musk",
+      "label": "Dana Reyes",
       "type": "PERSON",
       "properties": {
-        "description": "Entrepreneur and CEO",
+        "description": "leads the Atlas project",
         "aliases": [],
-        "source_text": "Elon Musk founded Tesla",
+        "source_text": "Dana Reyes leads the Atlas project since May",
         "confidence": 1.0,
         "temporal": null
       }
     },
     {
-      "label": "Tesla",
-      "type": "ORGANIZATION",
+      "label": "Atlas",
+      "type": "PROJECT",
       "properties": {
-        "description": "Electric vehicle manufacturer",
+        "description": "",
         "aliases": [],
-        "source_text": "Tesla was founded in 2003",
+        "source_text": "Dana Reyes leads the Atlas project since May",
         "confidence": 1.0,
-        "temporal": "2003"
+        "temporal": null
       }
     }
   ],
   "edges": [
     {
-      "source": "Elon Musk",
-      "target": "Tesla",
-      "relation": "FOUNDED",
+      "source": "Dana Reyes",
+      "target": "Atlas",
+      "relation": "LEADS",
       "properties": {
-        "description": "Elon Musk co-founded Tesla",
-        "source_text": "Elon Musk founded Tesla",
+        "description": "Dana Reyes leads Atlas",
+        "source_text": "Dana Reyes leads the Atlas project since May",
         "confidence": 1.0,
-        "temporal": "2003"
+        "temporal": "since May"
       }
     }
   ]
@@ -54,5 +54,9 @@ PERSON, ORGANIZATION, LOCATION, EVENT, CONCEPT, PRODUCT, TECHNOLOGY, DATE, METRI
 - Every meaningful relationship between two nodes must become an edge.
 - The "source" and "target" in each edge must exactly match a "label" in nodes.
 - Use UPPERCASE for type and relation values.
+- "description" repeats what the text says about this entity, in its words. If the text says nothing about it, use "". Never add what you know from elsewhere, not even for names you recognise.
+- "source_text" is the sentence of the text, word for word.
+- "temporal" is the date or time exactly as the text puts it. Do not complete it: "June 28" stays "June 28", without a year.
+- "aliases" are other names that the text itself uses.
 - If no entities are found, return: {"nodes": [], "edges": []}
 - Return ONLY the JSON. Nothing else.

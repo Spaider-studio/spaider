@@ -124,10 +124,7 @@ async def test_query_nl_returns_result(mock_graph_service, nodes_and_edges):
     with patch("litellm.acompletion", new_callable=AsyncMock) as mock_llm:
         mock_llm.return_value = _litellm_answer_response(answer_text)
 
-        try:
-            from app.services.query_service import QueryService
-        except ImportError:
-            pytest.skip("QueryService not yet implemented")
+        from app.services.query_service import QueryService
 
         qs = QueryService(graph_service=mock_graph_service)
         # Disable Redis cache so test is deterministic
@@ -162,10 +159,7 @@ async def test_query_nl_retries_on_bad_cypher(mock_graph_service):
         # QA-verify loop), so a fixed side_effect list would run dry.
         mock_llm.return_value = _litellm_answer_response(answer_text)
 
-        try:
-            from app.services.query_service import QueryService
-        except ImportError:
-            pytest.skip("QueryService not yet implemented")
+        from app.services.query_service import QueryService
 
         qs = QueryService(graph_service=mock_graph_service)
 
@@ -272,10 +266,7 @@ async def test_graphrag_fallback(mock_graph_service, nodes_and_edges):
         mock_embed_instance.embed = AsyncMock(return_value=[0.1] * 768)
         MockEmbedding.return_value = mock_embed_instance
 
-        try:
-            from app.services.query_service import QueryService
-        except ImportError:
-            pytest.skip("QueryService not yet implemented")
+        from app.services.query_service import QueryService
 
         qs = QueryService(graph_service=mock_graph_service)
         # Replace the embedding service with our mock

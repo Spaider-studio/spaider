@@ -57,7 +57,7 @@ How often the language model misses an update, or suggests a wrong one, depends 
 
 ## Finding something
 
-`recall` searches the statements themselves, without a language model. It holds each one against the question and leaves out what covers too little of it (`RECALL_MIN_RELEVANCE`, 0.3). If nothing is left, the answer is that nothing stored fits. Where the words fit poorly, agents' searches also compare the meaning, which takes one request to the embedding model (`RECALL_MIN_SIMILARITY`, a cosine of 0.3, chosen for `text-embedding-3-small`).
+`recall` searches the statements themselves, without a language model. It holds each one against the question and leaves out what covers too little of it (`RECALL_MIN_RELEVANCE`, 0.3). If nothing is left, the answer is that nothing stored fits. Where the words find nothing, it also compares the meaning, which takes one request to the embedding model (`RECALL_MIN_SIMILARITY`, a cosine of 0.4, chosen for `text-embedding-3-small`). `"meaning": false` switches that off.
 
 `query` asks a language model for an answer, but only if something stored is about the question. It tells apart whether the facts are right and about it (`confidence_score`) and whether something is missing (`complete`).
 

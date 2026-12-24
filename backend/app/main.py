@@ -114,6 +114,17 @@ async def run_graph_migrations(driver) -> None:
                 logger.error("Migration FAILED (%s): %s", name, exc)
 
 
+async def tidy_descriptions(driver) -> None:
+    """Up to 0.6, a model could describe a name with what it knew from elsewhere."""
+    from app.services.evidence import drop_invented_descriptions
+
+    try:
+        if dropped := await drop_invented_descriptions(driver):
+            logger.info("Removed %d descriptions that said something their text does not", dropped)
+    except Exception as exc:  # noqa: BLE001 — tried again at the next start
+        logger.warning("Could not check the descriptions: %s", type(exc).__name__)
+
+
 async def report_unfinished_replacements(driver) -> None:
     """Facts that 0.5 replaced can still be recalled. A person has to look at them first, so only say so."""
     from app.scripts.retire_superseded import COUNT_PENDING
@@ -505,6 +516,9 @@ async def _prepare_neo4j() -> bool:
     try:
         await check_embedding_dimension_consistency(_graph_service._driver)
         await report_unfinished_replacements(_graph_service._driver)
+        from app.core.jobs import spawn
+
+        spawn(tidy_descriptions(_graph_service._driver), name="tidy-descriptions")
     except Exception as exc:  # noqa: BLE001
         logger.warning("Embedding dimension check failed unexpectedly: %s", exc)
     return True

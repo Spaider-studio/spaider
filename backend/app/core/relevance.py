@@ -88,11 +88,22 @@ def _same(asked: str, said: str) -> bool:
     return len(short) >= 6 and Levenshtein.normalized_similarity(asked, said) >= 0.84
 
 
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def asked_in(text: str) -> str:
+    """The questions in a text, without the rest: "Which provider do we use? Look it up in SpAIder."
+
+    If nothing in it ends with a question mark, all of it.
+    """
+    return " ".join(part for part in _SENTENCE.split(text) if part.rstrip().endswith("?")) or text
+
+
 class Question:
     """What is asked, weighed against the texts that could answer it."""
 
     def __init__(self, text: str, candidates: Iterable[str]) -> None:
-        self.words = words(text)
+        self.words = words(asked_in(text)) or words(text)
         self._texts = {candidate: words(candidate) for candidate in candidates}
         total = len(self._texts)
         self._weights = {}

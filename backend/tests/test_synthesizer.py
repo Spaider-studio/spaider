@@ -120,10 +120,7 @@ async def test_synthesize_factual_strategy(rich_graph):
     """Factual strategy should generate Q&A examples and return a SynthesizeResult."""
     nodes, edges = rich_graph
 
-    try:
-        from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
-    except ImportError:
-        pytest.skip("ModelSynthesizer not yet implemented")
+    from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
 
     mock_gs = _make_mock_graph_service(nodes, edges)
 
@@ -158,10 +155,7 @@ async def test_synthesize_reasoning_strategy(rich_graph):
     """Reasoning strategy should produce multi-hop chain-of-thought examples."""
     nodes, edges = rich_graph
 
-    try:
-        from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
-    except ImportError:
-        pytest.skip("ModelSynthesizer not yet implemented")
+    from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
 
     mock_gs = _make_mock_graph_service(nodes, edges)
 
@@ -195,10 +189,7 @@ async def test_synthesize_relations_strategy(rich_graph):
     """Relation extraction strategy should produce SPO triple examples."""
     nodes, edges = rich_graph
 
-    try:
-        from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
-    except ImportError:
-        pytest.skip("ModelSynthesizer not yet implemented")
+    from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
 
     mock_gs = _make_mock_graph_service(nodes, edges)
 
@@ -232,10 +223,7 @@ async def test_output_format_openai(rich_graph):
     """OpenAI output_format should be passed through to _save_jsonl."""
     nodes, edges = rich_graph
 
-    try:
-        from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
-    except ImportError:
-        pytest.skip("ModelSynthesizer not yet implemented")
+    from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
 
     mock_gs = _make_mock_graph_service(nodes, edges)
 
@@ -271,10 +259,7 @@ async def test_output_format_alpaca(rich_graph):
     """Alpaca output_format should be passed through to _save_jsonl."""
     nodes, edges = rich_graph
 
-    try:
-        from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
-    except ImportError:
-        pytest.skip("ModelSynthesizer not yet implemented")
+    from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
 
     mock_gs = _make_mock_graph_service(nodes, edges)
 
@@ -307,10 +292,7 @@ async def test_deduplication(rich_graph):
     """Synthesizer should deduplicate identical Q&A pairs."""
     nodes, edges = rich_graph
 
-    try:
-        from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
-    except ImportError:
-        pytest.skip("ModelSynthesizer not yet implemented")
+    from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
 
     mock_gs = _make_mock_graph_service(nodes, edges)
 
@@ -355,10 +337,7 @@ async def test_quality_filter_by_confidence():
     nodes = [low_conf_node1, low_conf_node2, high_conf_node1, high_conf_node2]
     edges = [low_edge, high_edge]
 
-    try:
-        from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
-    except ImportError:
-        pytest.skip("ModelSynthesizer not yet implemented")
+    from app.services.synthesizer import ModelSynthesizer, SynthesizeConfig
 
     mock_gs = _make_mock_graph_service(nodes, edges)
 

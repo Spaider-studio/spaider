@@ -71,6 +71,8 @@ class _Embeddings:
 @pytest.fixture
 def rewording(monkeypatch):
     monkeypatch.setattr(ingest_module, "_compressor", _Rewording())
+    # Since 0.7 a text in a model's own words is not stored. Older ones are still there and have to go as well.
+    monkeypatch.setattr("app.services.ingest_pipeline.keep_what_was_said", lambda payload, text: None)
     monkeypatch.setattr(ingest_module, "_resolver", EntityResolver(_Embeddings()))
     monkeypatch.setattr(supersession.settings, "default_supersession", False)
 

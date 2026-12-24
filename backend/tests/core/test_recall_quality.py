@@ -62,6 +62,12 @@ async def test_it_finds_what_fits_and_nothing_else(memory):
     assert result == {"missed": [], "wrong": [], "first": len(CASES["asked"])}
 
 
+async def test_a_longer_question_does_not_find_less(memory):
+    """"Look it up in SpAIder" was weighed like the rest, and there was no hit."""
+    [first, *_] = await memory("Which provider do we deploy the shop with? Look it up in SpAIder.", meaning=False)
+    assert "Heroku" in first["text"]
+
+
 async def test_a_caller_can_ask_for_the_nearest_however_far(memory):
     assert len(await memory(CASES["unrelated"][0], min_relevance=0)) == LIMIT
 
@@ -87,7 +93,7 @@ async def test_a_statement_comes_once_with_what_is_known_about_it(memory):
     assert (hit["type"], hit["kind"]) == ("node", "FACT") and hit["episode_id"] and hit["occurred_at"]
 
 
-async def test_what_a_model_wrote_about_a_thing_stands_in_only_if_no_statement_fits(memory):
+async def test_what_a_model_wrote_about_a_thing_is_never_returned(memory):
     async with memory.world.driver.session() as session:
         await session.run(
             """
@@ -102,7 +108,7 @@ async def test_what_a_model_wrote_about_a_thing_stands_in_only_if_no_statement_f
         )
         await session.run("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()")
     assert all("related to" not in item["text"] for item in await memory("How do we deploy the shop with Heroku?"))
-    assert [item["text"] for item in await memory("Who is Bruno Falk?")] == ["Bruno Falk: A person who builds boats"]
+    assert await memory("Who is Bruno Falk?") == []
     # Entered as it is, by a person or a connector, a description is a statement like any other.
     assert "given" in {item["id"] for item in await memory("What is in room B204?")}
 
@@ -119,8 +125,9 @@ async def test_meaning_helps_where_the_words_differ(memory, monkeypatch):
 
     monkeypatch.setattr("app.api.v1.memory.EmbeddingService", Meaning)
     question = "Which framework is our phone client made with?"
-    assert await memory(question) == [] and calls == []
-    assert "Flutter" in (await memory(question, meaning=True))[0]["text"]
+    assert await memory(question, meaning=False) == [] and calls == []
+    # By itself, where the words find nothing.
+    assert "Flutter" in (await memory(question))[0]["text"] and calls == [question]
     # No request to the model if the words fit, and none of its trouble if it does not answer.
     calls.clear()
     assert "Frankfurt" in (await memory("Where does the staging server run?", meaning=True))[0]["text"] and calls == []

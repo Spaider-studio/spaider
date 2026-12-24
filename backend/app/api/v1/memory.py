@@ -78,9 +78,10 @@ class RecallBody(BaseModel):
         description="Leave out what covers less of the query than this. 0 returns the nearest, however far. "
         "Default: `RECALL_MIN_RELEVANCE` (0.3).",
     )
-    meaning: bool = Field(
-        default=False,
-        description="If the words fit poorly, compare by meaning as well. Costs one request to the embedding model.",
+    meaning: Optional[bool] = Field(
+        default=None,
+        description="Compare by meaning as well, which takes one request to the embedding model. By default only if "
+        "the words find nothing. true: also if they fit poorly. false: never.",
     )
 
 
@@ -132,14 +133,16 @@ async def list_episodes(
 
 @router.post("/recall")
 async def recall(body: RecallBody, auth: Principal = Depends(get_principal)):
-    """Search what was said, for sub-100 ms use. No language model, and no embedding model unless `meaning` is set.
+    """Search what was said, for sub-100 ms use, without a language model.
+
+    If the words find nothing, one request to the embedding model compares the meaning. See `meaning`.
 
     An empty list means that nothing stored fits. `score` is the share of the query that a hit covers.
     Questions that were asked are not returned, unless `kinds` names them (`query`, `answer`).
     """
     agent_id = resolve_kb(auth, body.agent_id)
     await authorize(auth, agent_id, Action.READ)
-    results = await RecallService(_driver(), EmbeddingService().embed if body.meaning else None).recall(
+    results = await RecallService(_driver(), None if body.meaning is False else EmbeddingService().embed).recall(
         RecallQuery(
             agent_id=agent_id,
             text=body.query,
