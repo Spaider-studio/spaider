@@ -40,6 +40,11 @@ def test_the_api_stays_the_api(client):
     assert (unknown.status_code, unknown.json()) == (404, {"detail": "Not Found"})
 
 
+def test_the_api_still_corrects_a_slash(client):
+    """As a mount at "/", the Studio answered these with 404, among them the MCP address that every editor has."""
+    assert client.get("/api/v1/thing/", follow_redirects=False).headers["location"].endswith("/api/v1/thing")
+
+
 def test_a_new_version_is_seen_at_once_and_unchanged_files_are_kept(client):
     assert client.get("/studio").headers["cache-control"] == "no-cache"
     assert "immutable" in client.get("/_next/static/a.js").headers["cache-control"]

@@ -878,6 +878,8 @@ mcp_server = Server(
 # stateful manager spawns the session task once and would never see a later
 # request's identity. These four tools need no cross-request session, server
 # push, or resumability, so stateless is both correct and simpler.
+PATH = "/api/v1/mcp"
+
 mcp_session_manager = StreamableHTTPSessionManager(
     app=mcp_server,
     event_store=None,
@@ -952,3 +954,20 @@ async def mcp_app(scope, receive, send) -> None:
     finally:
         _AGENT_ID.reset(ctx_token)
         _PRINCIPAL.reset(principal_token)
+
+
+class _Endpoint:
+    """``mcp_app`` for a route. A plain function would be taken for one that returns a response."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        await mcp_app(scope, receive, send)
+
+
+def mount(app) -> None:
+    """Serve MCP at ``/api/v1/mcp``, with and without a slash at the end.
+
+    `spaider mcp install` writes the address without one. Left to a mount alone, that is a redirect, and clients follow
+    it only to the same origin, which it is not behind a proxy that ends HTTPS.
+    """
+    app.add_route(PATH, _Endpoint(), include_in_schema=False)
+    app.mount(PATH, mcp_app)

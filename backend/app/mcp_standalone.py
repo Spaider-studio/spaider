@@ -47,7 +47,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.v1.mcp_server import mcp_app
+from app.api.v1.mcp_server import mount as mount_mcp
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ app = FastAPI(
 
 # Mount the Starlette sub-app under the same path the full app uses, so a
 # single `.mcp.json` entry can target either deployment by switching the port.
-app.mount("/api/v1/mcp", mcp_app)
+mount_mcp(app)
 
 
 @app.get("/health", tags=["health"])

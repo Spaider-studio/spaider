@@ -420,8 +420,8 @@ app.include_router(api_router, prefix="/api/v1")
 # the MCP surface (compliance / policy / "REST only") can disable it
 # without code changes.
 if settings.spaider_mcp_enabled:
-    from app.api.v1.mcp_server import mcp_app
-    app.mount("/api/v1/mcp", mcp_app)
+    from app.api.v1.mcp_server import mount as _mount_mcp
+    _mount_mcp(app)
     logger.info("MCP server mounted at /api/v1/mcp")
 else:
     logger.info("MCP server disabled via settings.spaider_mcp_enabled=False")

@@ -47,6 +47,16 @@ class _Studio(StaticFiles):
 
 
 def mount(app: FastAPI) -> None:
-    """Last of all routes, because it answers everything that is left."""
-    if included():
-        app.mount("/", _Studio(directory=FILES, html=True), name="studio")
+    """Answer what no route of the API does.
+
+    Not mounted at "/", which would be a route that fits everything: the API would no longer redirect from an address
+    with a slash too many or too few, and answer 404 instead.
+    """
+    if not included():
+        return
+    studio, nothing = _Studio(directory=FILES, html=True), app.router.default
+
+    async def left_over(scope, receive, send) -> None:
+        await (studio if scope["type"] == "http" else nothing)(scope, receive, send)
+
+    app.router.default = left_over
