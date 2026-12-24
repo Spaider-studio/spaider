@@ -94,14 +94,13 @@ def check_native() -> CheckResult:
     return _fail("Neo4j and API", "installed without Docker, but not running. Run `spaider up --native`.")
 
 
-def check_login_start() -> Optional[CheckResult]:
+def check_login_start() -> CheckResult | None:
     if not autostart.enabled():
         return None
     command = autostart.command()
     if command is None or not command.is_file():
-        return _fail(
-            "start at login", f"{command or autostart.file()} cannot be run. Run `spaider up --native --at-login` again."
-        )
+        wrong = command or autostart.file()
+        return _fail("start at login", f"{wrong} cannot be run. Run `spaider up --native --at-login` again.")
     return _ok("start at login")
 
 

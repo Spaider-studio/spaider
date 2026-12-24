@@ -84,6 +84,7 @@ jobs:
               - '.github/workflows/ci.yml'
             native:
               - 'cli/src/spaider_cli/lib/native.py'
+              - 'cli/src/spaider_cli/lib/autostart.py'
               - 'cli/src/spaider_cli/commands/studio.py'
               - 'backend/app/studio_files.py'
               - 'scripts/build_studio.py'
@@ -92,6 +93,7 @@ jobs:
               - 'backend/uv.lock'
               - 'scripts/export_lock.py'
               - 'scripts/check_native.py'
+              - 'scripts/check_login_start.sh'
               - '.github/workflows/ci.yml'
             sdk:
               - 'sdk/python/**'
