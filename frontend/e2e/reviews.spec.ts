@@ -272,8 +272,34 @@ for (const width of [1280, 375]) {
     await page.getByRole("button", { name: "Waiting" }).click();
     await openEntry(page, "The owner of the billing service is Team Heron.");
     await page.getByRole("button", { name: "Use the new one" }).click();
+    // Others are waiting, so it folds up and the next one opens.
+    await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+    await openEntry(page, "The owner of the billing service is Team Heron.");
     await page.getByRole("button", { name: "Undo…" }).click();
     await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1"); // it fades in
     await check("the question before undoing");
   });
 }
+
+test("with several waiting, the next one opens after each decision, and nothing is accepted unread", async ({ page }) => {
+  const { kb, keys } = await world("off");
+  const statements = ["The shop sells kites.", "The office is in Kiel.", "Tests run at night."].map((text) => ({ text, source: "CLAUDE.md (2026-01-02)" }));
+  await api("POST", "/reviews", keys.writer, { agent_id: kb, statements });
+  await reviewsFor(page, keys.steward);
+
+  const cards = page.locator("main li");
+  await expect(cards).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
+  await cards.nth(0).getByRole("button").first().click();
+  await cards.nth(0).getByRole("button", { name: "Accept" }).click();
+
+  await expect(cards.nth(1).getByRole("button", { name: "Accept" })).toBeVisible();
+  await expect(cards.nth(1).getByRole("button").first()).toBeFocused();
+  await cards.nth(1).getByRole("button", { name: "Reject…" }).click();
+  await page.keyboard.press("Enter");
+
+  await cards.nth(2).getByRole("button", { name: "Accept" }).click();
+  await waiting(keys.steward, 0);
+  // After the last one, its outcome stays open.
+  await expect(cards.nth(2).getByRole("button", { name: "Undo…" })).toBeVisible();
+});

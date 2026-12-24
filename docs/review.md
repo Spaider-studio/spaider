@@ -27,7 +27,7 @@ spaider import-notes            # choose files, and propose what is in them
 
 Run it in a project. It finds `CLAUDE.md`, `AGENTS.md`, Cursor's rules, Copilot's instructions, and what Claude Code has written down about the project on this machine. Any other text file can be named: `spaider import-notes NOTES.md`. Each bullet and each paragraph becomes one proposal, with the headings above it, the file, and the day it last changed.
 
-They always wait for approval, even if reviews are off, and no language model reads them before. Accept what still holds and reject the rest. What you have decided on once is not proposed again, and the files stay as they are. In a team, a second person decides, as with every proposal.
+They always wait for approval, even if reviews are off, and no language model reads them before. Accept what still holds and reject the rest: in the Studio, the next one opens by itself. What you have decided on once is not proposed again, and the files stay as they are. In a team, a second person decides, as with every proposal.
 
 ## Decide
 

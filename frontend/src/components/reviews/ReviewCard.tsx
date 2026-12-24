@@ -88,7 +88,19 @@ function Outcome({ review }: { review: Review }) {
  * One proposal or dispute. It is decided only after it was opened, in full and
  * next to what the memory says now, and offers only what the server allows.
  */
-export default function ReviewCard({ review: listed, onChanged }: { review: Review; onChanged: () => void }) {
+export default function ReviewCard({
+  review: listed,
+  onChanged,
+  isNext = false,
+  onDecided,
+}: {
+  review: Review;
+  onChanged: () => void;
+  /** Its turn has come: the one before was decided. */
+  isNext?: boolean;
+  /** Whether another one opens now. */
+  onDecided?: () => boolean;
+}) {
   const [review, setReview] = useState(listed);
   const [open, setOpen] = useState(false);
   const [complete, setComplete] = useState(false);
@@ -136,18 +148,25 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
     };
   }, [writing, load, onChanged]);
 
-  async function toggle() {
-    setOpen(!open);
-    if (open || complete) return;
+  const read = useCallback(() => {
     setError("");
-    try {
-      await load();
-    } catch (e) {
-      setError(messageOf(e));
-    }
+    load().catch((e) => setError(messageOf(e)));
+  }, [load]);
+
+  function toggle() {
+    setOpen(!open);
+    if (!open && !complete) read();
   }
 
+  useEffect(() => {
+    if (!isNext) return;
+    setOpen(true);
+    read();
+    heading.current?.focus();
+  }, [isNext, read]);
+
   async function decide(action: Promise<Review>) {
+    const waited = waiting;
     setBusy(true);
     setError("");
     try {
@@ -156,8 +175,9 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
       setComplete(true);
       setRejecting(false);
       setUndoing(false);
+      if (waited && decided.status !== "open" && onDecided?.()) setOpen(false);
       // The button that was pressed is gone, and with it the place of a keyboard user.
-      heading.current?.focus();
+      else heading.current?.focus();
       if (decided.status !== "applying") onChanged();
     } catch (e) {
       setUndoing(false);
@@ -182,7 +202,7 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
     <li className="rounded-lg border border-white/10 bg-white/[0.02]">
       <button
         ref={heading}
-        onClick={() => void toggle()}
+        onClick={toggle}
         aria-expanded={open}
         aria-controls={`${id}-body`}
         className="block w-full rounded-lg px-4 py-3 text-left hover:bg-white/5"

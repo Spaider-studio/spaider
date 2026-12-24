@@ -92,7 +92,8 @@ def refuse_secrets(*texts: Optional[str]) -> None:
 
 def refuse_secrets_in(value: Any) -> None:
     """The same for every text in a structure. Not for its JSON, where a line break in front of a key is a letter."""
-    refuse_secrets(*(text for _, text in _fields(value)))
+    for _, text in _fields(value):
+        refuse_secrets(text)
 
 
 # Where a credential belongs, or where the text is only read: a question that contains one is answered, but not
