@@ -3,29 +3,30 @@
 import { useEffect, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import type { GraphNode, GraphEdge } from "@/lib/types";
-import { NODE_TYPE_COLORS } from "@/lib/constants";
-import { truncate } from "@/lib/utils";
+import { flatFit, gather, hasPlace, NameLayer, NOTHING_COVERED, type DrawnNode, type Inset, type Placed } from "@/lib/graphView";
+import { graphColor } from "@/lib/utils";
+
+type Look = { x: number; y: number; zoom: number };
+
+/** The part of the library that is used here. */
+interface View {
+  centerAt(): { x: number; y: number };
+  centerAt(x: number, y: number, milliseconds: number): void;
+  zoom(): number;
+  zoom(scale: number, milliseconds: number): void;
+  graph2ScreenCoords(x: number, y: number): { x: number; y: number };
+  d3Force(name: string, force: unknown): void;
+}
 
 interface Props {
   nodes: GraphNode[];
   edges: GraphEdge[];
   onNodeClick?: (node: GraphNode) => void;
   highlightedIds?: Set<string>;
-}
-
-// Match the multiverse 3D palette so an agent has the same colour in both views.
-const AGENT_PALETTE = [
-  "#8B5CF6", "#EC4899", "#06B6D4", "#10B981",
-  "#F59E0B", "#EF4444", "#3B82F6", "#84CC16",
-  "#F97316", "#A78BFA",
-];
-function agentColor(agentId: string | undefined | null): string {
-  if (!agentId) return "#6B7280";
-  let hash = 0;
-  for (let i = 0; i < agentId.length; i++) {
-    hash = (Math.imul(31, hash) + agentId.charCodeAt(i)) | 0;
-  }
-  return AGENT_PALETTE[Math.abs(hash) % AGENT_PALETTE.length];
+  /** What lies over the canvas at its sides. The graph is fitted into the rest. */
+  covered?: Inset;
+  /** What is shown, such as the knowledge base and the filters. When it changes, the graph is fitted again. */
+  shown?: string;
 }
 
 export default function GraphCanvas2D({
@@ -33,32 +34,35 @@ export default function GraphCanvas2D({
   edges,
   onNodeClick,
   highlightedIds = new Set(),
+  covered = NOTHING_COVERED,
+  shown = "",
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const namesRef = useRef<HTMLDivElement>(null);
+  const coveredRef = useRef(covered);
+  const fitRef = useRef(() => {});
+  // Everything stays in view until somebody moves it, and again when something else is shown.
+  const followRef = useRef(true);
+  // The canvas is made anew when a highlight changes. What was where, and what one looked at, stays.
+  const placesRef = useRef(new Map<string, { x: number; y: number }>());
+  const viewRef = useRef<Look | null>(null);
 
   const buildData = useCallback(() => ({
     nodes: nodes.map((n) => {
-      const isCore = n.type === "agent_core";
-      // CLUSTER nodes carry their original type in properties — use that for
-      // the palette lookup so each cluster sphere gets its type's colour.
-      const paletteType =
-        n.type === "CLUSTER"
-          ? (n.properties as { original_type?: string } | undefined)?.original_type ?? "OTHER"
-          : n.type;
-      const baseColor = isCore
-        ? agentColor(n.agent_id)
-        : (NODE_TYPE_COLORS[paletteType] ?? NODE_TYPE_COLORS.OTHER ?? "#6B7280");
       // agent_core gets a fixed, modest size — it's connected to every node in
       // its agent (via BELONGS_TO_AGENT) so the connection-count formula would
       // make it dwarf the canvas. Other nodes scale with their real connections,
       // capped so a single hub can't dominate.
       const connections = edges.filter((e) => e.source === n.id || e.target === n.id).length;
-      const size = isCore ? 10 : Math.min(5 + connections * 0.5, 16);
+      const size = (n.type as string) === "agent_core" ? 10 : Math.min(5 + connections * 0.5, 16);
+      const dimmed = highlightedIds.size > 0 && !highlightedIds.has(n.id);
       return {
         ...n,
-        __color: highlightedIds.size === 0 || highlightedIds.has(n.id)
-          ? baseColor
-          : "#1f2937",
+        ...placesRef.current.get(n.id),
+        fx: n.fx ?? undefined,
+        fy: n.fy ?? undefined,
+        __color: dimmed ? "#1f2937" : graphColor(n),
+        __dimmed: dimmed,
         __size: size,
       };
     }),
@@ -69,12 +73,29 @@ export default function GraphCanvas2D({
     })),
   }), [nodes, edges, highlightedIds]);
 
+  // A panel that opens covers a part of the graph.
+  useEffect(() => {
+    coveredRef.current = covered;
+    if (followRef.current) fitRef.current();
+  }, [covered]);
+
+  useEffect(() => {
+    followRef.current = true;
+    if (namesRef.current) delete namesRef.current.dataset.settled;
+  }, [shown]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let mounted = true;
     let drawn: ReturnType<typeof createRoot> | null = null;
+    let sizes: ResizeObserver | null = null;
+    const takeView = () => {
+      followRef.current = false;
+    };
+    container.addEventListener("pointerdown", takeView);
+    container.addEventListener("wheel", takeView, { passive: true });
 
     import("react-force-graph-2d").then((mod) => {
       if (!mounted || !container) return;
@@ -85,46 +106,91 @@ export default function GraphCanvas2D({
       container.appendChild(elem);
       const root = createRoot(elem);
       drawn = root;
+      const data = buildData();
+      const all: DrawnNode[] = data.nodes;
+      const names = namesRef.current && new NameLayer(namesRef.current);
+      let graph: View | null = null;
 
-      root.render(
+      const look = ({ x, y, zoom }: Look) => {
+        graph?.centerAt(x, y, 0);
+        graph?.zoom(zoom, 0);
+      };
+      const fit = () => {
+        const points = all.filter(hasPlace);
+        if (points.length > 0) look(flatFit(points, container.clientWidth, container.clientHeight, coveredRef.current));
+      };
+      fitRef.current = fit;
+      const afterFrame = () => {
+        if (!graph) return;
+        const view = graph;
+        const zoom = view.zoom();
+        viewRef.current = { ...view.centerAt(), zoom };
+        const seen: Placed[] = all.filter(hasPlace).map(({ id, type, label, x, y, __dimmed, __size }) => {
+          placesRef.current.set(id, { x, y });
+          return { id, type, label: __dimmed ? "" : label, radius: __size * zoom, ...view.graph2ScreenCoords(x, y) };
+        });
+        names?.draw(seen, container.clientWidth, container.clientHeight, coveredRef.current);
+      };
+      const taken = (found: View | null) => {
+        if (!found || graph === found) return;
+        graph = found;
+        graph.d3Force("gather", gather(0.12));
+        if (!followRef.current && viewRef.current) look(viewRef.current);
+      };
+
+      const draw = () => root.render(
         <ForceGraph2D
-          graphData={buildData()}
+          ref={taken as never}
+          graphData={data}
           width={container.clientWidth}
           height={container.clientHeight}
           backgroundColor="#0A0A0F"
-          nodeLabel={(n: any) => `${n.label} (${n.type})`}
-          nodeColor={(n: any) => n.__color}
-          nodeVal={(n: any) => n.__size}
+          nodeLabel={(n) => `${n.label} (${n.type})`}
+          nodeColor={(n) => n.__color}
+          nodeVal={(n) => n.__size}
           linkColor={() => "rgba(107,114,128,0.5)"}
           linkDirectionalArrowLength={4}
           linkDirectionalArrowRelPos={0.9}
-          linkLabel={(l: any) => l.relation}
-          onNodeClick={(n: any) => onNodeClick?.(n as GraphNode)}
-          nodeCanvasObject={(node: any, ctx: CanvasRenderingContext2D, scale: number) => {
+          linkLabel={(l) => l.relation}
+          onNodeClick={(n) => onNodeClick?.(n as unknown as GraphNode)}
+          onEngineTick={() => followRef.current && fit()}
+          onEngineStop={() => {
+            if (followRef.current) fit();
+            if (namesRef.current) namesRef.current.dataset.settled = "true";
+          }}
+          onRenderFramePost={afterFrame}
+          nodeCanvasObject={(node, ctx) => {
             ctx.beginPath();
-            ctx.arc(node.x, node.y, node.__size, 0, 2 * Math.PI);
+            ctx.arc(node.x ?? 0, node.y ?? 0, node.__size, 0, 2 * Math.PI);
             ctx.fillStyle = node.__color;
             ctx.fill();
-            if (scale >= 1.8) {
-              const fontSize = Math.max(10 / scale, 2);
-              ctx.font = `${fontSize}px Inter, sans-serif`;
-              ctx.fillStyle = "#e4e4e7";
-              ctx.textAlign = "center";
-              // Truncate so long FACT labels don't bleed sideways across the canvas.
-              ctx.fillText(truncate(node.label, 28), node.x, node.y + node.__size + fontSize + 1);
-            }
           }}
         />
       );
+      draw();
+      sizes = new ResizeObserver(() => {
+        draw();
+        if (followRef.current) fit();
+      });
+      sizes.observe(container);
     });
 
     return () => {
       mounted = false;
+      sizes?.disconnect();
+      container.removeEventListener("pointerdown", takeView);
+      container.removeEventListener("wheel", takeView);
       // Not while React is still rendering this component.
       const root = drawn;
       if (root) setTimeout(() => root.unmount(), 0);
     };
   }, [nodes, edges, highlightedIds]); // eslint-disable-line
 
-  return <div ref={containerRef} className="w-full h-full" />;
+  return (
+    <div className="relative w-full h-full">
+      <div ref={containerRef} className="w-full h-full" />
+      {/* Written for the eye. The same nodes are in the lists beside it. */}
+      <div ref={namesRef} aria-hidden data-testid="graph-names" className="graph-names" />
+    </div>
+  );
 }

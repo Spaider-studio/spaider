@@ -6,9 +6,12 @@ const made: { _destructor: ReturnType<typeof vi.fn> }[] = [];
 /** Every setting returns the graph again, as in the library. */
 function fakeGraph() {
   const graph: Record<string, unknown> = {
-    _destructor: vi.fn(), postProcessingComposer: () => null, d3Force: () => null, d3ReheatSimulation: reheat,
+    _destructor: vi.fn(), postProcessingComposer: () => null, d3ReheatSimulation: reheat,
+    d3Force: (_name: string, force?: unknown) => (force ? new Proxy(graph, handler) : null),
+    graphData: (data?: unknown) => (data ? new Proxy(graph, handler) : { nodes: [], links: [] }),
+    camera: () => ({ fov: 50, matrixWorld: { elements: [] }, projectionMatrix: { elements: [] } }),
   };
-  return new Proxy(graph, { get: (target, name) => (name in target ? target[name as string] : () => new Proxy(target, handler)) }) as never;
+  return new Proxy(graph, handler) as never;
 }
 const handler: ProxyHandler<Record<string, unknown>> = {
   get: (target, name) => (name in target ? target[name as string] : () => new Proxy(target, handler)),
@@ -20,7 +23,7 @@ vi.mock("3d-force-graph", () => ({
     return graph;
   },
 }));
-vi.mock("three", () => ({ Vector2: class {} }));
+vi.mock("three", () => ({ Vector2: class {}, Vector3: class {} }));
 vi.mock("three/examples/jsm/postprocessing/UnrealBloomPass.js", () => ({ UnrealBloomPass: class {} }));
 vi.mock("@/context/MemoryModeContext", () => ({ useMemoryMode: () => ({ memoryMode: "off" }) }));
 

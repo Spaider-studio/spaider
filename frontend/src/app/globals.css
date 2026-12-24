@@ -199,3 +199,21 @@ fieldset:disabled :is(button, select, input, textarea) {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* The names of the nodes, over the canvas. They move with it, and clicks go through to it. */
+.graph-names {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.graph-names span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: 11px/14px Inter, system-ui, sans-serif;
+  color: #e4e4e7;
+  text-shadow: 0 0 3px #050508, 0 0 3px #050508, 0 0 6px #050508;
+  white-space: nowrap;
+  user-select: none;
+}

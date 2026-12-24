@@ -99,3 +99,55 @@ test("someone who may not see everything starts with their own knowledge base", 
   await expect(page.getByRole("note")).toContainText("Only stewards of this knowledge base");
   await expect(page.getByText("Nobody has a role on this knowledge base yet.")).toHaveCount(0);
 });
+
+/** Two groups, and one node on its own, which used to drift out of the picture. */
+async function webshop(): Promise<string> {
+  const owner = rig().keys.owner;
+  const name = `webshop ${Date.now()}`;
+  const { agent } = await api<{ agent: { id: string } }>("POST", "/agents", owner, { name });
+  const things = [["Webshop", "PROJECT"], ["Meilisearch", "PRODUCT"], ["Fly.io", "PRODUCT"], ["Lea Brandt", "PERSON"], ["Newsletter", "CONCEPT"], ["Mira Koch", "PERSON"], ["Porto office", "LOCATION"]];
+  const facts: [string, string[]][] = [
+    ["The webshop uses Meilisearch.", ["Webshop", "Meilisearch"]], ["We deploy the webshop with Fly.io.", ["Webshop", "Fly.io"]],
+    ["Lea Brandt owns the webshop.", ["Lea Brandt", "Webshop"]], ["Mira Koch writes the newsletter.", ["Mira Koch", "Newsletter"]],
+  ];
+  await api("POST", "/ingest/graph", owner, {
+    agent_id: agent.id,
+    nodes: [
+      ...things.map(([label, type]) => ({ id: label, label, type, properties: {} })),
+      ...facts.map(([text]) => ({ id: text, label: text, description: text, type: "FACT", properties: {} })),
+    ],
+    edges: facts.flatMap(([text, about]) => about.map((thing) => ({ source_id: text, target_id: thing, relation: "MENTIONS", properties: {} }))),
+  });
+  return name;
+}
+
+for (const view of ["3D", "2D"]) {
+  test(`every node is in the free part of the picture, and things have names, in ${view}`, async ({ page }) => {
+    const name = await webshop();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await login(page, "owner");
+    await openStudio(page, name);
+    if (view === "2D") await page.getByRole("button", { name: "2D", exact: true }).click();
+    const names = page.getByTestId("graph-names");
+
+    // Not only once it has settled: it is never out of the picture.
+    await expect(names).toHaveAttribute("data-in-view", "11", { timeout: 20_000 });
+    await expect(names).toHaveAttribute("data-settled", "true", { timeout: 40_000 });
+    await expect(names).toHaveAttribute("data-in-view", "11");
+    expect((await names.locator("span").allInnerTexts()).sort()).toEqual(["Fly.io", "Lea Brandt", "Meilisearch", "Mira Koch", "Newsletter", "Porto office", "Webshop"]);
+    await expect(page.getByRole("list", { name: "Colors of the nodes" }).getByRole("listitem")).toHaveText(["Fact", "Person", "Product", "Concept", "Location", "Project"]);
+
+    // Whoever takes the camera keeps it.
+    const canvas = page.locator("canvas").first();
+    await canvas.hover({ position: { x: 700, y: 300 } });
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -300);
+    await expect(names).not.toHaveAttribute("data-in-view", "11");
+    await page.waitForTimeout(1500);
+    await expect(names).not.toHaveAttribute("data-in-view", "11");
+
+    // Something else to look at is fitted again.
+    await page.getByRole("button", { name: "FACT", exact: true }).click();
+    await expect(names).toHaveAttribute("data-nodes", "7");
+    await expect(names).toHaveAttribute("data-in-view", "7");
+  });
+}

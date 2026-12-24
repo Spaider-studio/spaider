@@ -12,6 +12,7 @@ export const NODE_TYPE_COLORS: Record<string, string> = {
   TEAM: "#2DD4BF",
   ROLE: "#FB923C",
   PROJECT: "#34D399",
+  FACT: "#8492A6",
   OTHER: "#6B7280",
 };
 
@@ -29,6 +30,7 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   TEAM: "Team",
   ROLE: "Role",
   PROJECT: "Project",
+  FACT: "Fact",
   OTHER: "Other",
 };
 

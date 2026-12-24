@@ -12,26 +12,7 @@ import { getMultiverseGraph } from "@/lib/api";
 import { useGraph } from "@/hooks/useGraph";
 import type { GraphNode, GraphEdge } from "@/lib/types";
 import { countKnowledge, totalKnowledge } from "@/lib/graphCounts";
-import { cn, formatCount } from "@/lib/utils";
-
-// ---------------------------------------------------------------------------
-// Agent colour palette — must match MultiverseCanvas
-// ---------------------------------------------------------------------------
-
-const AGENT_PALETTE = [
-  "#8B5CF6", "#EC4899", "#06B6D4", "#10B981",
-  "#F59E0B", "#EF4444", "#3B82F6", "#84CC16",
-  "#F97316", "#A78BFA",
-];
-
-function agentColor(agentId: string | undefined | null): string {
-  if (!agentId) return "#6B7280";
-  let hash = 0;
-  for (let i = 0; i < agentId.length; i++) {
-    hash = (Math.imul(31, hash) + agentId.charCodeAt(i)) | 0;
-  }
-  return AGENT_PALETTE[Math.abs(hash) % AGENT_PALETTE.length];
-}
+import { agentColor, cn, formatCount } from "@/lib/utils";
 
 /** "1,983 of 5,190", or just "1,983" if that is all. */
 const partOf = (part: number, all: number) =>

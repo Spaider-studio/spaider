@@ -9,6 +9,7 @@ import GraphCanvas2D from "@/components/studio/GraphCanvas2D";
 import IngestPanel from "@/components/studio/IngestPanel";
 import QueryPanel from "@/components/studio/QueryPanel";
 import FilterBar, { applyFilters, isFiltering, NO_FILTERS, typesOf, type Filters } from "@/components/studio/FilterBar";
+import GraphLegend from "@/components/studio/GraphLegend";
 import GraphStats from "@/components/studio/GraphStats";
 import PartNotice from "@/components/studio/PartNotice";
 import NodeDetailPanel from "@/components/studio/NodeDetailPanel";
@@ -19,22 +20,9 @@ import CommandPaletteHost from "@/components/layout/CommandPaletteHost";
 import type { Agent } from "@/lib/types";
 import { Layers, RefreshCw, Trash2, Box, Grid2X2, X, ChevronDown, Globe2 } from "lucide-react";
 import { countKnowledge } from "@/lib/graphCounts";
-import { cn, formatCount } from "@/lib/utils";
+import { agentColor, cn, formatCount } from "@/lib/utils";
 import type { GraphCluster, GraphClusterEdge, GraphEdge, GraphNode } from "@/lib/types";
 import { AUTO_CLUSTER_THRESHOLD, type GraphViewMode } from "@/hooks/useGraph";
-
-// ---------------------------------------------------------------------------
-// Deterministic agent colour (same hash as MultiverseCanvas)
-// ---------------------------------------------------------------------------
-const AGENT_PALETTE = [
-  "#3B82F6", "#8B5CF6", "#10B981", "#F59E0B", "#EF4444",
-  "#06B6D4", "#EC4899", "#F97316", "#84CC16", "#6366F1",
-];
-function agentColor(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0;
-  return AGENT_PALETTE[Math.abs(h) % AGENT_PALETTE.length];
-}
 
 // ---------------------------------------------------------------------------
 // AgentDropdown
@@ -333,6 +321,13 @@ export default function StudioPage() {
     : countKnowledge(displayNodes, displayEdges);
   const filteredOut = !showClusters && nodes.length > 0 && isFiltering(filters);
 
+  // The panels lie over the graph. It is fitted into what is left, and again when something else is shown.
+  const covered = useMemo(
+    () => ({ left: 285, right: detailOpen ? 320 : 0, top: 40, bottom: isTruncated && !showClusters ? 110 : 64 }),
+    [detailOpen, isTruncated, showClusters]
+  );
+  const shown = [agentId, showClusters, filters.search, ...filters.hiddenTypes].join("|");
+
   return (
     <div className="flex h-screen overflow-hidden bg-[#050508]">
       <Sidebar />
@@ -383,11 +378,13 @@ export default function StudioPage() {
               </div>
             </div>
           ) : is3D ? (
-            <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} />
+            <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} covered={covered} shown={shown} />
           ) : (
-            <GraphCanvas2D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} />
+            <GraphCanvas2D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} covered={covered} shown={shown} />
           )}
         </div>
+
+        <GraphLegend nodes={displayNodes} is3D={is3D} />
 
         {isTruncated && !showClusters && displayNodes.length > 0 && (
           <PartNotice

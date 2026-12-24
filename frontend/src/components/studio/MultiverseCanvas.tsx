@@ -8,6 +8,7 @@ import {
   useImperativeHandle,
 } from "react";
 import type { GraphNode, GraphEdge } from "@/lib/types";
+import { agentColor } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -39,28 +40,6 @@ export interface MultiverseCanvasHandle {
 // ---------------------------------------------------------------------------
 // Colour helpers
 // ---------------------------------------------------------------------------
-
-const AGENT_PALETTE = [
-  "#8B5CF6", // violet
-  "#EC4899", // pink
-  "#06B6D4", // cyan
-  "#10B981", // emerald
-  "#F59E0B", // amber
-  "#EF4444", // red
-  "#3B82F6", // blue
-  "#84CC16", // lime
-  "#F97316", // orange
-  "#A78BFA", // lavender
-];
-
-function agentColor(agentId: string | undefined | null): string {
-  if (!agentId) return "#6B7280";
-  let hash = 0;
-  for (let i = 0; i < agentId.length; i++) {
-    hash = (Math.imul(31, hash) + agentId.charCodeAt(i)) | 0;
-  }
-  return AGENT_PALETTE[Math.abs(hash) % AGENT_PALETTE.length];
-}
 
 function withOpacity(hex: string, opacity: number): string {
   const clamped = Math.min(1, Math.max(0, opacity));

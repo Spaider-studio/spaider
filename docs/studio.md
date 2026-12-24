@@ -40,6 +40,10 @@ If it does not work, the page says which of these it is:
 
 Serve the Studio over HTTPS if anyone but you uses it. The cookie is then only sent over HTTPS.
 
+## The graph
+
+**Neural Studio** shows the knowledge base you choose, in 3D or 2D. The names of up to 60 things are written next to them, the largest first, and the colors are explained at the bottom. A fact is a whole sentence, so it shows when you point at it or click it. Everything stays in view until you move the graph yourself, and is fitted again when you choose another knowledge base or filter.
+
 ## The first time
 
 An empty memory shows three steps: connect an agent, tell it one thing worth remembering, decide whether it is true. The page follows along and ticks each one off.

@@ -276,7 +276,9 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
                     <span className="[overflow-wrap:anywhere]">
                       {item.text}
                       <span className="block text-xs text-zinc-400">
-                        {item.conflicts && <span className="text-amber-300">Contradicts it. </span>}
+                        {item.conflicts && (
+                          <span className="text-amber-300">Contradicts it{item.written_at ? ", " : ""}</span>
+                        )}
                         {item.written_at && (
                           <>
                             written by {item.written_by ?? "someone unknown"}, <When at={item.written_at} />
