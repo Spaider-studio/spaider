@@ -67,7 +67,7 @@ function Account({ expanded }: { expanded: boolean }) {
         open={failed}
         onOpenChange={setFailed}
         title="Signing out did not work"
-        description="The server cannot be reached, so you may still be signed in on this browser. Try again once it is running."
+        description="The server did not confirm it, so you may still be signed in on this browser. Try again in a moment."
         confirmLabel="Try again"
         cancelLabel="Not now"
         variant="warning"
