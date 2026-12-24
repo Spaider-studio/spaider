@@ -55,6 +55,7 @@ from app.services.federation import FederationService, sources_param
 from app.services.finetune.service import serving_override
 from app.services.graph_service import GraphService
 from app.services.learning import node_clearance, parse_citations, record_exchange, strengthen_co_activation
+from app.services.recall_service import RecallQuery, RecallService
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,9 @@ _WRITE_KEYWORDS = re.compile(
 )
 
 _CACHE_TTL = 300              # 5 minutes
+NOTHING_STORED = "Nothing stored here is about this."
+_NOTES = 5
+_NOTE_CHARS = 600
 # Synaptic score below which nodes/edges are invisible in synaptic (v2) modes.
 # Configurable via settings.cognitive_forget_threshold; default preserves 0.3.
 _V2_FORGET_THRESHOLD = settings.cognitive_forget_threshold
@@ -385,7 +389,13 @@ class QueryResult:
         token_usage: Optional[dict[str, int]] = None,
         query_id: Optional[str] = None,
         citations: Optional[list[dict]] = None,
+        complete: Optional[bool] = None,
+        notes: Optional[list[str]] = None,
     ) -> None:
+        # Quick notes among the evidence. They are not nodes, so they are not in the subgraph.
+        self.notes = notes or []
+        # Whether everything that was asked is stored. None if it was not judged.
+        self.complete = complete
         self.query_id = query_id
         self.citations = citations or []
         self.question = question
@@ -588,6 +598,10 @@ class QueryService:
                     from_cache=True,
                     query_id=d.get("query_id"),
                     citations=d.get("citations"),
+                    confidence_score=d.get("confidence", 1.0),
+                    verifier_feedback=d.get("missing"),
+                    complete=d.get("complete"),
+                    notes=d.get("notes"),
                 )
         except Exception:
             pass
@@ -604,6 +618,10 @@ class QueryService:
                 "cypher": result.cypher,
                 "query_id": result.query_id,
                 "citations": result.citations,
+                "confidence": result.confidence_score,
+                "missing": result.verifier_feedback,
+                "complete": result.complete,
+                "notes": result.notes,
                 "subgraph": {
                     "nodes": [n.model_dump(exclude={"embedding"}) for n in result.subgraph.nodes],
                     "edges": [e.model_dump() for e in result.subgraph.edges],
@@ -617,6 +635,53 @@ class QueryService:
             )
         except Exception:
             pass
+
+    async def _what_fits(
+        self, questions: list[str], embeddings: list[list[float]], agent_id: str, clearance: int
+    ) -> Optional[list[dict]]:
+        """What is stored about one of these questions, by its words or its meaning. None if that is unknown.
+
+        The searches below always return something, however far away. A model that is handed unrelated
+        facts tends to use them, so it is not asked when nothing is close.
+        """
+        found: dict[str, dict] = {}
+        try:
+            for question, embedding in zip(questions, embeddings):
+
+                async def known(_text: str, embedding=embedding) -> list[float]:
+                    return embedding
+
+                hits = await RecallService(self._graph._driver, known).recall(RecallQuery(
+                    agent_id, text=question, limit=_NOTES, clearance=clearance, federated=True, meaning=True,
+                    min_relevance=settings.query_min_relevance, min_similarity=settings.query_min_similarity,
+                ))
+                found |= {hit["id"]: hit for hit in hits}
+            return list(found.values())
+        except Exception as exc:  # noqa: BLE001 — in doubt, the question is asked
+            logger.warning("Could not tell whether anything fits: %s", type(exc).__name__)
+            return None
+
+    @staticmethod
+    def _note_lines(fitting: Optional[list[dict]], context_nodes: list, source: str) -> list[str]:
+        """Quick notes as evidence. They are not in the graph until the sleep cycle has read them."""
+        lines = []
+        for note in fitting or []:
+            if note["type"] != "episode":
+                continue
+            context_nodes.append(SimpleNamespace(
+                id=note["id"], label=note["text"][:80], agent_id=note["agent_id"], clearance_level=1,
+                text=note["text"],
+            ))
+            written = (note["occurred_at"] or "")[:10]
+            lines.append(f"[n{len(context_nodes)}] [Source: {source}] - Note ({written}): {note['text'][:_NOTE_CHARS]}")
+        return lines
+
+    @staticmethod
+    def _nothing_stored(question: str) -> QueryResult:
+        return QueryResult(
+            question=question, answer=NOTHING_STORED, subgraph=GraphPayload(nodes=[], edges=[]),
+            confidence_score=0.0, complete=False,
+        )
 
     # ------------------------------------------------------------------
     # Per-agent memory mode (replaces the old global engine_version flag)
@@ -1447,6 +1512,9 @@ class QueryService:
             asyncio.gather(*[self._embedding.embed(sq) for sq in subqueries]),
             self._get_memory_mode(agent_id),
         )
+        fitting = await self._what_fits(subqueries, list(sq_embeddings), agent_id, agent_clearance)
+        if fitting == []:
+            return self._nothing_stored(question)
         # off -> classic retrieval; explicit/implicit -> synaptic (v2) retrieval.
         use_v2 = memory_mode != "off"
         # Hybrid seed retrieval per sub-question: dense vector search AND
@@ -1493,6 +1561,10 @@ class QueryService:
                 cited_order=context_nodes,
                 source_names=source_names,
             )
+
+        notes = self._note_lines(fitting, context_nodes, source_names.get(agent_id, agent_id))
+        if notes:
+            swarm_context = "\n".join([*notes, swarm_context])
 
         # Text-search fallback when vector index is empty
         if not seed_nodes:
@@ -1572,9 +1644,9 @@ class QueryService:
                         cumulative_edges[e.id] = e
 
             # ── Verify evidence sufficiency (Pydantic structured output) ─────
-            verify_context = self._build_context(
-                GraphPayload(nodes=list(cumulative_nodes.values()))
-            )
+            verify_context = "\n".join([
+                *notes, self._build_context(GraphPayload(nodes=list(cumulative_nodes.values())))
+            ])
             verifier_result = await self._verify_evidence(question, verify_context)
 
             if verifier_result.missing_information_categories:
@@ -1703,6 +1775,8 @@ class QueryService:
             verifier_feedback=all_feedback if all_feedback else None,
             query_id=query_id,
             citations=citations,
+            complete=verifier_result.is_sufficient if verifier_result else None,
+            notes=[hit["text"] for hit in fitting or [] if hit["type"] == "episode"],
         )
 
         self._learn_from_answer(agent_id, memory_mode, result, context_nodes)
@@ -1744,6 +1818,11 @@ class QueryService:
                 embedding=q_embedding, agent_id=agent_id, top_k=top_k or _DEFAULT_TOP_K
             ),
         )
+        fitting = await self._what_fits([question], [q_embedding], agent_id, agent_clearance)
+        if fitting == []:
+            yield NOTHING_STORED
+            yield {"type": "meta", "query_id": None, "citations": []}
+            return
         # off -> classic retrieval; explicit/implicit -> synaptic (v2) retrieval.
         use_v2 = memory_mode != "off"
 
@@ -1767,6 +1846,10 @@ class QueryService:
                 cited_order=context_nodes,
                 source_names=source_names,
             )
+
+        notes = self._note_lines(fitting, context_nodes, source_names.get(agent_id, agent_id))
+        if notes:
+            swarm_context = "\n".join([*notes, swarm_context])
 
         if not seed_nodes:
             seed_nodes = await self._graph.search_nodes(
@@ -2148,6 +2231,14 @@ class QueryService:
                 '{"is_sufficient": <bool>, "confidence": <float 0.0-1.0>, '
                 '"missing_information_categories": [<str>, ...], '
                 '"next_search_query": <str or null>}\n'
+                "Judge two things separately.\n"
+                "confidence: how clearly the context states something about what the question asks. "
+                "0.9-1.0 when a fact is plainly about it, ALSO when that fact answers only a part of the question; "
+                "about 0.5 when the facts are only loosely related; 0.0-0.2 when nothing is about it.\n"
+                "is_sufficient: true only when nothing that was asked is missing. A right fact that leaves "
+                "something open has a HIGH confidence and is_sufficient=false; name what is missing.\n"
+                'Example: asked "How do we deploy the shop?", the context says "We deploy the shop with Heroku." '
+                "That is right and on topic, so confidence 0.95, and the steps are missing, so is_sufficient=false.\n"
                 "Set next_search_query to a targeted query string only when is_sufficient is false."
             )
             user_content = (

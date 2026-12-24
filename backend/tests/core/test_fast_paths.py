@@ -290,8 +290,10 @@ async def test_queued_never_overwrites_a_finished_job(auth_world):
 
 async def test_job_status_is_limited_to_readers_of_the_kb(auth_world):
     first, second = await auth_world.create_kb(), await auth_world.create_kb()
-    await mark_job_queued("job-2", first["id"])
-    url = "/api/v1/ingest/jobs/job-2"
+    # Redis outlives a test run, and a job that is there already is not queued again.
+    job = f"job-{first['id']}"
+    await mark_job_queued(job, first["id"])
+    url = f"/api/v1/ingest/jobs/{job}"
     assert (await auth_world.client.get(url, headers=auth_world.headers(first["api_key"]))).json()["status"] == "queued"
     assert (await auth_world.client.get(url, headers=auth_world.headers(second["api_key"]))).status_code == 404
 

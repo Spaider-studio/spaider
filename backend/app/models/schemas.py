@@ -319,7 +319,7 @@ class VerifierResult(BaseModel):
     confidence: float = Field(
         ge=0.0,
         le=1.0,
-        description="Verifier's confidence that the retrieved context is sufficient (0–1).",
+        description="How clearly the context states something about what is asked, complete or not (0–1).",
     )
     missing_information_categories: list[str] = Field(
         default_factory=list,
@@ -376,7 +376,13 @@ class QueryResult(BaseModel):
         default=1.0,
         ge=0.0,
         le=1.0,
-        description="Verifier confidence score from the final iteration.",
+        description="How clearly the stored facts are about the question, also if they answer only a part of it. "
+        "0 when nothing stored is about it.",
+    )
+    complete: Optional[bool] = Field(
+        default=None,
+        description="False if something that was asked is not stored; `verifier_feedback` names it. "
+        "Null if it was not judged.",
     )
     verifier_feedback: Optional[list[str]] = Field(
         default=None,

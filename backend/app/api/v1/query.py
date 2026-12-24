@@ -140,7 +140,7 @@ async def query_nl(
     # Replay: record query start
     _fire_replay_event(
         workflow_id, request.agent_id, "query_received",
-        {"question_length": len(request.question)},
+        {"question_length": len(request.question), "actor_id": auth.id},
     )
 
     try:
@@ -223,6 +223,7 @@ async def query_nl(
             re_query_happened=getattr(svc_result, "re_query_happened", False),
             confidence_score=getattr(svc_result, "confidence_score", 1.0),
             verifier_feedback=getattr(svc_result, "verifier_feedback", None),
+            complete=getattr(svc_result, "complete", None),
             token_usage=token_usage,
         )
     except QueryDeadlineExceeded:

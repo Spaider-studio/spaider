@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.api.v1.reviews import HELD, hold
 from app.core.authorship import author_for
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
+from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.graph_service import get_graph_service
 from app.services.recall_service import RecallQuery, RecallService
@@ -72,6 +73,15 @@ class RecallBody(BaseModel):
     radius: float = Field(default=100.0, gt=0)
     federated: bool = False
     as_of: Optional[datetime] = None
+    min_relevance: Optional[float] = Field(
+        default=None, ge=0, le=1,
+        description="Leave out what covers less of the query than this. 0 returns the nearest, however far. "
+        "Default: `RECALL_MIN_RELEVANCE` (0.3).",
+    )
+    meaning: bool = Field(
+        default=False,
+        description="If the words fit poorly, compare by meaning as well. Costs one request to the embedding model.",
+    )
 
 
 def _driver():
@@ -122,10 +132,14 @@ async def list_episodes(
 
 @router.post("/recall")
 async def recall(body: RecallBody, auth: Principal = Depends(get_principal)):
-    """Search episodes and nodes. No LLM or embedding call, for sub-100 ms use."""
+    """Search what was said, for sub-100 ms use. No language model, and no embedding model unless `meaning` is set.
+
+    An empty list means that nothing stored fits. `score` is the share of the query that a hit covers.
+    Questions that were asked are not returned, unless `kinds` names them (`query`, `answer`).
+    """
     agent_id = resolve_kb(auth, body.agent_id)
     await authorize(auth, agent_id, Action.READ)
-    results = await RecallService(_driver()).recall(
+    results = await RecallService(_driver(), EmbeddingService().embed if body.meaning else None).recall(
         RecallQuery(
             agent_id=agent_id,
             text=body.query,
@@ -139,6 +153,8 @@ async def recall(body: RecallBody, auth: Principal = Depends(get_principal)):
             radius=body.radius,
             federated=body.federated,
             as_of=body.as_of,
+            min_relevance=body.min_relevance,
+            meaning=body.meaning,
         )
     )
     return {"agent_id": agent_id, "results": results}

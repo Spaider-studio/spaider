@@ -96,6 +96,18 @@ class Settings(BaseSettings):
     # Rate Limiting
     rate_limit_requests_per_minute: int = 600
 
+    # Recall leaves out what covers less of the question than this, by its words (0 to 1), and what is less similar
+    # than this by its meaning (cosine). 0.3 fits text-embedding-3-small; other embedding models differ.
+    recall_min_relevance: float = Field(default=0.3, ge=0.0, le=1.0)
+    recall_min_similarity: float = Field(default=0.3, ge=0.0, le=1.0)
+    # A question is only put to the language model if something stored comes this close. Lower than for recall,
+    # because the model can still say that the facts do not answer it.
+    query_min_relevance: float = Field(default=0.2, ge=0.0, le=1.0)
+    query_min_similarity: float = Field(default=0.25, ge=0.0, le=1.0)
+
+    # How long a browser stays signed in to the Studio.
+    studio_session_days: int = Field(default=7, ge=1, le=90)
+
     # Web origins that may call the API from a browser, comma separated. The
     # Studio reaches the API through its own proxy for most calls, but uploads,
     # exports and long LLM calls go to the API directly, and those need the

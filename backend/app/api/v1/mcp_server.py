@@ -71,8 +71,11 @@ import mcp.types as mcp_types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
+from app.config import settings
 from app.core.authorship import Author, author_for
 from app.core.authz import Action, Principal, authorize, resolve_token
+from app.core.relevance import Question
+from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
 from app.services.query_service import QueryService
@@ -128,9 +131,9 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.query",
             description=(
-                "Ask SpAIder a question. Searches the calling agent's "
-                "knowledge graph and returns an LLM-generated answer plus a "
-                "short summary of the supporting nodes."
+                "Ask SpAIder a question. Searches the calling agent's knowledge and returns "
+                "an answer with the facts it rests on. `Confidence` says how clearly these facts "
+                "are about the question, `Complete: no` that a part of it was never stored."
             ),
             inputSchema={
                 "type": "object",
@@ -169,13 +172,11 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.ingest_fact",
             description=(
-                "Write a fact into the calling agent's knowledge graph. "
-                "The text is run through the standard extraction pipeline "
-                "(LLM extraction -> entity resolution -> Neo4j MERGE) just "
-                "like POST /api/v1/ingest/sync. Use this at session end to "
-                "record lessons learned, user preferences, project state — "
-                "anything you want a future session to recall via "
-                "`spaider.query` or `spaider.list_recent`."
+                "Store a fact for future sessions and for everyone who shares this memory: a "
+                "decision, a preference, how something is done. Keep the user's words. Add only what "
+                "a reader without this conversation needs to understand it, and nothing you were not "
+                "told: no guesses about which project it belongs to. Leave out local paths, session "
+                "details, secrets, and SpAIder itself, unless the fact is about SpAIder."
             ),
             inputSchema={
                 "type": "object",
@@ -183,8 +184,9 @@ async def list_tools() -> list[mcp_types.Tool]:
                     "text": {
                         "type": "string",
                         "description": (
-                            "The fact to ingest. Plain natural language is "
-                            "fine; the extractor will produce nodes and edges."
+                            "One or two plain sentences, as close to what was said as "
+                            "possible. Said: 'we deploy the shop with Heroku'. Store: 'We "
+                            "deploy the shop with Heroku.'"
                         ),
                     },
                     "source": {
@@ -209,13 +211,11 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.feedback",
             description=(
-                "Apply Hebbian feedback to the calling agent's knowledge "
-                "graph based on whether a recent retrieval helped. Wraps "
-                "POST /api/v1/system/feedback synchronously — by the time "
-                "this tool returns, every RELATION edge between the named "
-                "nodes has had its `utility_weight` nudged ±0.1 (capped to "
-                "[0.1, 2.0]). Use after `spaider.query` when you can "
-                "confidently judge the outcome."
+                "Say whether facts from `spaider.query` were right. `success: true` when they "
+                "were right and about the question, also if they answered only a part of it. "
+                "`success: false` only when a fact is wrong, outdated or misleading: that makes "
+                "it weaker for everyone and teaches a lesson from it. Something missing is not a "
+                "failure. When in doubt, do not call this."
             ),
             inputSchema={
                 "type": "object",
@@ -233,10 +233,8 @@ async def list_tools() -> list[mcp_types.Tool]:
                     "success": {
                         "type": "boolean",
                         "description": (
-                            "True if the retrieved nodes shaped a useful "
-                            "answer; False if they led the model astray. "
-                            "Do NOT call with a fabricated value when "
-                            "uncertain — just skip the feedback call."
+                            "True: right and on topic, complete or not. False: wrong, "
+                            "outdated or misleading. Not for incomplete answers."
                         ),
                     },
                     "rationale": {
@@ -270,8 +268,9 @@ async def list_tools() -> list[mcp_types.Tool]:
         mcp_types.Tool(
             name="spaider.recall",
             description=(
-                "Search memory with no LLM call and return matching episodes and "
-                "nodes. Faster and cheaper than spaider.query; gives raw memories, not an answer."
+                "Search what was said, without a language model. Faster and cheaper than "
+                "spaider.query; returns the statements themselves, not an answer. Says so when "
+                "nothing stored fits."
             ),
             inputSchema={
                 "type": "object",
@@ -311,6 +310,24 @@ async def list_tools() -> list[mcp_types.Tool]:
             inputSchema={"type": "object", "properties": {}},
         ),
     ]
+
+
+_NOTHING_FITS = (
+    "Nothing stored here fits this. That is an answer: do not search again in other words more than once, "
+    "and do not guess what the memory might hold."
+)
+
+
+def _facts_behind(question: str, result, *, nearest: bool, limit: int = 8) -> list:
+    """The facts an answer rests on: those it cites, then others that are about the question."""
+    facts = [n for n in (result.subgraph.nodes if result.subgraph else []) if n.type == "FACT" and n.description]
+    cited = {item.get("node_id") for item in getattr(result, "citations", None) or []}
+    asked = Question(question, [n.description for n in facts])
+    scored = [(n.id in cited, asked.covered_by(n.description), n) for n in facts]
+    fitting = [item for item in scored if item[0] or item[1] >= settings.recall_min_relevance]
+    fitting.sort(key=lambda item: item[:2], reverse=True)
+    # The words may differ from the question's. Then the first ones say more than none.
+    return [n for *_, n in (fitting or (scored[:3] if nearest else []))][:limit]
 
 
 async def _hold(agent_id: str, author: Author, draft: Draft) -> list[mcp_types.TextContent]:
@@ -397,12 +414,16 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         )
         nodes = result.subgraph.nodes if result.subgraph else []
 
-        # Split the subgraph by node type. FACT nodes carry the
-        # original ingested text in `description`; surface them verbatim so
-        # the calling model has raw facts to synthesise from, not just the
-        # secondary entity-name list. Other types stay in the entity summary.
-        fact_nodes = [n for n in nodes if n.type == "FACT" and n.description]
-        entity_nodes = [n for n in nodes if n.type != "FACT"]
+        # FACT nodes carry what was said, word for word. The subgraph also holds their
+        # neighbours, so only facts that the answer cites or that are about the question are shown.
+        notes = list(getattr(result, "notes", None) or [])
+        fact_nodes = _facts_behind(question, result, nearest=not notes)
+        shown = {n.id for n in fact_nodes}
+        linked = {
+            end for edge in (result.subgraph.edges if result.subgraph else [])
+            for end in (edge.source_id, edge.target_id) if shown & {edge.source_id, edge.target_id}
+        }
+        entity_nodes = [n for n in nodes if n.type != "FACT" and (n.id in linked or not shown)]
 
         # Lead with the bare answer span for factoid questions so a caller
         # answering "in as few words as possible" echoes it verbatim instead of
@@ -418,15 +439,18 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             f"Iterations: {result.iterations_used}  |  "
             f"From cache: {result.from_cache}"
         )
+        if nodes and getattr(result, "complete", None) is False:
+            missing = ", ".join(dict.fromkeys(result.verifier_feedback or []))
+            sections.append(
+                "Complete: no. What is stored is above; the rest was never stored"
+                + (f" ({missing})" if missing else "") + ". That does not make these facts wrong."
+            )
 
-        if fact_nodes:
+        if fact_nodes or notes:
             # Cap the per-fact preview so a single huge ingest can't blow
             # past the model's context. 600 chars ≈ 150 tokens, plenty for
             # the facts we ingest in `spaider.ingest_fact` (capped at 50k).
-            fact_lines = [
-                f"- {(n.description or '').strip()[:600]}"
-                for n in fact_nodes[:8]
-            ]
+            fact_lines = [f"- {text.strip()[:600]}" for text in [*notes, *(n.description for n in fact_nodes)]]
             sections.append("Top supporting facts:\n" + "\n".join(fact_lines))
 
         entity_summary = ", ".join(
@@ -438,9 +462,9 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # caller (e.g. the benchmark runner) echo these node IDs back to
         # /api/v1/feedback so Hebbian utility_weight updates fire on every
         # successful query. Strictly additive — clients ignoring this line
-        # behave exactly as before. ID list capped at the 50 most relevant
-        # so the trailer can't bloat the response on huge subgraphs.
-        node_ids = [n.id for n in nodes if getattr(n, "id", None)][:50]
+        # behave exactly as before. Only the facts above and what they are linked to: a
+        # verdict on this answer must not reach facts that had no part in it.
+        node_ids = [n.id for n in [*fact_nodes, *entity_nodes] if getattr(n, "id", None)][:50]
         if node_ids:
             sections.append("Node IDs (for feedback): " + ", ".join(node_ids))
 
@@ -480,15 +504,18 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         text = arguments.get("query")
         if not isinstance(text, str) or not text.strip():
             raise ValueError("`query` is required and must be a non-empty string")
-        results = await RecallService(_get_graph_service()._driver).recall(
+        results = await RecallService(_get_graph_service()._driver, EmbeddingService().embed).recall(
             RecallQuery(
                 agent_id=agent_id,
                 text=text,
                 limit=min(int(arguments.get("limit") or 10), 100),
                 clearance=principal.clearance_level,
                 federated=bool(arguments.get("federated")),
+                meaning=True,
             )
         )
+        if not results:
+            return [mcp_types.TextContent(type="text", text=_NOTHING_FITS)]
         return [mcp_types.TextContent(type="text", text=json.dumps(results, default=str))]
 
     if name == "spaider.sleep_report":
@@ -774,8 +801,10 @@ SERVER_INSTRUCTIONS = (
     "SpAIder is durable memory across sessions.\n"
     "- Before work that may depend on earlier sessions: spaider.recall (fast, no LLM) or spaider.query "
     "(an answer with sources).\n"
-    "- While you work: spaider.remember for a quick note, spaider.ingest_fact for a durable, non-obvious fact.\n"
-    "- After you use retrieved facts, say whether they helped: spaider.feedback(used_node_ids, success).\n"
+    "- While you work: spaider.remember for a quick note, spaider.ingest_fact for a durable, non-obvious fact. "
+    "Keep the user's words; no local paths, no secrets.\n"
+    "- If a retrieved fact is wrong or outdated, say so: spaider.feedback(used_node_ids, success=false). A right but "
+    "incomplete answer is not a failure.\n"
     "- Skip memory for trivial one-off requests. If a tool fails, carry on without it and say so once."
 )
 

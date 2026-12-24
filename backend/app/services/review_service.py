@@ -42,6 +42,7 @@ from app.models.schemas import GraphPayload
 from app.services.audit_store import AuditStore
 from app.services.changes import undo
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
+from app.services.identity_service import IdentityService
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.retirement import ERASE_PROPOSAL, REMOVED, fact_label, reopen_summaries, repeats, without
 from app.services.supersession import edge_text, retire, whole_sentences
@@ -482,11 +483,7 @@ class ReviewService:
         }
 
     async def _names(self, ids: list[Optional[str]]) -> dict[str, str]:
-        rows = await _rows(
-            self._driver, "MATCH (p:Principal) WHERE p.id IN $ids RETURN p.id AS id, p.name AS name",
-            ids=[item for item in ids if item],
-        )
-        return {row["id"]: row["name"] for row in rows if row["name"]}
+        return await IdentityService(self._driver).names(ids)
 
     async def _answer(self, principal: Principal, proposal: dict, decides: bool = True) -> dict:
         """A single proposal, as the caller may see and use it."""
@@ -567,10 +564,12 @@ class ReviewService:
         for sentence in _sentences(wording)[:_RELATED_MAX_SENTENCES]:
             vector = hash_embed(sentence)
             hits = await recall.recall(
-                RecallQuery(proposal["agent_id"], text=sentence, limit=20, clearance=principal.clearance_level)
+                RecallQuery(
+                    proposal["agent_id"], text=sentence, limit=20, clearance=principal.clearance_level, min_relevance=0,
+                )
             )
             for hit in hits:
-                stated = hit["type"] == "episode" and hit["kind"] not in ("query", "answer", "compaction")
+                stated = hit["type"] == "episode" and hit["kind"] != "compaction"
                 if not (stated or hit.get("kind") == "FACT"):
                     continue
                 for candidate in _sentences(hit["text"] or ""):
