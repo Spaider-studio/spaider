@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hashlib
 import json
 import logging
 import re
@@ -53,8 +54,8 @@ from app.core.vector_index import window_was_full
 from app.lib.litellm_retry import acompletion_with_retry
 from app.services.audit_store import AuditStore
 from app.services.changes import RETIRE, ChangeLog
-from app.services.replacing import have_words_in_common, is_simple, may_concern, telling_words
-from app.services.retirement import Statement, is_one_sentence, retire_statement
+from app.services.replacing import is_simple, may_outdate, says_it_changed, stands_alone, telling_words
+from app.services.retirement import Statement, is_one_sentence, retire_statement, sentences_of
 from app.services.wording import leaves_no_doubt, states
 
 logger = logging.getLogger(__name__)
@@ -174,6 +175,7 @@ RETURN f.id AS fact_id, f.description AS text, f.id AS edge_id, collect(DISTINCT
 # Read from the database by a rough comparison of the wording, before the exact one.
 _POOL = 50
 _LONGEST_FACT = 500
+_LONGEST_TEXT = 20_000
 
 _RETIRE_EDGES = """
 UNWIND $ids AS edge_id
@@ -229,6 +231,35 @@ class _New:
     about: list[str]
 
 
+@dataclass
+class _Question:
+    """What a person will be asked about one new sentence."""
+
+    new: _New
+    sentence: str
+    disputed: list[dict]
+    unsure: bool  # the author could have retired all of these
+    also_new: list[str] = field(default_factory=list)
+
+    def takes_in(self, other: "_Question") -> bool:
+        """Join ``other``, if it is a piece of the same sentence that asks the same.
+
+        A sentence that puts two different things out of date still leads to two questions, because one of them
+        may be right and the other one not.
+        """
+        old = {frozenset(_words(item["text"])) for item in self.disputed}
+        asks_the_same = other.new.text.strip(" .!") in self.new.text or any(
+            frozenset(_words(item["text"])) in old for item in other.disputed
+        )
+        if self.sentence != other.sentence or not asks_the_same:
+            return False
+        known = {item["edge_id"] for item in self.disputed}
+        self.disputed += [item for item in other.disputed if item["edge_id"] not in known]
+        self.unsure = self.unsure and other.unsure
+        self.also_new.append(other.new.edge_id)
+        return True
+
+
 def is_comparable(text: Optional[str]) -> bool:
     """Whether a FACT says one thing. A longer text must not go out of date as a whole."""
     return bool(text) and len(text) <= _LONGEST_FACT and is_one_sentence(text)
@@ -249,8 +280,22 @@ class Sentence:
         return min(self.edge_ids)
 
 
+def _sentence_of(text: str, quote: str) -> Optional[str]:
+    """The sentence of ``text`` that a model quoted, in full or in part, or put in its own words."""
+    if is_one_sentence(text):
+        return text.strip()
+    words, best, most = _words(quote), None, 0.0
+    for sentence in sentences_of(text):
+        if quote and quote.strip().rstrip(".!") in sentence:
+            return sentence
+        shared = len(words & _words(sentence)) / max(len(words), 1)
+        if shared > most:
+            best, most = sentence, shared
+    return best if most > 0.5 else None
+
+
 async def whole_sentences(driver, agent_id: str, edge_ids: list[str]) -> dict[str, Sentence]:
-    """The sentence each of these relations came from, if that is all the text says.
+    """The sentence each of these relations came from, if that is all it says.
 
     From "Tom Beck replaced Ana Roth as CEO of Zephyr" a model makes two relations,
     and quotes a part of it for each, or its own words. It is still one statement:
@@ -264,26 +309,35 @@ async def whole_sentences(driver, agent_id: str, edge_ids: list[str]) -> dict[st
             MATCH ()-[r:RELATION {id: id, agent_id: $aid}]->()
             WHERE r.relation <> 'MENTIONS' AND size(r.episode_ids) = 1
             MATCH (e:Episode {id: r.episode_ids[0]}) WHERE size(e.content) <= $longest
-            RETURN id, e.id AS episode, e.content AS text, coalesce(r.recorded_at, r.created_at) AS at
+            RETURN id, e.id AS episode, e.content AS text, coalesce(r.recorded_at, r.created_at) AS at,
+                   r.properties AS props
             """,
-            ids=edge_ids, aid=agent_id, longest=_LONGEST_FACT,
+            ids=edge_ids, aid=agent_id, longest=_LONGEST_TEXT,
         )).data()
-        rows = [row for row in rows if is_comparable(row["text"]) and (states(row["text"]) or is_simple(row["text"]))]
-        if not rows:
+
+        def key(row: dict) -> Optional[tuple]:
+            sentence = _sentence_of(row["text"], edge_text(row["props"], "", "", ""))
+            says_one_thing = sentence and is_comparable(sentence) and (states(sentence) or is_simple(sentence))
+            return (row["episode"], row["at"], sentence) if says_one_thing else None
+
+        texts = {row["episode"]: row["text"] for row in rows}
+        whole = {row["id"]: place for row in rows if (place := key(row))}
+        if not whole:
             return {}
-        found = {(row["episode"], row["at"]): Sentence(row["text"]) for row in rows}
+        found = {place: Sentence(place[2]) for place in whole.values()}
         parts = await (await session.run(
             """
             MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'}) WHERE f.episode_id IN $episodes
             MATCH (f)-[:RELATION {relation: 'MENTIONS'}]->(:SpaiderNode)-[r:RELATION {agent_id: $aid}]-()
             WHERE r.relation <> 'MENTIONS' AND r.episode_ids = [f.episode_id]
             RETURN DISTINCT f.episode_id AS episode, r.id AS id, coalesce(r.superseded, false) AS gone,
-                   coalesce(r.recorded_at, r.created_at) AS at, [startNode(r).id, endNode(r).id] AS ends
+                   coalesce(r.recorded_at, r.created_at) AS at, [startNode(r).id, endNode(r).id] AS ends,
+                   r.properties AS props
             """,
-            episodes=[episode for episode, _ in found], aid=agent_id,
+            episodes=list(texts), aid=agent_id,
         )).data()
     for part in parts:
-        sentence = found.get((part["episode"], part["at"]))
+        sentence = found.get(key({**part, "text": texts[part["episode"]]}) or ())
         if sentence is None:
             continue
         sentence.edge_ids.append(part["id"])
@@ -291,8 +345,7 @@ async def whole_sentences(driver, agent_id: str, edge_ids: list[str]) -> dict[st
         if not part["gone"]:
             sentence.current.append(part["id"])
     # Written without a FACT, the parts cannot be found, and the quote has to do.
-    whole = {row["id"]: found[row["episode"], row["at"]] for row in rows}
-    return {edge_id: sentence for edge_id, sentence in whole.items() if edge_id in sentence.edge_ids}
+    return {edge_id: found[place] for edge_id, place in whole.items() if edge_id in found[place].edge_ids}
 
 
 def _words(text: str) -> set[str]:
@@ -335,11 +388,13 @@ async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]
         facts = await (await session.run(_FACT_CANDIDATES, **scope)).data()
         alike = await _alike(session, new, scope, things)
 
+    changed = says_it_changed(new.text)
+
     def same_subject(text: str) -> bool:
-        if subject is None:
-            return may_concern(new.text, text)
         stated = states(text)
-        return stated is not None and stated.about_the_same(subject)
+        if subject is not None and stated is not None:
+            return stated.about_the_same(subject)
+        return may_outdate(new.text, text)
 
     sentences = await whole_sentences(
         driver, agent_id, [*(row["edge_id"] for row in edges), *(row["relation"] for row in alike if row["relation"])]
@@ -366,19 +421,22 @@ async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]
         if is_comparable(row["text"]) and words not in said and (sentence is None or sentence.edge_id not in taken):
             said.add(words)
             found.append({**row, "edge_id": sentence.edge_id} if sentence else row)
-    # A small model may call everything outdated that it is shown, so nothing is shown that has neither the
-    # thing nor any other word that matters in common with the new statement, nor means something close.
-    found = [
-        item for item in found
-        if item.get("near") or have_words_in_common(
-            new.text, " ".join(filter(None, [item["text"], item.get("subj"), item.get("obj")]))
-        )
-    ]
+    # A small model may call everything outdated that it is shown, so it is shown only what may be: the same in
+    # other words only if the new statement says that something changed. A sentence that was written several times
+    # is shown once, and all of its copies go the same way.
+    fitting: dict[frozenset, dict] = {}
+    for item in found:
+        words = frozenset(_words(item["text"]))
+        near = item.get("near") and changed and stands_alone(item["text"]) and words != frozenset(_words(new.text))
+        if near or same_subject(item["text"]):
+            fitting.setdefault(words, {**item, "copies": []})["copies"].append(item)
+    found = list(fitting.values())
     found.sort(
         key=lambda item: (same_subject(item["text"]), len(_words(item["text"]) & _words(new.text))), reverse=True
     )
+    new = {"new_at": written["at"], "new_episode_ids": written["episodes"]}
     return [
-        {**item, "new_at": written["at"], "new_episode_ids": written["episodes"]}
+        {**item, **new, "copies": [{**copy, **new} for copy in item["copies"]]}
         for item in found[: settings.supersession_max_candidates]
     ]
 
@@ -555,22 +613,25 @@ async def retire(
     logger.info("supersession: new edge %s superseded %d prior fact(s)", new_id, len(outdated))
 
 
-async def _dispute(
-    driver, agent_id: str, new_id: str, disputed: list[dict], author: Optional[Author], *, unsure: bool
-) -> None:
-    """Leave the contradiction to a person. ``unsure`` if the author could have retired all of these."""
+async def _dispute(driver, agent_id: str, question: _Question, disputed: list[dict], author: Optional[Author]) -> None:
+    """Leave the contradiction to a person."""
     from app.services.review_service import open_dispute
 
     edge_ids = [item["edge_id"] for item in disputed]
     author_id = author.id if author else None
+    # The same sentence, written once more, is not another question.
+    said = hashlib.sha256(" ".join(sorted(_words(question.new.text))).encode()).hexdigest()
+    async with kb_write_lock(agent_id):
+        new_id = await open_dispute(
+            driver, agent_id, question.new.edge_id, edge_ids, author, max(int(item["clearance"]) for item in disputed),
+            unsure=question.unsure, said=said, also_new=question.also_new,
+        )
     async with driver.session() as session:
         for cypher in MARK_DISPUTED:
             await session.run(
                 cypher, ids=edge_ids, new_id=new_id, aid=agent_id, author=author_id,
                 now=datetime.now(timezone.utc).isoformat(),
             )
-    clearance = max(int(item["clearance"]) for item in disputed)
-    await open_dispute(driver, agent_id, new_id, edge_ids, author, clearance, unsure=unsure)
     # Ids only: the audit log is read by people who may not read the knowledge.
     await AuditStore(driver).record_event(
         workflow_id=f"dispute:{new_id}",
@@ -587,19 +648,24 @@ async def supersedes(driver, agent_id: str) -> bool:
         async with driver.session() as session:
             res = await session.run(
                 "MATCH (a:SystemAgent {agent_id: $aid}) RETURN coalesce(a.supersede, $d) AS s",
-                aid=agent_id, d=settings.default_supersession,
+                aid=agent_id, d=bool(settings.default_supersession),
             )
             rec = await res.single()
-        return bool(rec["s"]) if rec else settings.default_supersession
+        return bool(rec["s"]) if rec else bool(settings.default_supersession)
     except Exception:  # noqa: BLE001
-        return settings.default_supersession
+        return bool(settings.default_supersession)
 
 
 async def _by_sentence(driver, agent_id: str, statements: list[_New]) -> list[_New]:
     """Put together what a model cut from one sentence."""
     sentences = await whole_sentences(driver, agent_id, [new.edge_id for new in statements]) if statements else {}
-    whole = {item.edge_id: _New(item.edge_id, item.text, sorted(item.about)) for item in sentences.values()}
-    return [*whole.values(), *(new for new in statements if new.edge_id not in sentences)]
+    whole = [_New(item.edge_id, item.text, sorted(item.about)) for item in sentences.values()]
+    said: dict[str, _New] = {}
+    for new in (*whole, *(new for new in statements if new.edge_id not in sentences)):
+        # A piece such as "working out of the Porto office" says nothing about anyone by itself.
+        if stands_alone(new.text):
+            said.setdefault(" ".join(sorted(_words(new.text))), new)
+    return list(said.values())
 
 
 async def resolve_supersession(driver, agent_id: str, resolved_payload, *, approved: bool = False) -> int:
@@ -619,17 +685,16 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
 
     # Collect the knowledge edges worth checking (skip MENTIONS + text-less).
     statements: list[_New] = []
-    related = False
     for edge in getattr(resolved_payload, "edges", []) or []:
         rel = getattr(edge, "relation", None)
         src = getattr(edge, "source_id", None)
         tgt = getattr(edge, "target_id", None)
         if not (rel and src and tgt) or rel == "MENTIONS":
             continue
-        related = True
-        new_text = edge_text(getattr(edge, "properties", None) or {}, "", "", rel)
-        if new_text:
-            statements.append(_New(edge.id, new_text, [src, tgt]))
+        # Without a quote there is no sentence to compare, unless the text it came from is one. "WORKS_AT" alone
+        # would look like every other relation of that kind.
+        quote = edge_text(getattr(edge, "properties", None) or {}, "", "", "")
+        statements.append(_New(edge.id, quote, [src, tgt]))
     checked = [new.edge_id for new in statements]
     try:
         statements = await _by_sentence(driver, agent_id, statements)
@@ -637,7 +702,8 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
         logger.warning("supersession could not read the new relations: %s", type(exc).__name__)
         return 0
     facts = [node.id for node in getattr(resolved_payload, "nodes", None) or [] if node.type == "FACT"]
-    if facts and not related:
+    if facts and not statements:
+        # No name was recognised, or no relation says enough to be compared.
         try:
             async with driver.session() as session:
                 rows = await (await session.run(_NEW_FACTS, aid=agent_id, ids=facts)).data()
@@ -645,7 +711,7 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
             logger.warning("supersession could not read new facts: %s", type(exc).__name__)
             return 0
         statements = [_New(row["edge_id"], row["text"], row["about"]) for row in rows if is_comparable(row["text"])]
-        checked = [new.edge_id for new in statements]
+        checked += [new.edge_id for new in statements]
     if not statements and not facts:
         return 0
 
@@ -683,32 +749,51 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
         async with llm_slots:
             return await call
 
-    async def _process(new: _New) -> int:
+    async def _outdated_by(new: _New) -> tuple[_New, list[dict], dict[str, str]]:
         try:
             candidates = await _candidates(driver, agent_id, new, author)
             if not candidates:
-                return 0
+                return new, [], {}
             superseded_ids = await _limited(_judge(new.text, candidates))
-            outdated = [c for c in candidates if c["edge_id"] in superseded_ids]
-            allowed = [c for c in outdated if may_change(author, c["written_by"])]
-            texts = await _as_written(driver, agent_id, allowed) if allowed else {}
+            outdated = [copy for c in candidates if c["edge_id"] in superseded_ids for copy in c["copies"]]
+            return new, outdated, await _as_written(driver, agent_id, outdated) if outdated else {}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("supersession pass failed for edge %s: %s", new.edge_id, exc)
+            failures.append(type(exc).__name__)
+            return new, [], {}
+
+    judged = [one for one in await asyncio.gather(*[_outdated_by(new) for new in statements]) if one[1]]
+    # A model quotes one sentence in several pieces. The longest speaks for the others.
+    judged.sort(key=lambda one: len(one[0].text), reverse=True)
+    gone: set[str] = set()
+    questions: list[_Question] = []
+    for new, outdated, texts in judged:
+        try:
+            left = [c for c in outdated if c["edge_id"] not in gone]
+            allowed = [c for c in left if may_change(author, c["written_by"])]
             retired = [c for c in allowed if _is_settled(new.text, c, texts)]
-            disputed = [c for c in outdated if c not in retired]
-            if disputed:
-                await _dispute(
-                    driver, agent_id, new.edge_id, disputed, author, unsure=all(c in allowed for c in disputed)
-                )
             if retired:
                 decision = None if approved else await record_replacement(
                     driver, agent_id, new.edge_id, new.text, retired, author
                 )
                 await retire(driver, agent_id, new.edge_id, retired, author, decision=decision)
-            return len(retired)
+                gone |= {c["edge_id"] for c in retired}
+            if disputed := [c for c in left if c not in retired]:
+                source = " ".join(texts.get(episode, "") for episode in disputed[0]["new_episode_ids"])
+                question = _Question(
+                    new, _sentence_of(source, new.text) or new.text, disputed, all(c in allowed for c in disputed)
+                )
+                if not any(earlier.takes_in(question) for earlier in questions):
+                    questions.append(question)
         except Exception as exc:  # noqa: BLE001
             logger.warning("supersession pass failed for edge %s: %s", new.edge_id, exc)
             failures.append(type(exc).__name__)
-            return 0
-
-    counts = await asyncio.gather(*[_process(new) for new in statements])
+    for question in questions:
+        try:
+            if disputed := [c for c in question.disputed if c["edge_id"] not in gone]:
+                await _dispute(driver, agent_id, question, disputed, author)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("supersession could not ask about edge %s: %s", question.new.edge_id, exc)
+            failures.append(type(exc).__name__)
     await _mark_checked()
-    return sum(counts)
+    return len(gone)

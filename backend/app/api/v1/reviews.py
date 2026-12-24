@@ -111,11 +111,14 @@ async def write_review_mode(
     """
     Whose new statements wait for approval: nobody's (`off`), those of writers
     without edit rights (`contributors`), or `everyone`'s. Stewards only.
+
+    In a knowledge base made with 0.7 or later, "Supersede updates" is on while reviews are, until somebody sets it.
+    `supersede` says whether it is on now.
     """
     agent_id = _kb(auth, agent_id)
     await authorize(auth, agent_id, Action.MANAGE)
-    await set_review_mode(get_graph_service()._driver, agent_id, body.mode, auth.id)
-    return {"agent_id": agent_id, "mode": body.mode.value}
+    supersede = await set_review_mode(get_graph_service()._driver, agent_id, body.mode, auth.id)
+    return {"agent_id": agent_id, "mode": body.mode.value, "supersede": supersede}
 
 
 class StillTrueSettings(BaseModel):

@@ -165,11 +165,13 @@ async def create_agent(
             await _session.run(
                 "MATCH (a:SystemAgent {agent_id: $aid}) "
                 "SET a.memory_mode = $mode, "
-                "    a.consolidation_interval_hours = $interval, a.supersede = $supersede",
+                "    a.consolidation_interval_hours = $interval, a.supersede = $supersede, "
+                "    a.supersede_with_reviews = $with_reviews",
                 aid=agent.id,
                 mode=settings.default_memory_mode,
                 interval=settings.default_consolidation_interval_hours,
-                supersede=settings.default_supersession,
+                supersede=bool(settings.default_supersession),
+                with_reviews=settings.default_supersession is None or None,
             )
         await _attach_to_org(auth, agent.id)
         raw_key = await _issue_kb_key(auth, agent, request.key_role.value)
@@ -437,10 +439,10 @@ async def get_supersession(agent_id: str, auth: Principal = Depends(get_principa
                 "MATCH (a:SystemAgent {agent_id: $aid}) "
                 "RETURN coalesce(a.supersede, $d) AS supersede",
                 aid=agent_id,
-                d=settings.default_supersession,
+                d=bool(settings.default_supersession),
             )
             record = await result.single()
-        supersede = bool(record["supersede"]) if record else settings.default_supersession
+        supersede = bool(record["supersede"]) if record else bool(settings.default_supersession)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Could not read supersede: {exc}")
 
@@ -467,6 +469,7 @@ async def set_supersession(
         async with graph._driver.session() as _session:
             result = await _session.run(
                 "MERGE (a:SystemAgent {agent_id: $aid}) SET a.supersede = $supersede "
+                "REMOVE a.supersede_with_reviews "  # somebody has chosen
                 "RETURN a.agent_id AS aid",
                 aid=agent_id,
                 supersede=body.supersede,

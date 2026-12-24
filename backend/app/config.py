@@ -324,11 +324,14 @@ class Settings(BaseSettings):
     # relationship (a company's current CEO, a headquarters) marks the prior fact
     # superseded and excludes it from retrieval. Off is the archive behaviour
     # (keep the full history); on is the working-memory behaviour (current state
-    # only). This global is just the DEFAULT for new agents.
+    # only). This global is just the DEFAULT for new agents. Without it, a new
+    # agent follows its reviews: on while they are, because somebody then
+    # answers what the wording leaves open, and can undo the rest.
     # ------------------------------------------------------------------
-    default_supersession: bool = Field(
-        default=False,
-        description="Default SystemAgent.supersede for new agents. Env: DEFAULT_SUPERSESSION.",
+    default_supersession: Optional[bool] = Field(
+        default=None,
+        description="Default SystemAgent.supersede for new agents. Unset: on while reviews are. "
+        "Env: DEFAULT_SUPERSESSION.",
     )
     supersession_max_candidates: int = Field(
         default=10,

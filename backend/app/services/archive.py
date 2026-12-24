@@ -152,7 +152,7 @@ async def restore_settings(driver, agent_id: str, metadata: dict) -> None:
         "memory_mode": found.get("memory_mode") if found.get("memory_mode") in ("on", "off")
         else settings.default_memory_mode,
         "supersede": found["supersede"] if isinstance(found.get("supersede"), bool)
-        else settings.default_supersession,
+        else bool(settings.default_supersession),
         "consolidation_interval_hours": interval if isinstance(interval, int) and interval >= 0
         else settings.default_consolidation_interval_hours,
         "review_mode": found.get("review_mode") if found.get("review_mode") in {m.value for m in ReviewMode} else None,

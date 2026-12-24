@@ -122,7 +122,7 @@ async def main() -> int:
     ) as client:
         memory = Memory(client, args.patience)
         if args.only in (None, "updates"):
-            results = await pairs(memory, cases["updates"] + cases["unsettled"], slots)
+            results = await pairs(memory, cases["updates"] + cases["unsettled"] + cases["reworded"], slots)
             show("Updates", results, "nothing")
             failed |= sum(result[0] != "nothing" for result in results) < 0.88 * len(results)
         if args.only in (None, "different"):

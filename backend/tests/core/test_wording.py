@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app.services.replacing import may_concern, telling_words
+from app.services.replacing import may_outdate, stands_alone, telling_words
 from app.services.wording import leaves_no_doubt, named_thing, states
 from tests.core.test_retired_facts import NEW, OLD
 
@@ -162,7 +162,38 @@ def test_a_clear_update_does_not(old, new):
 @pytest.mark.parametrize(("old", "new"), _CHANGES + _UNSETTLED)
 def test_the_older_one_is_found_by_its_wording(old, new):
     """Whatever a model recognised in the two. Without this, nobody would even ask."""
-    assert any(word in old.lower() for word in telling_words(new)) and may_concern(new, old)
+    assert any(word in old.lower() for word in telling_words(new)) and may_outdate(new, old)
+
+
+@pytest.mark.parametrize(("new", "old"), [
+    # Two people, two projects, in the same words.
+    ("Ingrid Adeyemi is Nexora's lead for cost optimization, working out of the Porto office.", "Leonie Holloway is Nexora's lead for drift monitoring, working out of the Oslo office."),
+    ("The demand forecasting project for Sundial is led by Mateo.", "The equipment maintenance project for Cascade is led by Bjorn."),
+    ("Mira Koch leads the Atlas project.", "Jana Vogt leads the Umbra project."),
+    ("Ingrid Adeyemi is Nexora's lead for data in Porto.", "Ingrid Halloran is Nexora's lead for data in Porto."),
+    ("The triage project for Vantage is led by Leonie Holloway.", "Leonie Holloway is the lead for drift monitoring for vision systems."),
+    # Nobody knows what "it" is, and a piece says nothing about anyone.
+    ("is led by Greta Quinn", "is led by Imani Holloway"),
+    ("and was greenlit with a budget of 1,160,000", "and was greenlit with a budget of 1,270,000"),
+    ("It is the only engagement for Ironwood.", "It is the only engagement for Sundial."),
+    ("They are the point of contact for annotation quality.", "They are the point of contact for drift monitoring."),
+    ("working out of the Kigali office under badge 8113", "working out of the Porto office under badge 6201"),
+    ("Reviewed by Jin.", "Reviewed by Marcus."),
+    # What somebody did stays done.
+    ("Sara merged PR 231 into the shop.", "Sara merged PR 216 into the shop."),
+    ("Jana hat den Fehler in der Suche behoben.", "Jana hat den Fehler im Export behoben."),
+    ("The canteen closes at 2 pm.", "The canteen closes at 2 pm."),
+])
+def test_two_different_things_in_the_same_words_are_not_compared(new, old):
+    assert not may_outdate(new, old) and not may_outdate(old, new)
+
+
+@pytest.mark.parametrize(("text", "alone"), [
+    ("This project uses pnpm.", True), ("This is the only one.", False), ("There is no minimum order.", True),
+    ("Shipping takes 5 days.", True), ("We review pull requests.", True), ("Their contact is Dana.", False),
+])
+def test_whether_a_sentence_says_what_it_is_about(text, alone):
+    assert stands_alone(text) is alone
 
 
 @pytest.mark.parametrize(("text", "attribute", "thing", "value"), _STATED)
@@ -185,3 +216,15 @@ def test_reading_takes_no_time():
         leaves_no_doubt(text * 50, text)
         leaves_no_doubt(text[:480], text[:480])
     assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("The on-call shift lasts one week.", "On-call shifts were shortened to three days."),
+    ("We ship the desktop app with Electron.", "We replaced Electron with Tauri for the desktop app."),
+    ("Our error tracker is Sentry.", "We dropped Sentry and use GlitchTip as our error tracker."),
+    ("Wir verschicken Rechnungen per Post.", "Wir verschicken Rechnungen per E-Mail."),
+    ("Der Newsletter erscheint monatlich.", "Der Newsletter erscheint jetzt wöchentlich."),
+    ("The API key is rotated every 90 days.", "The API key is rotated every 30 days."),
+])
+def test_one_changed_value_is_worth_a_question(old, new):
+    assert may_outdate(new, old)

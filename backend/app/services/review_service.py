@@ -28,10 +28,11 @@ import unicodedata
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional, Sequence
 
 from fastapi import HTTPException, status
 
+from app.config import settings
 from app.core.authorship import Author
 from app.core.authz import Action, Principal, accessible_kbs, authorize, can
 from app.core.hashing import hash_embed
@@ -88,6 +89,14 @@ def _sentences(text: str) -> list[str]:
 def statement_ref(text: str) -> str:
     """A short name for a sentence, the same whatever its case, spacing or punctuation."""
     return hashlib.sha256(" ".join(_WORD.findall(text.lower())).encode()).hexdigest()[:6]
+
+
+def _each_once(texts: Iterable[str]) -> list[str]:
+    """A sentence that was written several times is one statement to whoever decides."""
+    found: dict[str, str] = {}
+    for text in texts:
+        found.setdefault(statement_ref(text), text)
+    return list(found.values())
 
 
 async def _rows(driver, cypher: str, **params) -> list[dict]:
@@ -301,15 +310,36 @@ def _dispute_fields(
 
 async def open_dispute(
     driver, agent_id: str, new_id: str, edge_ids: list[str], author: Optional[Author], clearance: int,
-    *, unsure: bool = False,
-) -> None:
-    """One review per contradicting statement, even if it is checked again.
+    *, unsure: bool = False, said: str = "", also_new: Sequence[str] = (),
+) -> str:
+    """One review per contradicting statement, even if it is checked again. Returns the relation that stands for it.
 
     ``unsure`` if the author had every right to replace the old one, and only the
-    contradiction itself is in question.
+    contradiction itself is in question. ``said`` is the same for the same sentence: if its author writes it once
+    more, that joins the open question. ``also_new`` are other relations that say it.
     """
     fields = _dispute_fields(agent_id, new_id, edge_ids, author, clearance)
-    await _rows(driver, _CREATE, id=fields["digest"][:10], fields={**fields, "status": OPEN, "unsure": unsure})
+    if said:
+        joined = await _rows(
+            driver,
+            """
+            MATCH (p:Proposal {agent_id: $kb, kind: 'dispute', status: 'open', said: $said})
+            WHERE coalesce(p.created_by, '') = $author AND p.id <> $id
+            WITH p ORDER BY p.created_at LIMIT 1
+            SET p.also_new = coalesce(p.also_new, []) + [x IN $new WHERE NOT x IN coalesce(p.also_new, [])],
+                p.old_edge_ids = p.old_edge_ids + [x IN $old WHERE NOT x IN p.old_edge_ids],
+                p.clearance = CASE WHEN p.clearance < $clearance THEN $clearance ELSE p.clearance END,
+                p.unsure = coalesce(p.unsure, false) AND $unsure
+            RETURN p.new_edge_id AS new_id
+            """,
+            kb=agent_id, said=said, author=fields["created_by"] or "", id=fields["digest"][:10],
+            new=[new_id, *also_new], old=edge_ids, clearance=clearance, unsure=unsure,
+        )
+        if joined:
+            return joined[0]["new_id"]
+    fields |= {"status": OPEN, "unsure": unsure, "said": said, "also_new": list(also_new)}
+    await _rows(driver, _CREATE, id=fields["digest"][:10], fields=fields)
+    return new_id
 
 
 async def record_replacement(
@@ -581,15 +611,15 @@ class ReviewService:
         if proposal["kind"] == DISPUTE:
             new, old = await self._disputed(proposal)
             result = view["result"] or {}
-            view["statements"] = [visible(item["text"]) for item in new]
-            view["against"] = [visible(item["text"]) for item in old]
+            view["statements"] = [visible(text) for text in _each_once(item["text"] for item in new)]
+            view["against"] = [visible(text) for text in _each_once(item["text"] for item in old)]
             # Whoever lost is not current any more, and later the winner may not be either.
             if proposal["status"] == AUTOMATIC:
-                view["statements"] = [visible(text) for text in result.get("by", [])]
+                view["statements"] = [visible(text) for text in _each_once(result.get("by", []))]
             if proposal["status"] in (AUTOMATIC, ACCEPTED):
-                view["against"] = [visible(text) for text in result.get("replaced", [])]
+                view["against"] = [visible(text) for text in _each_once(result.get("replaced", []))]
             elif proposal["status"] == REJECTED:
-                view["statements"] = [visible(text) for text in result.get("replaced", [])]
+                view["statements"] = [visible(text) for text in _each_once(result.get("replaced", []))]
         else:
             content = json.loads(proposal["content"])
             known = await self._known_labels(proposal["agent_id"], content)
@@ -621,7 +651,8 @@ class ReviewService:
     async def _disputed(self, proposal: dict) -> tuple[list[dict], list[dict]]:
         """The new statement and those it contradicts, as far as they are still current."""
 
-        return await self._statements(proposal, [proposal["new_edge_id"]]), await self._statements(proposal)
+        new = [proposal["new_edge_id"], *(proposal.get("also_new") or [])]
+        return await self._statements(proposal, new), await self._statements(proposal)
 
     async def _statements(
         self, proposal: dict, ids: Optional[list[str]] = None, *, retired: bool = False
@@ -1054,8 +1085,8 @@ class ReviewService:
             self._driver, proposal, "review_accepted" if new_wins else "review_rejected", principal.id, via=via
         )
         view = await self._answer(principal, updated)
-        view["statements"] = [visible(item["text"]) for item in new]
-        view["against"] = [visible(item["text"]) for item in old]
+        view["statements"] = [visible(text) for text in _each_once(item["text"] for item in new)]
+        view["against"] = [visible(text) for text in _each_once(item["text"] for item in old)]
         view["against_written"] = await self._written(proposal, view["against"])
         return view
 
@@ -1072,19 +1103,28 @@ class ReviewService:
 # ── The setting ───────────────────────────────────────────────────────────
 
 
-async def set_review_mode(driver, agent_id: str, mode: ReviewMode, actor_id: str) -> None:
+async def set_review_mode(driver, agent_id: str, mode: ReviewMode, actor_id: str) -> bool:
     """Turning reviews on also stops serving earlier questions and answers.
 
     Anyone who may read can ask, and a question is stored word for word. Without
     this, asking "is it true that X?" would put X into the memory unreviewed.
+
+    "Supersede updates" goes with it, unless somebody has chosen for this knowledge base, or it is older than 0.7.
+    Returns whether that is on now.
     """
     reviewed = mode is not ReviewMode.OFF
     async with driver.session() as session:
-        await (
+        now = await (
             await session.run(
-                "MERGE (a:SystemAgent {agent_id: $kb}) SET a.review_mode = $mode", kb=agent_id, mode=mode.value
+                """
+                MERGE (a:SystemAgent {agent_id: $kb})
+                SET a.review_mode = $mode,
+                    a.supersede = CASE WHEN a.supersede_with_reviews THEN $reviewed ELSE a.supersede END
+                RETURN coalesce(a.supersede, $default) AS supersede
+                """,
+                kb=agent_id, mode=mode.value, reviewed=reviewed, default=bool(settings.default_supersession),
             )
-        ).consume()
+        ).single()
         changed = await (
             await session.run(
                 """
@@ -1101,5 +1141,6 @@ async def set_review_mode(driver, agent_id: str, mode: ReviewMode, actor_id: str
     await bump_cache_generation(agent_id)
     await AuditStore(driver).record_event(
         workflow_id=f"review-mode:{agent_id}", agent_id=agent_id, event_type="review_mode_changed",
-        payload={"actor_id": actor_id, "mode": mode.value},
+        payload={"actor_id": actor_id, "mode": mode.value, "supersede": now["supersede"]},
     )
+    return now["supersede"]

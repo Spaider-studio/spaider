@@ -76,7 +76,8 @@ export default function ReviewSettings({
       )}
       {mayEdit && (
         <div className="mt-4 border-t border-white/10 pt-3">
-          <SupersessionToggle agentId={agentId} />
+          {/* It follows the choice above until somebody sets it, so read it again. */}
+          <SupersessionToggle key={mode} agentId={agentId} />
           <p className="mt-2 text-xs text-zinc-400">
             With Working, a new fact can replace an older one it contradicts. What is certain happens without asking and
             can be undone here, everything else waits as a dispute.

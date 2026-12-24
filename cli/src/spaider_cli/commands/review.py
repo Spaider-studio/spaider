@@ -270,13 +270,15 @@ def mode(
     if value is None:
         console.print(client.request("GET", "/reviews/mode", params=params)["mode"])
         return
-    client.request("PUT", "/reviews/mode", params=params, json={"mode": value.value})
+    now = client.request("PUT", "/reviews/mode", params=params, json={"mode": value.value})
     meaning = {
         Mode.off: "Everyone who may write, writes.",
         Mode.contributors: "Contributors propose. People with edit rights decide, and still write directly.",
         Mode.everyone: "Every new statement waits for a second person.",
     }[value]
     console.print(f"[green]✓[/] {value.value}: {meaning}")
+    if now.get("supersede") and value is not Mode.off:
+        console.print("New statements are compared with older ones. What the wording leaves open, you are asked.")
 
 
 @app.command("github")

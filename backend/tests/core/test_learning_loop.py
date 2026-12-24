@@ -427,8 +427,8 @@ async def test_an_llm_outage_leaves_edges_for_a_retry(auth_world, orchestrator, 
     await _seed_node(auth_world, kb["id"], "a")
     await _seed_node(auth_world, kb["id"], "b")
     # Something older about the same, or there is nothing to ask a model about.
-    await _seed_edge(auth_world, kb["id"], "a", "b", "edge0", recorded_at=_iso(2), contradiction_checked=True)
-    await _seed_edge(auth_world, kb["id"], "a", "b", "edge1", recorded_at=_iso(1))
+    await _seed_edge(auth_world, kb["id"], "a", "b", "edge0", recorded_at=_iso(2), contradiction_checked=True, properties=json.dumps({"source_text": "Refunds take 10 days."}))
+    await _seed_edge(auth_world, kb["id"], "a", "b", "edge1", recorded_at=_iso(1), properties=json.dumps({"source_text": "Refunds take 5 days."}))
     openai_stub.fail_with = 503
     await orchestrator.run(kb["id"], passes=("contradictions",))
     rows = await _rows(auth_world, "MATCH ()-[r:RELATION {id: 'edge1'}]->() RETURN r.contradiction_checked AS c")

@@ -36,6 +36,10 @@ _FROM_TO = re.compile(
     r"|\bvo[nm] (?P<vor>[^,;]+?) (?:zu[mr]?|auf|nach|in) (?P<nach>[^,;]+)",
     re.IGNORECASE,
 )
+_SWAPPED = re.compile(
+    r"\b(?:replace[sd]?|swapped|dropped|abandoned|abgeschafft|ersetz(?:t|te|ten|en)|abgelöst|ausgetauscht)\b",
+    re.IGNORECASE,
+)
 # The old statement is over, and nothing has to have taken its place.
 _ENDED = re.compile(
     r"\b(?:no longer|not any ?more|anymore|any more|used to|formerly|nicht mehr|früher|ehemals)\b", re.IGNORECASE
@@ -97,6 +101,11 @@ _GLUE = frozenset(
     "now currently already again just recently finally then place new "
     "jetzt nun aktuell derzeit bereits wieder gerade kürzlich inzwischen mittlerweile statt uhr".split()
 )
+_BASE_FORM = {
+    "kept": "keep", "sent": "send", "held": "hold", "paid": "pay", "built": "build", "written": "write",
+    "made": "make", "sold": "sell", "led": "lead", "met": "meet", "given": "give", "taken": "take",
+    "chosen": "choose", "bought": "buy", "brought": "bring", "told": "tell", "shown": "show",
+}
 _TOKEN = re.compile(r"[\w@+#&/%€$'’.:-]*[\w@+#%€$]", re.UNICODE)
 _PARTICIPLE = re.compile(r"^(?:\w{0,4})ge(?=\w{3,}(?:t|en)$)")
 
@@ -131,6 +140,14 @@ class _Token:
     separates: bool = False
 
 
+def _root(word: str) -> str:
+    """The same for "shift" and "shifts", which ``stem`` shortens once each, to "shif" and "shift"."""
+    root = stem(word)
+    while (shorter := stem(root)) != root:
+        root = shorter
+    return root
+
+
 def _tokens(text: str) -> list[_Token]:
     found = []
     for match in _TOKEN.finditer(text):
@@ -141,8 +158,8 @@ def _tokens(text: str) -> list[_Token]:
         elif low in _PREPOSITIONS or low in _LINKS or _CHANGE_VERB.fullmatch(low):
             found.append(_Token(word, None, True))
         else:
-            plain = _PARTICIPLE.sub("", low) if len(low) > 6 else low
-            found.append(_Token(word, stem(plain.replace("’", "'").removesuffix("'s"))))
+            plain = _BASE_FORM.get(low) or (_PARTICIPLE.sub("", low) if len(low) > 6 else low)
+            found.append(_Token(word, _root(plain.replace("’", "'").removesuffix("'s"))))
     return found
 
 
@@ -220,19 +237,109 @@ def telling_words(text: str) -> list[str]:
     for token in _tokens(text):
         if token.key and len(token.text) > 2:
             word = token.text.lower()
-            word = word if stem(word) == token.key else _PARTICIPLE.sub("", word)
+            word = word if _root(word) == token.key else _PARTICIPLE.sub("", word)
             found.append(word[: len(token.key)])
     return list(dict.fromkeys(found))
 
 
-def have_words_in_common(one: str, other: str) -> bool:
-    return bool(_keys(one) & _keys(other))
+# "It is the only one that does this", "They are the point of contact": without the text around it, nobody knows who.
+_POINTS_ELSEWHERE = re.compile(
+    r"^(?:it|its|they|their|them|he|his|him|she|her|here|both|there(?! (?:is|are)\b)|"
+    r"th(?:is|at|ese|ose)(?= (?:is|are|was|were|will|has|have|means|also|can|does|did)\b)|"
+    r"er|sie|es|dies(?:e[rsmn]?)?(?= (?:ist|sind|war|hat|wird|kann)\b)|ihr\w{0,2}|seine?\w{0,2}|deren|dessen|dort|"
+    r"dabei|damit|dazu)\b",
+    re.IGNORECASE,
+)
+# "Reviewed by Marcus.", "working out of the Porto office", "is led by Greta", "and was approved"
+_NO_SUBJECT = re.compile(
+    r"^(?i:\w+ed (?:by|in|on|at|to|for|with|from|as|under)\b)|^[a-z]+ing\b|"
+    r"^(?i:is|are|was|were|has|have|had|will|ist|sind|war|waren|hat|wird)\b|"
+    r"^(?:and|or|but|which|who|whose|with|by|for|from|to|of|und|oder|aber|mit|von|für)\b"
+)
+# What somebody did stays done, whatever happens later.
+_DID = re.compile(
+    r"^(?:(?!\b(?:is|are|was|were|be|been|has|have|gets?)\b)[^,;])*?"
+    r"\b(?:(?!speed|indeed|exceed|succeed|proceed)\w{3,}ed|found|wrote|gave|spoke|went|met|took|made|sent|said|told|"
+    r"held|built|left|came|saw|joined)\b",
+    re.IGNORECASE,
+)
+_DID_GERMAN = re.compile(
+    r"\b(?:hat|haben|hatte|hatten)\b.*\b(?:\w*ge\w+(?:t|en)|\w+iert|be\w+en|ver\w+(?:t|en)|er\w+(?:t|en))$",
+    re.IGNORECASE,
+)
 
 
-def may_concern(new: str, old: str) -> bool:
-    """Whether the two are worded alike: half of what the shorter one says is in the longer one."""
-    one, other = _keys(new), _keys(old)
-    return bool(one and other) and 2 * len(one & other) >= min(len(one), len(other))
+def _plain(text: str) -> str:
+    return _HOUR.sub(r"\1\2", _REASON.sub("", re.sub(r"\s+", " ", text).strip().rstrip(".! ")))
+
+
+def _subject(tokens: list[_Token]) -> set[str]:
+    """What a sentence is about: what comes before "is" or "uses", or else the name or word it begins with."""
+    found: list[_Token] = []
+    for token in tokens:
+        if token.text.lower() in _LINKS:
+            if found:
+                return {token.key for token in found}
+        elif token.key:
+            found.append(token)
+    name = found[:1]
+    for token in tokens[tokens.index(name[0]) + 1:] if name else ():
+        # "Ingrid Adeyemi leads the team" is about both words, "Send invoices by mail" about the first.
+        if not token.key or not (name[0].text[0].isupper() and token.text[0].isupper()):
+            break
+        name.append(token)
+    return {token.key for token in name}
+
+
+def says_it_changed(text: str) -> bool:
+    """Whether the sentence itself tells that something is no longer as it was."""
+    return bool(
+        names_what_it_replaces(text)
+        or any(sign.search(text) for sign in (_ENDED, _NOW, _CHANGE_VERB, _SWAPPED))
+    )
+
+
+def stands_alone(text: str) -> bool:
+    """Whether the sentence says what it is about, so that it can be compared with others at all."""
+    text = _plain(text)
+    if text.count("(") != text.count(")"):
+        return False  # cut in the middle
+    return bool(_keys(text)) and not _POINTS_ELSEWHERE.match(text) and not _NO_SUBJECT.match(text)
+
+
+def may_outdate(new: str, old: str) -> bool:
+    """Whether it is worth asking if ``new`` puts ``old`` out of date.
+
+    A model that is shown two sentences about different people in the same words finds that one replaces the
+    other: "Ingrid is the lead for cost optimization in Porto" and "Leonie is the lead for monitoring in
+    Oslo". So the choice is made here. If the new sentence says that something changed, half of what the
+    shorter one says has to be the same. If not, only one value may differ, or little enough in two
+    differently worded ones, and never the thing they are about.
+    """
+    if not (stands_alone(new) and stands_alone(old)):
+        return False
+    new, old = _plain(new), _plain(old)
+    first, second = _tokens(new), _tokens(old)
+    here, there = ({token.key for token in tokens if token.key} for tokens in (first, second))
+    common = len(here & there)
+    if not common or here == there:
+        return False
+    added, gone = _runs(first, there), _runs(second, here)
+    one_value = len(added) <= 1 and len(gone) <= 1
+    if says_it_changed(new):
+        begins = [next(token.key for token in tokens if token.key) for tokens in (first, second)]
+        about_others = begins[0] not in there and begins[1] not in here
+        if (before := _replaced_value(new)) and _keys(before[0]) & there:
+            return True  # "instead of Kibana", and the old one says Kibana
+        if _SWAPPED.search(new) and 2 * common >= min(len(here), len(there)):
+            return True
+        return 2 * common >= min(len(here), len(there)) and (one_value or not about_others)
+    about_others = bool(_subject(first) - there) and bool(_subject(second) - here)
+    if about_others or any(_DID.match(text) or _DID_GERMAN.search(text) for text in (new, old)):
+        return False
+    return one_value or (
+        common >= 2 and 2 * common >= max(len(here), len(there)) and len(added) + len(gone) <= 3
+    )
 
 
 def is_simple(text: str) -> bool:

@@ -101,8 +101,8 @@ async def test_what_the_model_leaves_out_of_its_quote_still_counts(direct, monke
     for one in (NEW, text):
         await direct.ingest(one, who="editor", expect=200)
     assert await _facts(direct.world, direct.kb) == {NEW: False, text: False}
-    (waiting,) = await direct.open()
-    assert waiting["against"] == [NEW]
+    # An interim one is another post, and nothing says that the first has changed.
+    assert [waiting["against"] for waiting in await direct.open()] == ([] if "interim" in text else [[NEW]])
 
 
 async def test_approving_says_what_it_may_contradict(reviewed, monkeypatch):
@@ -669,7 +669,7 @@ async def test_the_sleep_cycle_compares_facts_without_entities(direct, nothing_f
 
 
 async def test_what_is_said_in_other_words_is_found_by_its_meaning(direct, judge, monkeypatch):
-    old, new = "Invoices are due after 14 days.", "Customers have a month to pay their bills."
+    old, new = "Invoices are due after 14 days.", "Customers now have a month to pay their bills."
 
     class SameMeaning:
         async def embed_batch(self, texts):
@@ -721,3 +721,82 @@ async def test_vectors_that_do_not_fit_the_index_do_not_stop_the_comparison(dire
     for text in (CLOSES, LATER):
         await direct.ingest(text, who="editor", expect=200)
     assert await _facts(direct.world, direct.kb) == {CLOSES: True, LATER: False}
+
+
+async def test_the_same_statement_again_joins_the_open_question(direct, judge, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _FindsNothing())
+    old, new = "Refunds are paid within 10 days.", "Refunds are paid within 5 days."
+    for text in (old, old, new, new, new):
+        await direct.ingest(text, who="editor", expect=200)
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [new] and waiting["against"] == [old]
+    await direct.decide(waiting["id"], "accept")
+    assert await _facts(direct.world, direct.kb) == {old: True, new: False}
+    assert await direct.open() == []
+    # And the other way round: none of the copies stays.
+    await direct.decide(waiting["id"], "revert")
+    (again,) = await direct.open()
+    await direct.decide(again["id"], "reject")
+    assert await _facts(direct.world, direct.kb) == {old: False, new: True}
+
+
+async def test_a_sentence_quoted_in_pieces_is_one_question(direct, judge, monkeypatch):
+    class Pieces:
+        async def extract(self, text, context=None):
+            quotes = [text, text.split(", ")[0]]
+            nodes = [Node(id=label.lower(), label=label, type="CONCEPT", properties={}) for label in ("Atlas", "Fly", "Heroku")]
+            return GraphPayload(nodes=nodes, edges=[
+                Edge(source_id="atlas", target_id=other, relation=f"PART_{number}", properties={"source_text": quote})
+                for number, (quote, other) in enumerate(zip(quotes, ("fly", "heroku")))
+            ])
+
+    monkeypatch.setattr(ingest_module, "_compressor", Pieces())
+    await direct.ingest("The Atlas backend is hosted on Heroku, as agreed.", who="editor", expect=200)
+    await direct.ingest("The Atlas backend is hosted on Fly, as agreed.", who="editor", expect=200)
+    (waiting,) = await direct.open()
+    assert len(waiting["statements"]) <= 2 and "Fly" in waiting["statements"][0]
+
+
+async def test_supersede_goes_with_the_reviews_until_somebody_chooses(auth_world):
+    headers = auth_world.headers(auth_world.owner_key)
+
+    async def on(kb):
+        return (await auth_world.client.get(f"/api/v1/agents/{kb}/supersession", headers=headers)).json()["data"]["supersede"]
+
+    async def reviews(kb, mode):
+        answer = await auth_world.client.put(f"/api/v1/reviews/mode?agent_id={kb}", json={"mode": mode}, headers=headers)
+        assert answer.json()["supersede"] is await on(kb)
+        return answer.json()["supersede"]
+
+    kb = (await auth_world.create_kb())["id"]
+    assert not await on(kb)
+    assert await reviews(kb, "contributors") and await reviews(kb, "everyone") and not await reviews(kb, "off")
+    # Chosen by a person, it stays, whatever happens to the reviews.
+    for chosen in (False, True):
+        await auth_world.client.post(f"/api/v1/agents/{kb}/supersession", json={"supersede": chosen}, headers=headers)
+        assert await reviews(kb, "contributors") is chosen and await reviews(kb, "off") is chosen
+    # One from before 0.7 keeps what it had.
+    older = (await auth_world.create_kb())["id"]
+    await _rows(auth_world, "MATCH (a:SystemAgent {agent_id: $kb}) REMOVE a.supersede_with_reviews RETURN a.agent_id AS id", kb=older)
+    assert not await reviews(older, "contributors")
+
+
+async def test_a_relation_without_a_quote_is_compared_by_its_sentence_or_not_at_all(direct, judge, monkeypatch):
+    class QuotesNothing:
+        async def extract(self, text, context=None):
+            who = "Tom" if "Tom" in text else "Lea"
+            nodes = [Node(id=label.lower(), label=label, type="CONCEPT", properties={}) for label in (who, "Vexa", "Bonn")]
+            return GraphPayload(nodes=nodes, edges=[
+                Edge(source_id=who.lower(), target_id="vexa", relation="WORKS_AT", properties={}),
+                Edge(source_id="vexa", target_id="bonn", relation="LOCATED_IN", properties={}),
+            ])
+
+    monkeypatch.setattr(ingest_module, "_compressor", QuotesNothing())
+    # Two sentences, so nobody knows which of them a relation came from.
+    for text in ("Tom works at Vexa in Bonn. He likes it there.", "Lea works at Vexa in Bonn. She moved there in May."):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await direct.open() == [] and judge.prompts == []
+    for text in ("The demo at Vexa takes 20 minutes, says Tom.", "The demo at Vexa takes 45 minutes, says Tom."):
+        await direct.ingest(text, who="editor", expect=200)
+    (waiting,) = await direct.open()
+    assert "45 minutes" in waiting["statements"][0] and "20 minutes" in waiting["against"][0]
