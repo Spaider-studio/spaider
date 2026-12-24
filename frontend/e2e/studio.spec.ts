@@ -35,6 +35,15 @@ test("search and type filters work on the types that are in the data", async ({ 
   await expect(toolbar(page)).toContainText(`${graph.node_count - facts}nodes`);
 });
 
+test("the button that asks is not cut off by the panel", async ({ page }) => {
+  await login(page, "owner");
+  await openStudio(page, "rig-alpha");
+  const button = await page.getByRole("button", { name: "Ask the knowledge graph" }).boundingBox();
+  const heading = await page.getByPlaceholder("Paste text, articles").boundingBox();
+  // Both end where the padding of the panel begins.
+  expect(button!.x + button!.width).toBeLessThanOrEqual(heading!.x + heading!.width + 1);
+});
+
 test("the numbers beside each other are the same numbers", async ({ page }) => {
   const { keys, kbs } = rig();
   // One of its facts was replaced.

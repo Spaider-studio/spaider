@@ -12,7 +12,7 @@ export const NODE_TYPE_COLORS: Record<string, string> = {
   TEAM: "#2DD4BF",
   ROLE: "#FB923C",
   PROJECT: "#34D399",
-  FACT: "#8492A6",
+  FACT: "#CBD5E1",
   OTHER: "#6B7280",
 };
 
