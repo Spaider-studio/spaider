@@ -92,3 +92,9 @@ Don't open a public issue for security vulnerabilities. See [`SECURITY.md`](./SE
 - Bug reports / feature requests: open a GitHub Issue using the templates in `.github/ISSUE_TEMPLATE/`.
 
 We try to respond to issues within a few days. We're a small part-time team, so bear with us.
+
+## What is merged without a click
+
+Once every check has passed, updates by Dependabot without a major version are merged by themselves, and so are a
+maintainer's pull requests that touch only documentation or only tests. The rules are in
+[`scripts/merge_small.py`](scripts/merge_small.py). Everything else is merged by a person.
