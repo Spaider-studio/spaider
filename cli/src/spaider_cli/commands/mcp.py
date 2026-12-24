@@ -211,6 +211,11 @@ def _connect(
 def _print_skills(report: skills_lib.SkillReport) -> None:
     for path in report.written:
         console.print(f"  skill     : {path}")
+        if mcp_lib.is_untracked(path):
+            console.print(
+                f"  [yellow]![/] git shows [bold]{path.name}[/] as a new file in this repository. It holds no key. "
+                "Commit it if everyone who works here should have the skill, or add it to .gitignore."
+            )
     for path in report.guidance_removed:
         console.print(f"  moved the old SpAIder guidance out of [bold]{path}[/] (the skill replaces it)")
     for backup in report.backups:

@@ -16,6 +16,7 @@ import base64
 import re
 import secrets
 from pathlib import Path
+from typing import Optional
 
 from spaider_cli.lib.mcp import atomic_write_text, backup_if_exists
 
@@ -40,8 +41,18 @@ def generate_connector_key() -> str:
 
 
 def generate_neo4j_password() -> str:
-    """A friendly password — 24 url-safe characters."""
-    return secrets.token_urlsafe(18)
+    """36 letters and digits. One that begins with "-" is taken for an option by Neo4j's own start script."""
+    return secrets.token_hex(18)
+
+
+def neo4j_password_problem(password: Optional[str]) -> Optional[str]:
+    """What is wrong with a password from an older version, in words."""
+    if not (password or "").startswith("-"):
+        return None
+    return (
+        'NEO4J_PASSWORD in .env begins with "-". Neo4j in Docker then does not start and says "Missing required '
+        'parameter: <password>".'
+    )
 
 
 # ---------------------------------------------------------------------------

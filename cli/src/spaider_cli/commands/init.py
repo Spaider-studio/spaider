@@ -264,6 +264,10 @@ def _start_with_docker(repo: Path, provider_overrides: dict[str, str], skip_dock
 
     bootstrap_token, bootstrap_kept = _keep_or_generate("SPAIDER_BOOTSTRAP_TOKEN", env_lib.generate_bootstrap_token)
     connector_key, ck_kept = _keep_or_generate("CONNECTOR_SECRET_KEY", env_lib.generate_connector_key)
+    if problem := env_lib.neo4j_password_problem(existing.get("NEO4J_PASSWORD", "").strip()):
+        # It never started with this one, so no database was made with it, either.
+        console.print(f"  [yellow]![/] {problem} It gets a new one.")
+        existing["NEO4J_PASSWORD"] = ""
     neo4j_pw, neo_kept = _keep_or_generate("NEO4J_PASSWORD", env_lib.generate_neo4j_password)
     if bootstrap_kept or ck_kept or neo_kept:
         console.print("  [green]✓[/] Reused existing secrets where present (re-run safe)")

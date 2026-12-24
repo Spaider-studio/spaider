@@ -130,6 +130,13 @@ def test_init_rerun_preserves_existing_secrets(tmp_path: Path, monkeypatch):
     # and not duplicated
     assert body2.count("NEO4J_PASSWORD=") == 1
 
+    # Neo4j never started with this one, so it is the exception.
+    (repo / ".env").write_text(body2.replace(env1["NEO4J_PASSWORD"], "-" + env1["NEO4J_PASSWORD"]))
+    r3 = _run()
+    env3 = parse_env_text((repo / ".env").read_text())
+    assert "It gets a new one" in " ".join(r3.output.split())
+    assert not env3["NEO4J_PASSWORD"].startswith("-") and env3["CONNECTOR_SECRET_KEY"] == env1["CONNECTOR_SECRET_KEY"]
+
 
 def test_init_openai_writes_provider_metadata(tmp_path: Path, monkeypatch):
     repo = _prime_env_example(tmp_path)

@@ -62,6 +62,11 @@ def _git(path: Path, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else None
 
 
+def is_untracked(path: Path) -> bool:
+    """Whether git lists this file as new, which it does not if it is ignored."""
+    return (_git(path.parent, "status", "--porcelain", "--untracked-files=all", "--", str(path)) or "").startswith("??")
+
+
 def project_roots(start: Path) -> tuple[Path, Path]:
     """``(where the repo's files are, the key Claude Code files its local-scope settings under)``.
 
