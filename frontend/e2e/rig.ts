@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 
 // The Studio of the rig in its own server, or as plain files that the rig's API serves.
 const RIG_STUDIOS = ["http://localhost:13000", "http://localhost:18000"];
 const STUDIO = process.env.RIG_STUDIO ?? RIG_STUDIOS[0];
-const KEYS_FILE = path.resolve(__dirname, "../../backend/tests/rig/.rig-keys.json");
+const RIG = path.resolve(__dirname, "../../backend/tests/rig");
+const KEYS_FILE = path.join(RIG, ".rig-keys.json");
+// There while small.py runs, which starts the API as a plain process.
+const CONTROL = path.join(RIG, ".rig-control");
 
 export type Rig = {
   keys: Record<string, string>;
@@ -69,7 +72,12 @@ export async function api<T>(method: string, path: string, key: string, body?: u
   return (await response.json()) as T;
 }
 
-/** Runs docker inside the rig container, to stop and start its services. It can only reach the rig. */
-export function rigDocker(...args: string[]): string {
-  return execFileSync("docker", ["exec", "spaider-rig", "docker", ...args], { encoding: "utf-8" });
+/** Restarts the API of the rig: the process of small.py, or the container inside the whole rig. It can reach no other. */
+export async function restartApi(): Promise<void> {
+  if (!existsSync(CONTROL)) {
+    execFileSync("docker", ["exec", "spaider-rig", "docker", "restart", "spaider-backend-api"]);
+    return;
+  }
+  writeFileSync(CONTROL, "api");
+  await expect.poll(() => readFileSync(CONTROL, "utf-8"), { message: "small.py restarts it", timeout: 30_000 }).toBe("");
 }

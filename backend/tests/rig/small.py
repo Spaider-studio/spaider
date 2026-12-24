@@ -19,6 +19,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +34,9 @@ from tests import _safety  # noqa: E402
 
 API, STUDIO, MODEL = 18000, 13000, 9999
 LOGS = HERE / "logs"
+# There while this runs. A test writes the name of a process into it to have that restarted, and finds it empty
+# when the new one was started. In the whole rig, a test restarts a container instead.
+CONTROL = HERE / ".rig-control"
 
 
 async def _empty_databases() -> None:
@@ -56,19 +60,37 @@ async def _empty_databases() -> None:
 
 class Processes:
     def __init__(self) -> None:
-        self._running: list[subprocess.Popen] = []
+        self._running: dict[str, subprocess.Popen] = {}
+        self._commands: dict[str, dict] = {}
+        self._stopping = threading.Event()
+        self._restarts = threading.Thread(target=self._restart_on_request, daemon=True)
 
     def start(self, name: str, command: list[str], cwd: Path, **environment: str) -> None:
         LOGS.mkdir(exist_ok=True)
-        log = (LOGS / f"{name}.log").open("w")
-        self._running.append(subprocess.Popen(
-            command, cwd=cwd, env={**os.environ, **environment}, stdout=log, stderr=subprocess.STDOUT,
-            start_new_session=True,
-        ))
+        (LOGS / f"{name}.log").write_text("")
+        self._commands[name] = {"args": command, "cwd": cwd, "env": {**os.environ, **environment}}
+        self._launch(name)
+
+    def _launch(self, name: str) -> None:
+        with (LOGS / f"{name}.log").open("a") as log:
+            self._running[name] = subprocess.Popen(
+                **self._commands[name], stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            )
+
+    def restart_on_request(self) -> None:
+        CONTROL.write_text("")
+        self._restarts.start()
+
+    def _restart_on_request(self) -> None:
+        while not self._stopping.wait(0.2):
+            if name := CONTROL.read_text().strip():
+                self._end(self._running[name], 10)  # as long as `docker restart` waits
+                self._launch(name)
+                CONTROL.write_text("")
 
     def wait_for(self, url: str, seconds: int = 90) -> None:
         for _ in range(seconds * 2):
-            if any(process.poll() is not None for process in self._running):
+            if any(process.poll() is not None for process in self._running.values()):
                 break
             try:
                 if httpx.get(url, timeout=2).status_code < 500:
@@ -80,15 +102,23 @@ class Processes:
             print(f"--- {log.name}\n" + "\n".join(log.read_text(errors="replace").splitlines()[-25:]), file=sys.stderr)
         raise SystemExit(f"{url} did not answer")
 
+    @staticmethod
+    def _end(process: subprocess.Popen, seconds: int) -> None:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
     def stop(self) -> None:
-        for process in reversed(self._running):
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGTERM)
-        for process in self._running:
-            try:
-                process.wait(15)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
+        self._stopping.set()
+        if self._restarts.is_alive():
+            self._restarts.join()
+        CONTROL.unlink(missing_ok=True)
+        for process in reversed(self._running.values()):
+            self._end(process, 15)
 
 
 def main() -> int:
@@ -131,6 +161,7 @@ def main() -> int:
         state.touch(mode=0o600)
         state.write_text(json.dumps({"api": api, "bootstrap_token": token}))
         subprocess.run([sys.executable, str(HERE / "seed.py")], check=True)
+        running.restart_on_request()
         if args.keep:
             print(f"Studio: {studio}   API: {api}   Ctrl+C stops both")
             signal.pause()

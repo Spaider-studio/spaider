@@ -18,7 +18,8 @@ repeatable and free. Answer quality is not tested here.
 
 `small.py` starts the stub model, the API and the Studio as plain processes, next to the databases of the
 backend tests, and runs `frontend/e2e`. CI does this for every pull request, with the Studio in its own
-server and with the one that the API serves:
+server and with the one that the API serves. A test that needs the API to restart gets that in both rigs, through
+`restartApi()` in `frontend/e2e/rig.ts`:
 
 ```bash
 docker compose -p spaider-test -f backend/tests/docker-compose.test.yml up -d --wait neo4j redis
