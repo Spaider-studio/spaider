@@ -1,6 +1,6 @@
 # Operations
 
-Running, scaling, and maintaining a self-hosted SpAIder deployment.
+Running, scaling, and maintaining a self-hosted SpAIder deployment. What to do for a new version is in [Upgrading](upgrading.md).
 
 ## Docker services
 
@@ -67,48 +67,6 @@ docker exec spaider-clickhouse sh -c 'for t in text_log trace_log metric_log asy
 To see where the space is: `SELECT table, formatReadableSize(sum(bytes_on_disk)) FROM system.parts WHERE active
 GROUP BY database, table ORDER BY sum(bytes_on_disk) DESC LIMIT 10`.
 
-## Upgrading from 0.6
-
-Start 0.7 on your existing data. Nothing has to be migrated. What you will notice:
-
-- **Everyone signs in to the Studio once more.** The browser used to keep the key and now keeps a session.
-- **Fewer results.** Recall and `query` used to return whatever was nearest. Now they return what fits, and say so if
-  nothing does. `RECALL_MIN_RELEVANCE=0` in `.env` brings the old behavior back.
-- **Questions on the review page**, if **Supersede updates** is on. A contradiction that was not certain used to
-  disappear. In your existing knowledge bases the switch stays as it is. In new ones it is on while reviews are.
-- **Some descriptions are gone.** At the first start, descriptions that a model wrote about a name are removed if the
-  text they came from does not say so. The texts themselves are not touched. The log says how many it were.
-- **A text with a key in it is refused.** `REFUSE_SECRETS=false` in `.env` switches that off.
-- **A grant whose end is not a date has ended.** Any text used to be accepted there, and "tomorrow" never came.
-- Run `spaider mcp install` once more for your clients. They then say who they are, and get the current skill.
-- To build the images yourself, you need Docker Compose 2.17 or later.
-
-## Upgrading from 0.5
-
-Start 0.7 on your existing data. Nothing has to be migrated, and two things are worth knowing.
-
-**Facts that 0.5 replaced.** With **Supersede updates** switched on, 0.5 marked an outdated relation but left
-other copies of the sentence in place, so it can still be recalled. The API says so in its log when it starts.
-0.6 does not clean this up by itself, because the model behind 0.5 also replaced facts that were still true, such
-as a second supported login method. Look at the list first:
-
-```bash
-docker exec spaider-backend-api python -m app.scripts.retire_superseded                 # Lite: spaider-backend-lite
-docker exec spaider-backend-api python -m app.scripts.retire_superseded --restore ID    # this one is still true
-docker exec spaider-backend-api python -m app.scripts.retire_superseded --apply         # withhold the others
-```
-
-`spaider review undo` takes back a single one afterwards.
-
-**Facts that 0.5 never compared.** If **Supersede updates** and hibernation are both on, the sleep cycle now also
-looks at older facts such as "The owner of the billing service is Team Falcon", oldest first. What it replaces
-is in `spaider review list --status automatic`. A fact in which 0.5 recognised nothing at all is still left out.
-Write it again to have it compared.
-
-**Descriptions of entities.** From 0.6 on, each one records which text it came from, and goes with it. For older
-ones that is unknown. If you delete or replace a fact, the older descriptions of the entities it mentions are
-removed too, even if they said something else. The facts themselves stay.
-
 ## Signing in to the Studio
 
 A browser signs in with a key or with a code from `spaider studio`, and gets a cookie (`spaider_session`: HttpOnly,
@@ -143,8 +101,9 @@ entry that exists, and importing the same file twice adds nothing the second tim
 - An export contains only what the key's clearance allows.
 - Files written by 0.5 or earlier did not record which facts were retired. An import of one says so.
 
-This is no backup of the whole server. For that, stop SpAIder and copy the Neo4j data: the Docker volume, or
-`~/.spaider/native/data` without Docker.
+This is no backup of the whole server. For that, stop SpAIder and write a dump of the database, as in the first two
+steps of [From Docker to no Docker](upgrading.md#from-docker-to-no-docker-and-back). Without Docker, a copy of
+`~/.spaider/native/data` does the same.
 
 ## Serving the Studio from another host or port
 

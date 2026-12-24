@@ -28,7 +28,7 @@ The memory now lives in the browser, too, and says where everything it knows com
 
 **Upgrading:** no data migration. Everyone signs in to the Studio once more, recall returns less but what fits, and
 `spaider mcp install` brings your agents the new skill. Read
-[Upgrading from 0.6](docs/operations.md#upgrading-from-06) first. The new commands need `spaider-cli` 0.5.0.
+[From 0.6 to 0.7](docs/upgrading.md#from-06-to-07) first. The new commands need `spaider-cli` 0.5.0.
 
 ### Breaking changes
 - `POST /recall` and `query` return nothing if nothing stored fits. `RECALL_MIN_RELEVANCE=0` returns the nearest again.
@@ -146,6 +146,8 @@ The memory now lives in the browser, too, and says where everything it knows com
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
 ### Fixed
+- [Upgrading](docs/upgrading.md) has a page of its own, and says how to move everything from Docker to no Docker and back,
+  with accounts, keys, reviews and what can be undone.
 - The graph in the Studio fits into the part that no panel covers, and again when you choose something else to look at,
   but not while you move it. Many nodes were outside of the picture. Things carry their names, the colors are
   explained, and are the same in 3D and 2D.
@@ -204,7 +206,7 @@ stay gone: with **Supersede updates** switched on, a retired fact could still be
 and a writer without edit rights could retire facts they were not allowed to change.
 
 No data migration. If **Supersede updates** was on in 0.5, facts it replaced can still be recalled until you settle
-them once, see [Upgrading from 0.5](docs/operations.md#upgrading-from-05).
+them once, see [From 0.5](docs/upgrading.md#from-05-to-06-or-07).
 
 ### Added
 - Reviews inside one knowledge base. With `spaider review mode contributors` (or `everyone`), a new statement

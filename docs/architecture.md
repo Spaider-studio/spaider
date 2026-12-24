@@ -1,33 +1,34 @@
 # Architecture
 
+How the parts of SpAIder fit together: the API, the database that holds the knowledge, the services of the full profile, and the settings that decide what a knowledge base keeps and what it finds.
 
 ```
                           ┌─────────────────────────────────────────┐
-                          │              Kong Gateway :8080          │
-                          │   rate-limiting · CORS · routing         │
+                          │            Kong Gateway :8080           │
+                          │      rate-limiting · CORS · routing     │
                           └────────────────┬────────────────────────┘
                                            │
                           ┌────────────────▼────────────────────────┐
-                          │           FastAPI Backend :8000          │
+                          │          FastAPI Backend :8000          │
                           │  /ingest  /query  /graph  /synthesize   │
                           │  /agents  /connectors  /swarm           │
                           └──┬───────────────┬──────────────┬───────┘
                              │               │              │
-               ┌─────────────▼──┐   ┌────────▼──────┐  ┌───▼────────┐
-               │  Kafka :9092   │   │  Neo4j :7687  │  │ Redis :6379│
-               │  spaider.ingest│   │  Graph Store  │  │  Cache /   │
-               │  .raw topic    │   │  + APOC + FTS │  │  Sessions  │
-               └────────┬───────┘   └───────────────┘  └────────────┘
+               ┌─────────────▼──┐   ┌────────▼──────┐  ┌────▼─────────┐
+               │  Kafka :9092   │   │  Neo4j :7687  │  │  Redis :6379 │
+               │  spaider.ingest│   │  Graph Store  │  │  Cache /     │
+               │  .raw topic    │   │  + APOC + FTS │  │  Sessions    │
+               └────────┬───────┘   └───────────────┘  └──────────────┘
                         │
-               ┌────────▼───────────────────┐   ┌─────────────────────────────┐
-               │  backend-worker (x N)       │   │  PostgreSQL :5432           │
-               │  SemanticCompressor (LLM)   │   │  Connector state +          │
-               │  EntityResolver (embeddings)│   │  credentials (AES-256-GCM)  │
-               │  ConnectorScheduler         │   └─────────────────────────────┘
-               └─────────────────────────────┘   ┌─────────────────────────────┐
-                                                  │  Next.js Frontend :3000     │
-                                                  │  3D Force Graph (WebGL)     │
-                                                  └─────────────────────────────┘
+               ┌────────▼────────────────────┐  ┌─────────────────────────────┐
+               │  backend-worker (x N)       │  │  PostgreSQL :5432           │
+               │  SemanticCompressor (LLM)   │  │  Connector state +          │
+               │  EntityResolver (embeddings)│  │  credentials (AES-256-GCM)  │
+               │  ConnectorScheduler         │  └─────────────────────────────┘
+               └─────────────────────────────┘  ┌─────────────────────────────┐
+                                                │  Next.js Frontend :3000     │
+                                                │  3D Force Graph (WebGL)     │
+                                                └─────────────────────────────┘
 ```
 
 ClickHouse (:8123) stores analytics and audit logs. See [docs/operations.md](operations.md) for the full service table and scaling.

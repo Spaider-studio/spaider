@@ -218,7 +218,10 @@ def _log_in(bootstrap_token: str, native: bool) -> None:
         back = "spaider up" if base == here else f"spaider login --url {base}"
         console.print(
             f"  [yellow]![/] This is a new, empty SpAIder. The key of your other one is kept in {kept}.\n"
-            f"    To use that one again: [bold]{back}[/]. To move its data here: spaider export, then spaider import."
+            f"    To use that one again: [bold]{back}[/]\n"
+            "    To move one knowledge base here: spaider export, then spaider import\n"
+            "    To move everything, with accounts and reviews: "
+            "https://github.com/Spaider-studio/spaider/blob/main/docs/upgrading.md"
         )
 
 

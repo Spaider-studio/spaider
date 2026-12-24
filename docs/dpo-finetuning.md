@@ -1,5 +1,7 @@
 # SpAIder DPO Fine-Tuning Guide (RLHG)
 
+How to turn the use of a knowledge graph into preference data, and to train a model with it. For people who train models themselves. The Studio does the usual cases on its Train page.
+
 ## What is RLHG?
 
 **Reinforcement Learning from Graph (RLHG)** is SpAIder's training signal strategy.

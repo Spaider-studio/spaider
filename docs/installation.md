@@ -1,5 +1,7 @@
 # Installation
 
+Every way to install SpAIder and to connect your coding agents: with or without Docker, with a model in the cloud or fully local. The short way is two commands.
+
 ```bash
 pipx install spaider-cli
 spaider init                 # interactive setup, without Docker on Linux and macOS
@@ -49,7 +51,7 @@ spaider logs
 - Both listen on this machine only. They need the ports 7474, 7687 and 8000.
 - Inside a checkout the API runs from that code, otherwise from the release that belongs to the CLI.
 - The [Studio](studio.md) is part of it, at `http://localhost:8000`. From a checkout it is built once, which needs Node 20 or later. Without Node everything else works, and `spaider studio` says what is missing.
-- If you already use SpAIder with Docker, stop it first (`spaider down`), because both need the same ports. The one without Docker starts empty and has its own owner and key. `spaider init --native` keeps the key you had in `~/.spaider/config.backup-1.json`, and `spaider up` or `spaider up --native` switches to the right one. Your editor holds a key too: run `spaider mcp install` after a switch. To take your data along, use `spaider export` before and `spaider import` after.
+- If you already use SpAIder with Docker, stop it first (`spaider down`), because both need the same ports. The one without Docker starts empty and has its own owner and key. `spaider init --native` keeps the key you had in `~/.spaider/config.backup-1.json`, and `spaider up` or `spaider up --native` switches to the right one. Your editor holds a key too: run `spaider mcp install` after a switch. To take everything along, with accounts, keys and reviews, follow [From Docker to no Docker](upgrading.md#from-docker-to-no-docker-and-back). For a single knowledge base, use `spaider export` before and `spaider import` after.
 - It does not start with the machine by itself. `spaider studio` and `spaider up` start it. For a server that a whole team uses, take Docker.
 
 ## Wire it into your coding agent
