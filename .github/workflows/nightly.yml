@@ -3,7 +3,6 @@ name: Nightly
 # What takes too long, or waits too long for a machine, to hold up every pull request: the start without Docker on
 # macOS, and the browser tests in WebKit, the engine of Safari. Every night, and by hand before a release is published.
 on:
-  pull_request:
   schedule:
     - cron: "23 2 * * *"
   workflow_dispatch: {}
