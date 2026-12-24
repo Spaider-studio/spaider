@@ -31,7 +31,8 @@ spaider recall "How do we deploy the shop?"
 ```
 
 ```
-node    We deploy the shop with Heroku.
+- We deploy the shop with Heroku.
+  written 2026-12-24 by mcp-claude-code
 ```
 
 If nothing stored fits a question, `recall` returns nothing, and agents are told so. They do not get whatever is nearest.
@@ -55,6 +56,8 @@ spaider review mode contributors
 The agent is told that this waits for a person. Until you decide, every agent still gets the old answer.
 
 **Decide in the Studio.** `spaider studio reviews` opens it. The menu shows a number next to **Reviews**. Open the entry, tick "We deploy the shop with Heroku." as what it replaces, and press **Accept**.
+
+![The proposal of mcp-cursor on the Reviews page. "We deploy the shop with Heroku." is ticked below it, with the note that the two contradict each other.](images/review.webp)
 
 **Or in the terminal:**
 
@@ -120,7 +123,9 @@ spaider agent list
 spaider recall "exam" --agent ID_OF_STUDIES
 ```
 
-In the Studio, choose the knowledge base at the top.
+In the Studio, choose the knowledge base at the top. **Members** shows who can open the chosen one, people and agents, and what each of them may do. A key that is not in the list opens nothing here.
+
+![Members of the knowledge base "work": three people and the keys of two agents, each with a role.](images/members.webp)
 
 **Should one area read another after all?** Ask for it, with the ids from `spaider agent list`. A steward of the one that is read has to approve, and can end it at any time:
 

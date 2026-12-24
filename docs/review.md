@@ -22,7 +22,13 @@ Stewards can also change it in the Studio, on the **Reviews** page.
 
 In the Studio, **Reviews** lists what is waiting, what was decided, and what was replaced without asking. The number in the menu counts what waits for you in all your knowledge bases. A proposal that contradicts something current is marked. Open an entry to read it in full, next to what the memory says now, with who wrote and approved that, then accept or reject it. Those without edit rights see their own proposals there, with the reason if one was rejected.
 
-The same works in the terminal:
+It works on a phone, too:
+
+<p align="center">
+  <img src="images/review-phone.webp" alt="The Reviews page on a phone, with an open proposal and the buttons Accept and Reject." width="300">
+</p>
+
+And in the terminal:
 
 ```bash
 spaider review list                       # what is waiting
@@ -65,6 +71,8 @@ An old fact is replaced without asking only when all of this holds:
 - It does not sound like an addition ("also", "supports", "uses", "has an office in", "is a member of"), unless it names what it takes the place of.
 
 Otherwise both facts stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
+
+![A contradiction on the Reviews page: "Refunds are paid within 5 days." against "Refunds are paid within 14 days.", with the buttons Use the new one, Keep the old one, and Both are true.](images/review-contradiction.webp)
 
 What was replaced without asking is kept, and can be taken back:
 

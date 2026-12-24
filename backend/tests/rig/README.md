@@ -24,6 +24,7 @@ server and with the one that the API serves:
 docker compose -p spaider-test -f backend/tests/docker-compose.test.yml up -d --wait neo4j redis
 backend/.venv/bin/python backend/tests/rig/small.py
 backend/.venv/bin/python backend/tests/rig/small.py --static
+backend/.venv/bin/python backend/tests/rig/small.py --static -- --config pictures/playwright.config.ts   # docs/images
 ```
 
 ## Start

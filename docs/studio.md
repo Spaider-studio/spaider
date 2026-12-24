@@ -19,6 +19,8 @@ This needs no key. The command asks the server for a code that works once and fo
 
 ## Sign in with a key
 
+![The sign-in page. It says to run spaider studio, or to paste an API key.](images/sign-in.webp)
+
 Open the address and paste a key. Yours is in `~/.spaider/config.json`, and colleagues get theirs from a steward or admin when they are added. `spaider login` stores a key on a machine, so that `spaider studio` works there too.
 
 If it does not work, the page says which of these it is:
@@ -42,8 +44,26 @@ Serve the Studio over HTTPS if anyone but you uses it. The cookie is then only s
 
 ## The graph
 
+![Neural Studio with the graph of a webshop. People, products and places carry their names, and a line at the bottom explains the colors.](images/graph.webp)
+
 **Neural Studio** shows the knowledge base you choose, in 3D or 2D. The names of up to 60 things are written next to them, the largest first, and the colors are explained at the bottom. A fact is a whole sentence, so it shows when you point at it or click it. Everything stays in view until you move the graph yourself, and is fitted again when you choose another knowledge base or filter.
 
 ## The first time
 
 An empty memory shows three steps: connect an agent, tell it one thing worth remembering, decide whether it is true. The page follows along and ticks each one off.
+
+## The other pages
+
+What your role does not allow is switched off on a page, and says who could do it.
+
+- **Multiverse** shows all knowledge bases together. Only administrators have it.
+- **Agents** lists the knowledge bases, makes new ones, and holds the settings of each: how it remembers, when it sleeps, export and offline snapshot, its key.
+- **Reviews** is where people decide what agents may remember. It has [a page of its own](review.md).
+- **Synthesizer** makes training data from the graph. See [Training-data export](finetuning-export.md).
+- **Members** says who may open the knowledge base, and with which role. Administrators also see all accounts and groups there.
+- **Sharing** lets one knowledge base read another, or proposes single facts to it. Both need the approval of the other side. Reading can end on a date.
+- **Learning** shows what the last sleep cycle merged, forgot and learned, and starts one.
+- **Train** turns the use of a knowledge base into a model of its own, compares it with the usual one, and goes back to that.
+- **Usage** counts how often a knowledge base was written to and asked, by day and by person.
+- **Audit Log** says who did what and when. The knowledge itself is not in it.
+- **Settings** shows what the server runs with, and replaces your key.

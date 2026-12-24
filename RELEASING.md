@@ -39,6 +39,9 @@ never silently point at different code.
 
 ## Releasing the product (containers + release notes)
 
+If the Studio looks different than in the last release, take the pictures of the docs again, in the pull request that sets
+the version: `backend/.venv/bin/python backend/tests/rig/small.py --static -- --config pictures/playwright.config.ts`.
+
 1. Go to **Releases → Draft a new release**.
 2. Type the new tag (`v0.2.0`), target `main`, click **Generate release
    notes**. Notes are assembled from every PR merged since the last `v*` tag,

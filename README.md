@@ -9,7 +9,7 @@
 **Shared memory for coding agents that a person can review.** Your agents write down what they learn about a codebase. You approve it, replace what is outdated, and undo what was wrong. Open source, self-hosted, and works with any MCP client.
 
 <p align="center">
-  <img src="docs/images/multiverse.png" alt="SpAIder Studio showing each agent's knowledge graph" width="100%">
+  <img src="docs/images/review.webp" alt="The Reviews page: an agent proposes that the shop is deployed with Fly.io instead of Heroku. The older sentence that it contradicts is ticked, and Accept would replace it." width="100%">
 </p>
 
 ## Why SpAIder
@@ -88,6 +88,6 @@ Methods and full results: [benchmarks](docs/benchmarks.md).
 
 ## More
 
-[All documentation](docs/README.md) · [Upgrading](docs/operations.md#upgrading-from-06) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[All documentation](docs/README.md) · [Upgrading](docs/upgrading.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-Backend and Studio are AGPL-3.0, with a [commercial license](docs/licensing.md) available. The CLI and SDKs are Apache-2.0.
+Backend and Studio are AGPL-3.0, the CLI and SDKs Apache-2.0. If your company cannot use AGPL software, [talk to us](docs/licensing.md).
