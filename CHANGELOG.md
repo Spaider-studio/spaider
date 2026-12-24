@@ -11,6 +11,12 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-25
+
+Small repairs around signing in and the live feed.
+
+**Upgrading:** nothing to do besides the update itself.
+
 ### Fixed
 
 - **Signing out says so if it did not work.** If the server did not answer, the sign-in page was shown although the session
