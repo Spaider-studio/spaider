@@ -32,7 +32,10 @@ export async function signIn(proof: { api_key: string } | { code: string }): Pro
   } catch {
     throw new SignInError("unreachable", "The server cannot be reached.");
   }
-  if (response.ok) return;
+  if (response.ok) {
+    elsewhere = null;
+    return;
+  }
   const detail = await detailOf(response);
   // Without an answer from the API, whatever stands in front of it says 5xx.
   if (response.status >= 500 || !detail) throw new SignInError("unreachable", "The server does not answer.");
@@ -40,14 +43,14 @@ export async function signIn(proof: { api_key: string } | { code: string }): Pro
 }
 
 let leaving = false;
-// Another tab is signing out, or has done so. Whoever signs in here next did not ask for the page that is open now.
-let endedElsewhere = false;
-
 /** What the tabs of this browser tell each other about signing out. The one that says it does not hear it. */
 type SigningOut = "begins" | "done" | "failed";
-const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spaider-sign-out");
+// How far another tab is. Whoever signs in here next did not ask for the page that is open now.
+let elsewhere: SigningOut | null = null;
+const tabs =
+  typeof window === "undefined" || typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spaider-sign-out");
 tabs?.addEventListener("message", ({ data }: MessageEvent<SigningOut>) => {
-  endedElsewhere = data !== "failed";
+  elsewhere = data;
   if (data === "done") toSignIn();
 });
 
@@ -93,13 +96,14 @@ let staying = false;
  */
 export function stayOnPage(stay: boolean): void {
   staying = stay;
+  if (elsewhere === "done") toSignIn();
 }
 
 function toSignIn(): void {
   if (leaving || staying) return;
   const { pathname, search } = window.location;
   if (pathname.startsWith("/login")) return;
-  if (endedElsewhere) {
+  if (elsewhere === "begins" || elsewhere === "done") {
     askAgainWhenBroughtBack();
     leaveFor("/login");
     return;

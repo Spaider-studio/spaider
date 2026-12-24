@@ -138,14 +138,25 @@ describe("signing in", () => {
 
   it("in another tab does not take away what is shown only once", async () => {
     const assign = at("/settings");
-    stubFetch(json(401));
     auth.stayOnPage(true);
     hear("begins");
     hear("done");
     expect(assign).not.toHaveBeenCalled();
     auth.stayOnPage(false);
-    await auth.authFetch("/api/v1/reviews/count");
-    expect(assign).toHaveBeenCalledWith("/login");
+    expect(assign.mock.calls).toEqual([["/login"]]);
+  });
+
+  it("in another tab is forgotten once someone signs in here", async () => {
+    at("/login");
+    hear("begins");
+    hear("done");
+    stubFetch(json(201));
+    await auth.signIn({ api_key: "sk-1" });
+
+    const assign = at("/reviews");
+    stubFetch(json(401));
+    await auth.authFetch("/api/v1/x");
+    expect(assign.mock.calls).toEqual([["/login?next=%2Freviews"]]);
   });
 
   it("asks who is signed in if the browser brings the page back", async () => {
