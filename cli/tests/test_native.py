@@ -342,3 +342,104 @@ def test_doctor_does_not_ask_for_docker(monkeypatch):
     (native.home() / "installed.json").write_text("{}")
     output = runner.invoke(app, ["doctor"]).output
     assert "spaider up --native" in output and "docker daemon" not in output and "not needed for Ollama" in output
+
+
+# The copy before an update
+
+
+def _installed(version, monkeypatch, text="old"):
+    monkeypatch.setattr(native, "SERVER_VERSION", version)
+    native.write_settings()
+    native.install(None, lambda line: None)
+    store = native.home() / "data" / "neo4j" / "databases"
+    store.mkdir(parents=True, exist_ok=True)
+    (store / "store").write_text(text)
+
+
+def test_an_update_copies_the_data_first_and_a_plain_start_does_not(archive, monkeypatch):
+    _installed("1.0.0", monkeypatch)
+    native.install(None, lambda line: None)
+    assert native.copies() == []
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    said: list[str] = []
+    native.install(None, said.append)
+    [copy] = native.copies()
+    assert copy.name.endswith("-1.0.0") and str(copy) in said[0]
+    assert (copy / "data/neo4j/databases/store").read_text() == "old"
+    assert (copy / ".env").read_text() == native.env_file().read_text()
+    assert stat.S_IMODE((copy / ".env").stat().st_mode) == 0o600
+    assert stat.S_IMODE(copy.parent.stat().st_mode) == 0o700
+
+
+def test_the_last_three_copies_are_kept_and_nothing_else_is_touched(archive, monkeypatch):
+    _installed("1.0.0", monkeypatch)
+    folder = native.home() / "copies"
+    for name in ("2026-01-01T000000-0.8", "2026-01-02T000000-0.9", "2026-01-03T000000-0.10", "mine"):
+        (folder / name).mkdir(parents=True)
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    native.install(None, lambda line: None)
+    names = sorted(path.name for path in folder.iterdir())
+    assert names[:2] == ["2026-01-02T000000-0.9", "2026-01-03T000000-0.10"]
+    assert names[2].endswith("-1.0.0") and names[3:] == ["mine"]
+
+
+@pytest.mark.parametrize("trouble", ["no room", "cannot copy"])
+def test_without_a_copy_there_is_no_update(archive, monkeypatch, trouble):
+    _installed("1.0.0", monkeypatch)
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    if trouble == "no room":
+        monkeypatch.setattr(native.shutil, "disk_usage", lambda path: type("Disk", (), {"free": 0}))
+    else:
+        monkeypatch.setattr(native, "_run", lambda *a, **k: (_ for _ in ()).throw(native.NativeError("cp failed")))
+    with pytest.raises(native.NativeError, match="Nothing was changed"):
+        native.install(None, lambda line: None)
+    assert "1.0.0" in (native.home() / "installed.json").read_text()
+    folder = native.home() / "copies"
+    assert not folder.exists() or list(folder.iterdir()) == []
+
+
+def test_an_update_that_was_interrupted_does_not_push_out_the_good_copies(archive, monkeypatch):
+    _installed("1.0.0", monkeypatch)
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    works = native._install_python
+    monkeypatch.setattr(native, "_install_python", lambda *a: (_ for _ in ()).throw(native.NativeError("offline")))
+    for _ in range(4):
+        with pytest.raises(native.NativeError, match="offline"):
+            native.install(None, lambda line: None)
+    monkeypatch.setattr(native, "_install_python", works)
+    native.install(None, lambda line: None)
+    assert len(native.copies()) == 1
+    # The next update has a copy of its own again.
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.2.0")
+    monkeypatch.setattr(native.time, "strftime", lambda _: "2020-01-01T000000")
+    native.install(None, lambda line: None)
+    assert "2020-01-01T000000-1.1.0" in [path.name for path in native.copies()]
+
+
+def test_data_on_another_disk_is_copied_and_not_the_link_to_it(archive, monkeypatch, tmp_path):
+    _installed("1.0.0", monkeypatch)
+    data = native.home() / "data" / "neo4j"
+    data.rename(tmp_path / "big disk")
+    data.symlink_to(tmp_path / "big disk")
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    native.install(None, lambda line: None)
+    (data / "databases/store").write_text("new")
+    [copy] = native.copies()
+    assert (copy / "data/neo4j/databases/store").read_text() == "old" and not (copy / "data/neo4j").is_symlink()
+
+
+def test_after_going_back_from_an_interrupted_update_there_is_a_new_copy(archive, monkeypatch):
+    _installed("1.0.0", monkeypatch)
+    before = (native.home() / "installed.json").read_text()
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    works = native._install_python
+    monkeypatch.setattr(native, "_install_python", lambda *a: (_ for _ in ()).throw(native.NativeError("offline")))
+    with pytest.raises(native.NativeError, match="offline"):
+        native.install(None, lambda line: None)
+    # An older command does not know the file that the interrupted update left.
+    (native.home() / "installed.json").write_text(before)
+    (native.home() / "data/neo4j/databases/store").write_text("weeks later")
+    monkeypatch.setattr(native, "_install_python", works)
+    monkeypatch.setattr(native.time, "strftime", lambda _: "2030-01-01T000000")
+    native.install(None, lambda line: None)
+    assert (native.copies()[-1] / "data/neo4j/databases/store").read_text() == "weeks later"
