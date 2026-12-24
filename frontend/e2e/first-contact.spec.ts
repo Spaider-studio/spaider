@@ -98,3 +98,21 @@ test("an empty memory shows the first steps, and follows along to the first deci
   await page.getByLabel("Knowledge base", { exact: true }).selectOption({ label: name });
   await expect(page.getByLabel("Done")).toHaveCount(3, { timeout: 15_000 });
 });
+
+test("a key that is pasted before the page has loaded can be used", async ({ page }) => {
+  // On a slow connection, the form is there long before the scripts that make it work.
+  let load = () => {};
+  const slow = new Promise<void>((resolve) => (load = resolve));
+  await page.route("**/*.js*", async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await page.goto("/login", { waitUntil: "commit" });
+  await page.getByLabel("API key").fill(rig().keys.owner);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeDisabled();
+
+  load();
+
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/(studio|start)\/?$/);
+});

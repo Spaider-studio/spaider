@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [error, setError] = useState<SignInError | null>(null);
   const [busy, setBusy] = useState(false);
   const opened = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
 
   async function enter(proof: { api_key: string } | { code: string }) {
     setBusy(true);
@@ -30,6 +31,11 @@ export default function LoginPage() {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    // Pasted, or filled in by a password manager, before this page's scripts were there to notice.
+    if (field.current?.value) setKey(field.current.value);
+  }, []);
 
   useEffect(() => {
     // `spaider studio` opens this page with a code that works once. It goes out of the address at once.
@@ -62,6 +68,7 @@ export default function LoginPage() {
           </label>
           <input
             id="api-key"
+            ref={field}
             type="password"
             autoComplete="off"
             value={key}
