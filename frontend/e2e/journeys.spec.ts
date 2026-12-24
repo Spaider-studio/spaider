@@ -10,7 +10,6 @@ const kbPicker = (page: Page) => page.getByLabel("Knowledge base", { exact: true
 async function openFor(page: Page, route: string, kbName: string) {
   await page.goto(route);
   await kbPicker(page).selectOption({ label: kbName });
-  await page.waitForLoadState("networkidle");
 }
 
 test("J4: add a person, see the key once, change the role, and remove them", async ({ page, browser }) => {
@@ -49,7 +48,9 @@ test("J4: add a person, see the key once, change the role, and remove them", asy
 
   // The owner raises the role. The list keeps the person and shows the new role.
   const roleSelect = page.getByLabel(`Role for ${person}`);
+  const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().includes("/members/"));
   await roleSelect.selectOption({ label: "Steward" });
+  expect((await saved).ok()).toBe(true);
   await page.reload();
   await kbPicker(page).selectOption({ label: "rig-alpha" });
   await expect(page.getByLabel(`Role for ${person}`)).toHaveValue("steward");

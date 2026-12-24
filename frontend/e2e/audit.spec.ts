@@ -36,6 +36,7 @@ test("opening the audit log asks for the run list once", async ({ page }) => {
   const asked = countListRequests(page);
 
   await page.goto("/audit");
+  await expect(page.getByRole("button", { name: /\d+ events?/ }).first()).toBeVisible();
   await page.waitForLoadState("networkidle");
 
   expect(asked()).toBe(1);
@@ -44,14 +45,16 @@ test("opening the audit log asks for the run list once", async ({ page }) => {
 test("filtering by KB shows that KB's runs", async ({ page }) => {
   const asked = countListRequests(page);
   await page.goto("/audit");
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /\d+ events?/ }).first()).toBeVisible();
 
+  const answered = page.waitForResponse((response) => LIST.test(response.url()) && response.url().includes(rig().kbs["rig-alpha"]));
   await kbPicker(page).selectOption({ label: "rig-alpha" });
-  await page.waitForLoadState("networkidle");
+  await answered;
 
-  expect(asked()).toBe(2);
   // Each run row names its KB (not the first eight characters of its id).
-  await expect(page.getByRole("button", { name: /rig-alpha.*\d+ events/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /\d+ events?/ }).filter({ hasNotText: "rig-alpha" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /rig-alpha.*\d+ events?/ }).first()).toBeVisible();
+  expect(asked()).toBe(2);
 });
 
 test("the audit log follows the knowledge base chosen in the header, even when it was chosen on another page", async ({ page }) => {
@@ -64,7 +67,7 @@ test("the audit log follows the knowledge base chosen in the header, even when i
   });
 
   await page.locator('a[href="/audit"]').click();
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /rig-beta.*\d+ events?/ }).first()).toBeVisible();
 
   expect(asked).toEqual([rig().kbs["rig-beta"]]);
   await expect(kbPicker(page)).toHaveValue(rig().kbs["rig-beta"]);

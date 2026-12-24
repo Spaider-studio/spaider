@@ -105,7 +105,8 @@ test("J10: keyboard, back and forward, deep links and reloads on every page", as
 
   // The command palette opens on the shortcut, filters, moves with the arrows and Enter goes there.
   await page.goto("/studio");
-  await page.waitForLoadState("networkidle"); // the shortcut is attached once the page has loaded its scripts
+  // The shortcut is attached with the menu, which then asks who is signed in.
+  await expect(page.getByRole("button", { name: /^Sign out/ })).toBeVisible();
   await page.keyboard.press("Control+k");
   const search = page.getByPlaceholder("Search pages, nodes, actions...");
   await expect(search).toBeVisible();

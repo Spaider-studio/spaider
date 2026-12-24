@@ -7,9 +7,7 @@ test("the live feed comes back by itself after the API restarts", async ({ page 
   await page.goto("/studio");
   await expect(page.getByText("Awaiting swarm events…")).toBeVisible({ timeout: 20_000 });
 
-  await restartApi();
-
   // The stream drops, then reconnects with a new ticket, with no reload.
-  await expect(page.getByText("Connecting…")).toBeVisible({ timeout: 30_000 });
+  await Promise.all([expect(page.getByText("Connecting…")).toBeVisible({ timeout: 30_000 }), restartApi()]);
   await expect(page.getByText("Awaiting swarm events…")).toBeVisible({ timeout: 90_000 });
 });

@@ -50,10 +50,9 @@ for (const width of [1440, 1024, 768, 375]) {
 test("a long knowledge base name does not break the header or the list", async ({ page }) => {
   await login(page, "owner");
   await page.goto("/members");
-  await page
-    .getByLabel("Knowledge base", { exact: true })
-    .selectOption({ label: "rig-with-a-very-long-name-that-should-wrap-or-truncate-in-every-table-and-dropdown" });
-  await page.waitForLoadState("networkidle");
+  const name = "rig-with-a-very-long-name-that-should-wrap-or-truncate-in-every-table-and-dropdown";
+  await page.getByLabel("Knowledge base", { exact: true }).selectOption({ label: name });
+  await expect(page.getByRole("list", { name: "Who has access" })).toBeVisible();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
