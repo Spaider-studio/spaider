@@ -13,6 +13,8 @@ for their released versions. The release process is documented in
 
 ### Fixed
 
+- **Signing out says so if it did not work.** If the server could not be reached, the sign-in page was shown although the
+  session was still valid. Now the page stays, and offers to try again.
 - **Signing out reaches every open tab.** The others go to the sign-in page as well, and whoever signs in there next is
   not led to the page that was open before.
 - **A key that is pasted before the sign-in page has loaded can be used.** The button stayed grey until it was changed.

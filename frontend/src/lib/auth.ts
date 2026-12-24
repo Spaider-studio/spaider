@@ -45,7 +45,8 @@ export async function signIn(proof: { api_key: string } | { code: string }): Pro
 let leaving = false;
 /** What the tabs of this browser tell each other about signing out. The one that says it does not hear it. */
 type SigningOut = "begins" | "done" | "failed";
-// How far another tab is. Whoever signs in here next did not ask for the page that is open now.
+// How far another tab is, or this one after it failed. Whoever signs in here next did not ask for the page that is
+// open now.
 let elsewhere: SigningOut | null = null;
 const tabs =
   typeof window === "undefined" || typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spaider-sign-out");
@@ -54,22 +55,37 @@ tabs?.addEventListener("message", ({ data }: MessageEvent<SigningOut>) => {
   if (data === "done") toSignIn();
 });
 
+// A server that is gone may not even refuse the connection.
+const SIGN_OUT_TIMEOUT_MS = 10_000;
+
 /**
- * Ends the session on the server and in this browser, in every tab.
+ * Ends the session on the server and in this browser, in every tab. Only the server can do that: scripts cannot remove
+ * the cookie. If it does not say that it did, the answer is false and the page stays, because the session may be valid.
  *
  * From the first line on, nothing else leads away from the page. A request in the background may be told that the
  * session is over before this one is answered, and would send the next person to the page of the one who left.
  */
-export async function signOut(): Promise<void> {
+export async function signOut(): Promise<boolean> {
   leaving = true;
-  askAgainWhenBroughtBack();
   tabs?.postMessage("begins" satisfies SigningOut);
-  const ended = await fetch(`${API}/auth/session`, { method: "DELETE", headers: STUDIO }).then(
+  const ended = await fetch(`${API}/auth/session`, {
+    method: "DELETE",
+    headers: STUDIO,
+    signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS),
+  }).then(
     (response) => response.ok || response.status === 401,
     () => false,
   );
   tabs?.postMessage((ended ? "done" : "failed") satisfies SigningOut);
+  if (!ended) {
+    leaving = false;
+    // Perhaps only the answer was lost. Then the next request is refused, and leads to the plain sign-in page.
+    elsewhere = "begins";
+    return false;
+  }
+  askAgainWhenBroughtBack();
   leaveFor("/login");
+  return true;
 }
 
 /** The back button can bring the page back as it was. Then it has to ask who is signed in. */
