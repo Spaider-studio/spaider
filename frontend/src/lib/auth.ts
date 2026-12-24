@@ -56,7 +56,18 @@ export function nextPage(search: string): string {
   return /^\/(?![/\\])/.test(next) ? next : "/";
 }
 
+let staying = false;
+
+/**
+ * While something is on the page that is shown only once, a session that is over does not lead away from it. The
+ * requests that find out are often not the person's own: the menu asks for the number of reviews all the time.
+ */
+export function stayOnPage(stay: boolean): void {
+  staying = stay;
+}
+
 function toSignIn(): void {
+  if (staying) return;
   const { pathname, search } = window.location;
   if (pathname.startsWith("/login")) return;
   const from = pathname === "/" ? "" : `?${new URLSearchParams({ next: pathname + search })}`;

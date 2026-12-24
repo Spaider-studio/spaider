@@ -86,11 +86,35 @@ test("replacing one's own key signs in again with the new one", async ({ page })
   await loginWithKey(page, mia.api_key);
   await page.goto("/settings");
   await page.getByRole("button", { name: "Replace my key" }).click();
+  const signedIn = page.waitForResponse((r) => r.url().endsWith("/auth/session") && r.request().method() === "POST");
   await page.getByRole("dialog").getByRole("button", { name: "Replace" }).click();
   await expect(page.getByText("Your new key")).toBeVisible();
+  expect((await signedIn).ok()).toBe(true);
   await page.goto("/reviews");
   await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
   await expect(api("GET", "/auth/whoami", mia.api_key)).rejects.toThrow("401");
+});
+
+test("a new key stays on the page even if signing in with it fails", async ({ page }) => {
+  const mia = await api<{ id: string; api_key: string }>("POST", "/users", rig().keys.owner, { name: `Mia ${Date.now()}` });
+  await api("PUT", `/agents/${Object.values(rig().kbs)[0]}/members/${mia.id}`, rig().keys.owner, { role: "reader" });
+  await loginWithKey(page, mia.api_key);
+  await page.goto("/settings");
+  await page.route("**/auth/session", (route) => route.abort());
+  await page.getByRole("button", { name: "Replace my key" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Replace" }).click();
+  await expect(page.getByText("Your new key")).toBeVisible();
+  await expect(page.getByText("The server cannot be reached.")).toBeVisible();
+
+  // Back from the password manager, the menu asks for the number of reviews with the session that has ended.
+  const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const refused = page.waitForResponse((r) => r.status() === 401);
+  await comeBack();
+  await refused;
+  await expect(page.getByText("Your new key")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await comeBack();
+  await expect(page).toHaveURL(/\/login/);
 });
 
 test("the usage page counts what was written and asked", async ({ page }) => {

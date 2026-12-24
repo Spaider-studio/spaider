@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authFetch, connectionTicket, nextPage, signIn, signOut } from "./auth";
+import { authFetch, connectionTicket, nextPage, signIn, signOut, stayOnPage } from "./auth";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -73,6 +73,17 @@ describe("calls", () => {
     await authFetch("/api/v1/x");
     expect(assign).toHaveBeenCalledWith("/login?next=%2Freviews%3Fa%3D1");
     expect(nextPage("?next=%2Freviews%3Fa%3D1")).toBe("/reviews?a=1");
+  });
+
+  it("do not lead away from what is shown only once", async () => {
+    const assign = at("/settings");
+    stubFetch(json(401));
+    stayOnPage(true);
+    await authFetch("/api/v1/reviews/count");
+    expect(assign).not.toHaveBeenCalled();
+    stayOnPage(false);
+    await authFetch("/api/v1/reviews/count");
+    expect(assign).toHaveBeenCalledWith("/login?next=%2Fsettings");
   });
 
   it("never lead to another website", () => {

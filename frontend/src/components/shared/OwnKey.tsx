@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import SecretOnce from "@/components/shared/SecretOnce";
 import { Button, ErrorNote, reason } from "@/components/shared/ui";
 import { rotateOwnKey } from "@/lib/api";
-import { signIn } from "@/lib/auth";
+import { signIn, stayOnPage } from "@/lib/auth";
 
 /** Replace one's own key. That ends every session, so this browser signs in again with the new one. */
 export default function OwnKey() {
@@ -13,11 +13,18 @@ export default function OwnKey() {
   const [secret, setSecret] = useState("");
   const [error, setError] = useState("");
 
+  useEffect(() => () => stayOnPage(false), []);
+
   async function replace() {
     setAsking(false);
     setError("");
     try {
-      const { api_key } = await rotateOwnKey();
+      // The old session ends with the old key, before this browser is signed in with the new one.
+      stayOnPage(true);
+      const { api_key } = await rotateOwnKey().catch((e) => {
+        stayOnPage(false);
+        throw e;
+      });
       // Shown before anything else can go wrong: the old one is gone.
       setSecret(api_key);
       await signIn({ api_key });
@@ -26,9 +33,14 @@ export default function OwnKey() {
     }
   }
 
+  function close() {
+    setSecret("");
+    stayOnPage(false);
+  }
+
   return (
     <div className="text-sm">
-      {secret && <SecretOnce title="Your new key" value={secret} onClose={() => setSecret("")} />}
+      {secret && <SecretOnce title="Your new key" value={secret} onClose={close} />}
       <ErrorNote message={error} />
       <p className="mb-3 text-xs leading-relaxed text-zinc-400">
         Replace it if someone else may have seen it. The old key stops working at once, in the terminal as well: store the

@@ -2,10 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 vi.mock("@/lib/api", () => ({ rotateOwnKey: vi.fn() }));
-vi.mock("@/lib/auth", () => ({ signIn: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ signIn: vi.fn(), stayOnPage: vi.fn() }));
 
 import { rotateOwnKey } from "@/lib/api";
-import { signIn } from "@/lib/auth";
+import { signIn, stayOnPage } from "@/lib/auth";
 import OwnKey from "./OwnKey";
 
 it("asks first, then signs in again with the new key and shows it, even if that fails", async () => {
@@ -21,4 +21,10 @@ it("asks first, then signs in again with the new key and shows it, even if that 
   expect(document.body.textContent).toContain("sk-new");
   await waitFor(() => expect(signIn).toHaveBeenCalledWith({ api_key: "sk-new" }));
   expect((await screen.findByRole("alert")).textContent).toContain("does not answer");
+
+  // Nothing leads away from the key until it is put away.
+  expect(vi.mocked(stayOnPage).mock.calls).toEqual([[true]]);
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(vi.mocked(stayOnPage).mock.calls).toEqual([[true], [false]]);
+  expect(document.body.textContent).not.toContain("sk-new");
 });
