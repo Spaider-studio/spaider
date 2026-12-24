@@ -3,12 +3,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/api", () => ({
   createModelVersion: vi.fn(), getAgents: vi.fn(), listFineTuneProviders: vi.fn(), listModelVersions: vi.fn(), promoteModelVersion: vi.fn(),
-  refreshModelVersion: vi.fn(), rollbackModel: vi.fn(),
+  refreshModelVersion: vi.fn(), rollbackModel: vi.fn(), cancelModelVersion: vi.fn(), evaluateModelVersion: vi.fn(),
 }));
 vi.mock("@/components/layout/DashboardShell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
 import { useGraph } from "@/hooks/useGraph";
-import { listFineTuneProviders, listModelVersions, rollbackModel } from "@/lib/api";
+import { cancelModelVersion, evaluateModelVersion, listFineTuneProviders, listModelVersions, rollbackModel } from "@/lib/api";
+import { readItems } from "./Evaluate";
 import TrainPage from "./page";
 
 const version = (status: string) => ({ id: "v1", provider: "openai", base_model: "gpt", fine_tuned_model: "ft:gpt:acme", status, created_at: "" });
@@ -46,4 +47,43 @@ it("does not name a model when the list could not be loaded", async () => {
 
   expect((await screen.findByRole("alert")).textContent).toBe("HTTP 500");
   expect(screen.queryByText(/Questions are answered by/)).toBeNull();
+});
+
+it("asks before a training is cancelled", async () => {
+  vi.mocked(listModelVersions).mockResolvedValue([version("training")]);
+  vi.mocked(cancelModelVersion).mockResolvedValue({} as never);
+  render(<TrainPage />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(cancelModelVersion).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel training" }));
+  await waitFor(() => expect(cancelModelVersion).toHaveBeenCalledWith("v1"));
+});
+
+it("compares on enough questions, and says what came out", async () => {
+  vi.mocked(listModelVersions).mockResolvedValue([version("trained")]);
+  vi.mocked(evaluateModelVersion).mockResolvedValue({} as never);
+  render(<TrainPage />);
+
+  const box = await screen.findByLabelText("Questions and answers");
+  const compare = screen.getByRole("button", { name: "Compare" }) as HTMLButtonElement;
+  fireEvent.change(box, { target: { value: "Where is the shop? | Fly.io\nno answer" } });
+  expect(screen.getByText('Line 2 is not "question | answer".')).toBeTruthy();
+  fireEvent.change(box, { target: { value: "Q? | A\n".repeat(19) } });
+  expect(screen.getByText("19 of at least 20")).toBeTruthy();
+  expect(compare.disabled).toBe(true);
+  fireEvent.change(box, { target: { value: "Q? | A\n".repeat(20) } });
+
+  const lost = { passed: false, items: 20, base_score: 0.61, candidate_score: 0.6, mean_delta: -0.01, confidence: 0.4 };
+  vi.mocked(listModelVersions).mockResolvedValue([{ ...version("evaluated"), eval_result: JSON.stringify(lost) }]);
+  fireEvent.click(compare);
+  expect(await screen.findByText(/not measurably better/)).toBeTruthy();
+  expect(vi.mocked(evaluateModelVersion).mock.calls[0][1]).toHaveLength(20);
+  expect(screen.getByText("61 %")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Promote" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("reads the file that the command line takes", () => {
+  expect(readItems('[{"question": "A | B?", "expected": "C", "note": 1}]')).toEqual([{ question: "A | B?", expected: "C" }]);
+  expect(() => readItems('[{"question": "A"}]')).toThrow("expected");
 });

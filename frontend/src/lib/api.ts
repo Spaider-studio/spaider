@@ -501,6 +501,49 @@ export function enablePrincipal(principalId: string): Promise<{ api_key: string 
   return request(`/principals/${principalId}/enable`, { method: "POST" });
 }
 
+export interface Group {
+  id: string;
+  name: string;
+  members: { id: string; name?: string }[];
+  /** On how many knowledge bases the group has a role. */
+  knowledge_bases: number;
+}
+
+export async function listGroups(): Promise<Group[]> {
+  return (await request<{ groups: Group[] }>("/groups")).groups;
+}
+
+export function createGroup(name: string): Promise<{ id: string; name: string }> {
+  return request("/groups", { method: "POST", body: JSON.stringify({ name }) });
+}
+
+export function deleteGroup(id: string): Promise<unknown> {
+  return request(`/groups/${id}`, { method: "DELETE" });
+}
+
+export function addToGroup(groupId: string, principalId: string): Promise<unknown> {
+  return request(`/groups/${groupId}/members/${principalId}`, { method: "PUT" });
+}
+
+export function removeFromGroup(groupId: string, principalId: string): Promise<unknown> {
+  return request(`/groups/${groupId}/members/${principalId}`, { method: "DELETE" });
+}
+
+/** Replaces every key of the caller, which ends their sessions as well. */
+export function rotateOwnKey(): Promise<{ api_key: string }> {
+  return request("/auth/rotate", { method: "POST" });
+}
+
+export interface Usage {
+  complete: boolean;
+  days: { day: string; written: number; asked: number }[];
+  people: { id: string | null; name?: string | null; written: number; asked: number; last_day: string }[];
+}
+
+export function getUsage(agentId: string, days: number): Promise<Usage> {
+  return request<Usage>(`/analytics/usage?agent_id=${encodeURIComponent(agentId)}&days=${days}`);
+}
+
 export function createUser(body: {
   name: string;
   email?: string;
@@ -605,6 +648,20 @@ export function createModelVersion(body: {
   data_clearance: number;
 }): Promise<ModelVersion> {
   return request<ModelVersion>("/finetune/jobs", { method: "POST", body: JSON.stringify(body) });
+}
+
+export interface EvalItem {
+  question: string;
+  expected: string;
+}
+
+/** Answers every question with both models, so it can take minutes. */
+export function evaluateModelVersion(id: string, items: EvalItem[]): Promise<ModelVersion> {
+  return request<ModelVersion>(`/finetune/jobs/${id}/evaluate`, { method: "POST", body: JSON.stringify({ items }) });
+}
+
+export function cancelModelVersion(id: string): Promise<ModelVersion> {
+  return request<ModelVersion>(`/finetune/jobs/${id}/cancel`, { method: "POST" });
 }
 
 export function promoteModelVersion(id: string): Promise<ModelVersion> {

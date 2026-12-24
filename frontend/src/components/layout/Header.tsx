@@ -18,6 +18,7 @@ const PAGE_LABELS: Record<string, string> = {
   "/sharing": "Sharing",
   "/learning": "Learning",
   "/train": "Train",
+  "/usage": "Usage",
   "/audit": "Audit Log",
   "/settings": "Settings",
 };

@@ -13,7 +13,7 @@ import {
   Wifi,
   WifiOff,
   Globe2,
-  History, UserCog, Share2, Moon, GraduationCap, ClipboardCheck, LogOut } from "lucide-react";
+  BarChart3, History, UserCog, Share2, Moon, GraduationCap, ClipboardCheck, LogOut } from "lucide-react";
 import { useMe, useOrgMay } from "@/hooks/useAccess";
 import { signOut } from "@/lib/auth";
 import { useKeepCounting } from "@/hooks/useWaitingReviews";
@@ -29,6 +29,7 @@ const NAV_ITEMS = [
   { href: "/sharing", label: "Sharing", icon: Share2, color: "#22D3EE" },
   { href: "/learning", label: "Learning", icon: Moon, color: "#A78BFA" },
   { href: "/train", label: "Train", icon: GraduationCap, color: "#34D399" },
+  { href: "/usage", label: "Usage", icon: BarChart3, color: "#60A5FA" },
   { href: "/audit", label: "Audit Log", icon: History, color: "#F59E0B" },
   { href: "/settings", label: "Settings", icon: Settings, color: "#A1A1AA" },
 ];

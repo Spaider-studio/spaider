@@ -37,6 +37,7 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 | GET | `/api/v1/analytics/overview` | Overview |
 | GET | `/api/v1/analytics/query` | Query Timeseries |
 | GET | `/api/v1/analytics/top-agents` | Top Agents |
+| GET | `/api/v1/analytics/usage` | Usage |
 
 ## connectors
 
@@ -104,11 +105,15 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 | DELETE | `/api/v1/auth/session` | Sign Out |
 | POST | `/api/v1/auth/ticket` | Create Ticket |
 | GET | `/api/v1/auth/whoami` | Whoami |
+| GET | `/api/v1/groups` | List Groups |
 | POST | `/api/v1/groups` | Create Group |
+| DELETE | `/api/v1/groups/{group_id}` | Delete Group |
 | PUT | `/api/v1/groups/{group_id}/members/{principal_id}` | Add Group Member |
 | DELETE | `/api/v1/groups/{group_id}/members/{principal_id}` | Remove Group Member |
 | GET | `/api/v1/principals` | List Principals |
 | DELETE | `/api/v1/principals/{principal_id}` | Disable Principal |
+| PUT | `/api/v1/principals/{principal_id}/clearance` | Set Clearance |
+| POST | `/api/v1/principals/{principal_id}/enable` | Enable Principal |
 | POST | `/api/v1/users` | Create User |
 
 ## ingest

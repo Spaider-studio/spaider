@@ -20,6 +20,7 @@ import {
 } from "@/lib/api";
 import { CLEARANCE_LEVELS, ROLES, roleLabel } from "@/lib/access";
 import { useKbMay, useMe, useOrgMay } from "@/hooks/useAccess";
+import Groups from "./Groups";
 
 const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
 
@@ -76,7 +77,7 @@ function AddMember({
   }, [mayListPeople]);
 
   const candidates = (people ?? []).filter(
-    (person) => person.kind === "user" && !person.disabled && !memberIds.has(person.id)
+    (person) => person.kind !== "service_account" && !person.disabled && !memberIds.has(person.id)
   );
 
   async function submit(event: React.FormEvent) {
@@ -135,6 +136,7 @@ function AddMember({
               {candidates.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.name || person.email || person.id}
+                  {person.kind === "group" && " (group)"}
                 </option>
               ))}
             </select>
@@ -385,6 +387,7 @@ function Members({ agentId }: { agentId: string }) {
           setRemoving(null);
         }}
       />
+      {mayManagePeople && <Groups onChanged={load} />}
       {mayManagePeople && <Accounts onChanged={load} />}
     </>
   );

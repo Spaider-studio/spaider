@@ -6,6 +6,7 @@ import KbPage from "@/components/shared/KbPage";
 import { Controls } from "@/components/shared/NeedsRight";
 import { Button, Empty, ErrorNote, reason } from "@/components/shared/ui";
 import {
+  cancelModelVersion,
   createModelVersion,
   listFineTuneProviders,
   listModelVersions,
@@ -16,6 +17,7 @@ import {
   type ModelVersion,
 } from "@/lib/api";
 import { useKbMay } from "@/hooks/useAccess";
+import Evaluate, { Metrics } from "./Evaluate";
 
 const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
 
@@ -30,10 +32,13 @@ const PROVIDERS: Record<string, { label: string; example: string; docs?: string 
   tinker: { label: "Tinker", example: "" },
 };
 
+const passed = (version: ModelVersion) => !!version.eval_result && !!JSON.parse(version.eval_result).passed;
+
 function Train({ agentId }: { agentId: string }) {
   // null until the list is there, so that "none" and "the default" are said only if they are true.
   const [versions, setVersions] = useState<ModelVersion[] | null>(null);
   const [goingBack, setGoingBack] = useState(false);
+  const [cancelling, setCancelling] = useState<ModelVersion | null>(null);
   const steward = useKbMay("kb.manage", agentId);
   const [provider, setProvider] = useState("openai");
   const [providers, setProviders] = useState<FineTuneProvider[]>([]);
@@ -73,10 +78,7 @@ function Train({ agentId }: { agentId: string }) {
       <ol className="mb-3 max-w-2xl list-inside list-decimal space-y-0.5 text-sm text-zinc-400">
         <li>Pick a provider and the model to start from. Your data trains a private copy of it.</li>
         <li>Public (clearance 1) knowledge from this knowledge base is sent to that provider for training.</li>
-        <li>
-          When training finishes, compare it with the current model using{" "}
-          <code className="text-zinc-300">spaider finetune evaluate</code>.
-        </li>
+        <li>When training finishes, compare it below with the default model, on questions of your own.</li>
         <li>If it measurably beats the current model, promote it here. Only then does it answer questions.</li>
       </ol>
       <ErrorNote message={error} />
@@ -160,6 +162,18 @@ function Train({ agentId }: { agentId: string }) {
           void act(rollbackModel(agentId));
         }}
       />
+      <ConfirmDialog
+        open={cancelling !== null}
+        onOpenChange={(open) => !open && setCancelling(null)}
+        title="Cancel this training?"
+        description="The provider stops it. What it has done so far is lost, and may still cost something."
+        confirmLabel="Cancel training"
+        variant="warning"
+        onConfirm={() => {
+          if (cancelling) void act(cancelModelVersion(cancelling.id));
+          setCancelling(null);
+        }}
+      />
       <p className="mb-4 text-xs text-zinc-400">
         {meta.docs ? (
           <a href={meta.docs} target="_blank" rel="noreferrer" className="underline">
@@ -172,22 +186,31 @@ function Train({ agentId }: { agentId: string }) {
       {versions?.length === 0 && <Empty>No training jobs yet.</Empty>}
       <ul className="divide-y divide-white/10">
         {versions?.map((version) => (
-          <li key={version.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+          <li key={version.id} className="py-2 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="min-w-0 truncate">
               {version.provider} / {version.base_model} <span className="text-zinc-400">{version.status}</span>
               {version.error && <span className="text-red-400"> {version.error}</span>}
             </span>
             <span className="flex shrink-0 gap-1">
               {version.status === "training" && (
-                <Button onClick={() => act(refreshModelVersion(version.id))}>Refresh</Button>
+                <>
+                  <Button onClick={() => act(refreshModelVersion(version.id))}>Refresh</Button>
+                  {steward && <Button onClick={() => setCancelling(version)}>Cancel</Button>}
+                </>
               )}
-              {version.status === "trained" && <span className="text-xs text-zinc-400">Ready to evaluate</span>}
+              {version.status === "trained" && <span className="text-xs text-zinc-400">Ready to compare</span>}
               {(version.status === "evaluated" || version.status === "retired") && steward && (
-                <Button onClick={() => act(promoteModelVersion(version.id))}>
+                <Button onClick={() => act(promoteModelVersion(version.id))} disabled={!passed(version)}>
                   {version.status === "retired" ? "Promote again" : "Promote"}
                 </Button>
               )}
             </span>
+            </div>
+            <Metrics version={version} />
+            {(version.status === "trained" || version.status === "evaluated") && steward && (
+              <Evaluate version={version} onDone={load} />
+            )}
           </li>
         ))}
       </ul>

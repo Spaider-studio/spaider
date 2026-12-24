@@ -18,10 +18,12 @@ import {
   ChevronRight,
   Brain,
   Activity,
+  KeyRound,
 } from "lucide-react";
 import { useToast } from "@/components/shared/Toast";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
+import OwnKey from "@/components/shared/OwnKey";
 import Sidebar from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
 import SystemSettingsToggle from "@/components/shared/SystemSettingsToggle";
@@ -96,6 +98,10 @@ export default function SettingsPage() {
                   </div>
                 ))}
               </div>
+            </Section>
+
+            <Section title="Your key" icon={<KeyRound className="w-4 h-4" />}>
+              <OwnKey />
             </Section>
 
             {/* Service Connectivity */}

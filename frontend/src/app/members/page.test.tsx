@@ -6,6 +6,8 @@ vi.mock("@/lib/api", () => ({
   disablePrincipal: vi.fn(), enablePrincipal: vi.fn(), setClearance: vi.fn(),
   removeMember: vi.fn(), setMemberRole: vi.fn(), getAgents: vi.fn(), whoAmI: vi.fn(),
 }));
+// Tested by itself.
+vi.mock("./Groups", () => ({ default: () => null }));
 vi.mock("@/components/layout/DashboardShell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
 import { useMe } from "@/hooks/useAccess";
