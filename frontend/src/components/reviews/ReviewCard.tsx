@@ -16,6 +16,7 @@ import {
 import { formatAge, formatDate } from "@/lib/utils";
 
 const POLL_MS = 2_000;
+const SETTLE_MS = 1000;
 // Beyond this, one block of text is lighter for the browser than a list.
 const MAX_LISTED = 200;
 const BOX = "max-h-80 overflow-y-auto whitespace-pre-wrap rounded border border-white/10 bg-black/30 p-3 text-sm [overflow-wrap:anywhere]";
@@ -105,6 +106,8 @@ export default function ReviewCard({
   const [open, setOpen] = useState(false);
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
+  // It opened where the mouse still is. A double click on the one before must not decide this one, unread.
+  const [settling, setSettling] = useState(false);
   const [error, setError] = useState("");
   const [replaces, setReplaces] = useState<string[]>([]);
   const [other, setOther] = useState("");
@@ -160,9 +163,12 @@ export default function ReviewCard({
 
   useEffect(() => {
     if (!isNext) return;
+    setSettling(true);
+    const timer = setTimeout(() => setSettling(false), SETTLE_MS);
     setOpen(true);
     read();
     heading.current?.focus();
+    return () => clearTimeout(timer);
   }, [isNext, read]);
 
   async function decide(action: Promise<Review>) {
@@ -368,17 +374,17 @@ export default function ReviewCard({
             ) : (
               <div className="flex flex-wrap gap-2">
                 {may("accept") && (
-                  <Button disabled={busy} onClick={accept} className="!bg-emerald-700 hover:!bg-emerald-600">
+                  <Button disabled={busy || settling} onClick={accept} className="!bg-emerald-700 hover:!bg-emerald-600">
                     {dispute ? "Use the new one" : "Accept"}
                   </Button>
                 )}
                 {may("reject") && (
-                  <Button disabled={busy} onClick={() => setRejecting(true)}>
+                  <Button disabled={busy || settling} onClick={() => setRejecting(true)}>
                     {dispute ? "Keep the old one…" : "Reject…"}
                   </Button>
                 )}
                 {may("keep-both") && (
-                  <Button disabled={busy} onClick={() => void decide(keepBothReview(review.id))}>
+                  <Button disabled={busy || settling} onClick={() => void decide(keepBothReview(review.id))}>
                     Both are true
                   </Button>
                 )}

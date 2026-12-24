@@ -63,10 +63,11 @@ def _pieces(text: str) -> list[str]:
     block: list[str] = []
     fence = False
     announced = ""  # "Never do any of these:" belongs to every bullet below it
+    listed = False
     here = 0  # how many pieces there were when the current section began
 
     def close() -> None:
-        nonlocal announced
+        nonlocal announced, listed
         body = "\n".join(block).strip()
         block.clear()
         words = _BULLET.sub("", body)
@@ -74,18 +75,23 @@ def _pieces(text: str) -> list[str]:
             return
         bullet = words != body
         code = bool(_FENCE.match(words))
+        if listed and not bullet:
+            announced, listed = "", False  # the list that it announced is over
         if code and not announced and len(pieces) > here:
             pieces[-1] += f"\n{words}"
             return
-        if not bullet and not code:
-            announced = words if words.endswith(":") else ""
-            if announced:
-                return
+        if not bullet and not code and words.endswith(":"):
+            announced = f"{announced} {words}".strip()
+            return
         if announced:
             words = f"{announced}{chr(10) if code else ' '}{words}"
+        listed = bullet
+        if not bullet:
+            announced = ""  # it was about this one, and not about what follows
         above = " / ".join(title for _, title in headings)
-        if len(words.split()) > 1:
-            pieces.append(f"{above}: {words}" if above else words)
+        whole = f"{above}: {words}" if above else words
+        if len(whole.split()) > 1:
+            pieces.append(whole)
 
     lines = text.splitlines()
     # One that is opened and never closed would swallow the rest.

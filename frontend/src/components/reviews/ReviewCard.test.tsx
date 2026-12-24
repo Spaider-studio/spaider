@@ -221,4 +221,15 @@ describe("ReviewCard", () => {
     fireEvent.click(button(/Fly.io/));
     await waitFor(() => expect(button("Accept")).toBeTruthy());
   });
+
+  it("cannot be decided in the first moment after it opened by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(getReview).mockResolvedValue(proposal);
+    render(<ReviewCard review={proposal} onChanged={onChanged} isNext />);
+    await waitFor(() => expect(button("Accept")).toHaveProperty("disabled", true));
+    fireEvent.click(button("Accept"));
+    expect(acceptReview).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(1100));
+    expect(button("Accept")).toHaveProperty("disabled", false);
+  });
 });

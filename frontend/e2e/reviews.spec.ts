@@ -291,13 +291,21 @@ test("with several waiting, the next one opens after each decision, and nothing 
   await expect(cards).toHaveCount(3);
   await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
   await cards.nth(0).getByRole("button").first().click();
-  await cards.nth(0).getByRole("button", { name: "Accept" }).click();
+  // Whoever clicks twice has decided one, not two.
+  const accept = (await cards.nth(0).getByRole("button", { name: "Accept" }).boundingBox())!;
+  for (const pause of [150, 150, 0]) {
+    await page.mouse.click(accept.x + 10, accept.y + accept.height / 2);
+    await page.waitForTimeout(pause);
+  }
+  await expect(page.getByRole("button", { name: /^(Accept|Being written)/ }).last()).toBeVisible();
+  await waiting(keys.steward, 2);
 
   await expect(cards.nth(1).getByRole("button", { name: "Accept" })).toBeVisible();
-  await expect(cards.nth(1).getByRole("button").first()).toBeFocused();
   await cards.nth(1).getByRole("button", { name: "Reject…" }).click();
   await page.keyboard.press("Enter");
 
+  // Whoever uses the keyboard goes on from there.
+  await expect(cards.nth(2).getByRole("button").first()).toBeFocused();
   await cards.nth(2).getByRole("button", { name: "Accept" }).click();
   await waiting(keys.steward, 0);
   // After the last one, its outcome stays open.

@@ -80,8 +80,7 @@ def test_one_statement_per_bullet_and_paragraph_with_its_headings(project):
         "Zephyr / Rules: Always keep to these: Run the tests with `make test` before every commit.\n  They need the database on port 6000.\n\n"
         "  Start it with `make db`.",
         "Zephyr / Rules: Always keep to these: Never deploy on a Friday.",
-        "Zephyr / Rules: Always keep to these: Use Go.",
-        "Zephyr / Rules: Always keep to these:\n```bash\n# not a heading\nmake everything\n```",
+        "Zephyr / Rules: Always keep to these: Use Go.\n```bash\n# not a heading\nmake everything\n```",
         "Zephyr / Rules: To see it run:\n```bash\nmake kites\n```",
         "Zephyr / Rules / Release: Tag the version, and wait for the build.",
     ]
@@ -93,6 +92,9 @@ def test_nothing_gets_lost_or_turns_into_its_opposite():
         "Rules: Never do any of these: Push to main", "Rules: Never do any of these: Deploy at night",
         "Rules: Build it first.\n```\nmake\n```", "Rules: Use pnpm.",
     ]
+    assert notes._pieces("Never do this by hand:\n\nMove the data.\n\n- pnpm is used") == ["Never do this by hand: Move the data.", "pnpm is used"]
+    assert notes._pieces("Never run:\n```\nrm\n```\n- Use the tests.") == ["Never run:\n```\nrm\n```", "Use the tests."]
+    assert notes._pieces("# Tools\n- pnpm") == ["Tools: pnpm"]
     assert notes._pieces("One fact.\n\n```\n\nAnother fact.\n\nA third.")[-2:] == ["Another fact.", "A third."]
 
 
@@ -134,9 +136,9 @@ def test_nothing_is_sent_without_a_yes(project, server):
 def test_it_says_what_waits_and_what_was_refused(project, server):
     result = runner.invoke(app, ["import-notes", "--yes"])
     assert result.exit_code == 0, result.output
-    assert "6 waiting" in result.output and "1 refused from CLAUDE.md" in result.output
+    assert "5 waiting" in result.output and "1 refused from CLAUDE.md" in result.output
     [(method, path, body)] = server
-    assert (method, path, body["agent_id"]) == ("POST", "/reviews", "kb") and len(body["statements"]) == 7
+    assert (method, path, body["agent_id"]) == ("POST", "/reviews", "kb") and len(body["statements"]) == 6
 
 
 def test_a_project_without_notes(project, server):
