@@ -896,7 +896,8 @@ async def swarm_events_stream(
         _event_generator(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control":    "no-cache",
+            # no-transform: the Studio's own server would compress the stream, and hold the events back.
+            "Cache-Control":    "no-cache, no-transform",
             "Connection":       "keep-alive",
             # Nginx-specific: disable proxy buffering so events are
             # forwarded to the client immediately instead of being held

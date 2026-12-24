@@ -367,7 +367,8 @@ async def stream_query(
         event_stream(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            # no-transform: the Studio's own server would compress the stream, and hold the events back.
+            "Cache-Control": "no-cache, no-transform",
             "X-Accel-Buffering": "no",
         },
     )
