@@ -187,3 +187,22 @@ async def test_every_knowledge_base_can_have_its_own_span(old):
 async def test_facts_above_the_clearance_are_not_counted(old):
     await _rows(old.world, "MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'}) SET f.clearance_level = 5", kb=old.kb["id"])
     assert (await _asked(old, "editor"))["total"] == 0
+
+
+@pytest.mark.parametrize(("mode", "says"), [("off", False), ("contributors", False), ("everyone", True)])
+async def test_a_missing_approval_is_only_mentioned_where_one_is_needed(reviewed, plain, openai_stub, mode, says):
+    """Agents told people with every answer that nobody had approved it, where nobody has to."""
+    await reviewed.ingest(HEROKU, who="editor", expect=200)
+    await _settle(reviewed.world)
+    await reviewed.call("PUT", f"/reviews/mode?agent_id={reviewed.kb['id']}", "steward", mode=mode)
+    openai_stub.reply = lambda messages: '{"is_sufficient": true, "confidence": 0.9}' if "is_sufficient" in str(messages) else "With Heroku [n1]."
+    tokens = mcp_server._AGENT_ID.set(reviewed.kb["id"]), mcp_server._PRINCIPAL.set(await reviewed.world.identity.resolve_key(reviewed.keys["reader"]))
+    try:
+        found = (await mcp_server.call_tool("spaider.recall", {"query": "How do we deploy the shop?"}))[0].text
+        answer = (await mcp_server.call_tool("spaider.query", {"question": "How do we deploy the shop?"}))[0].text
+    finally:
+        mcp_server._AGENT_ID.reset(tokens[0])
+        mcp_server._PRINCIPAL.reset(tokens[1])
+    assert "Heroku" in found and "written_at" in found and "null" not in found.split("written_at")[1]
+    assert ("approv" in found, "approv" in answer) == (says, says)
+    assert "approv" not in mcp_server.SERVER_INSTRUCTIONS

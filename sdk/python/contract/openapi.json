@@ -2339,7 +2339,7 @@
                 "type": "null"
               }
             ],
-            "description": "Compare by meaning as well, which takes one request to the embedding model. By default only if the words find nothing. true: also if they fit poorly. false: never.",
+            "description": "Compare by meaning as well, which takes one request to the embedding model. By default only if the words fit poorly. true: always. false: never.",
             "title": "Meaning"
           },
           "min_relevance": {
@@ -10373,7 +10373,7 @@
     },
     "/api/v1/recall": {
       "post": {
-        "description": "Search what was said, for sub-100 ms use, without a language model.\n\nIf the words find nothing, one request to the embedding model compares the meaning. See `meaning`.\n\nEvery hit says when it was written, by whom and from which source, and who approved it. An empty list means that\nnothing stored fits. `score` is the share of the query that a hit covers.\nQuestions that were asked are not returned, unless `kinds` names them (`query`, `answer`).",
+        "description": "Search what was said, for sub-100 ms use, without a language model.\n\nIf the words fit poorly, one request to the embedding model compares the meaning, and what is closest comes\nfirst. See `meaning`.\n\nEvery hit says when it was written, by whom and from which source, and who approved it. An empty list means that\nnothing stored fits. `score` is the share of the query that a hit covers.\nQuestions that were asked are not returned, unless `kinds` names them (`query`, `answer`).",
         "operationId": "recall_api_v1_recall_post",
         "parameters": [
           {
@@ -11044,7 +11044,7 @@
         ]
       },
       "put": {
-        "description": "Whose new statements wait for approval: nobody's (`off`), those of writers\nwithout edit rights (`contributors`), or `everyone`'s. Stewards only.",
+        "description": "Whose new statements wait for approval: nobody's (`off`), those of writers\nwithout edit rights (`contributors`), or `everyone`'s. Stewards only.\n\nIn a knowledge base made with 0.7 or later, \"Supersede updates\" is on while reviews are, until somebody sets it.\n`supersede` says whether it is on now.",
         "operationId": "write_review_mode_api_v1_reviews_mode_put",
         "parameters": [
           {

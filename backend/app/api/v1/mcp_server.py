@@ -77,12 +77,13 @@ from app.config import settings
 from app.core.authorship import Author, author_for
 from app.core.authz import Action, Principal, authorize, resolve_token
 from app.core.relevance import Question
-from app.core.secret_guard import refuse_secrets
+from app.core.review_mode import ReviewMode, get_review_mode
+from app.core.secret_guard import find_secret, refuse_secrets
 from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
 from app.services.ingest_pipeline import fire_replay_event
-from app.services.provenance import in_words, origins
+from app.services.provenance import for_an_agent, in_words, origins
 from app.services.query_service import QueryService
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.review_service import Draft, ReviewService, episodes_draft, propose, text_draft
@@ -323,9 +324,19 @@ _NOTHING_FITS = (
 )
 
 
-def _refuse_secrets(text: str) -> None:
+async def _all_is_reviewed(agent_id: str) -> bool:
+    """Whether everything needs an approval. Where editors write directly, theirs is as good as one."""
+    return await get_review_mode(_get_graph_service()._driver, agent_id) is ReviewMode.EVERYONE
+
+
+# A question with a credential in it is answered, but not remembered.
+_READ_ONLY = {"query", "question"}
+
+
+def _refuse_secrets(arguments: dict) -> None:
     try:
-        refuse_secrets(text)
+        refuse_secrets(*(json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
+                         for name, value in arguments.items() if name not in _READ_ONLY))
     except HTTPException as exc:
         raise ValueError(exc.detail) from None
 
@@ -385,6 +396,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         raise ValueError("Tool called without an authenticated caller (auth bug?)")
     required = Action.MANAGE if name in _MANAGE_TOOLS else Action.WRITE if name in _WRITE_TOOLS else Action.READ
     await authorize(principal, agent_id, required)
+    _refuse_secrets(arguments)
 
     if name == "spaider.status":
         graph = _get_graph_service()
@@ -473,8 +485,9 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             # the facts we ingest in `spaider.ingest_fact` (capped at 50k).
             behind = [*((note["id"], note["text"]) for note in notes), *((n.id, n.description) for n in fact_nodes)]
             known = await origins(_get_graph_service()._driver, agent_id, [item for item, _ in behind])
+            reviewed = await _all_is_reviewed(agent_id)
             fact_lines = [
-                f"- {text.strip()[:600]}" + (f" [{said}]" if (said := in_words(known.get(item, {}))) else "")
+                f"- {text.strip()[:600]}" + (f" [{said}]" if (said := in_words(known.get(item, {}), reviewed)) else "")
                 for item, text in behind
             ]
             sections.append("Top supporting facts:\n" + "\n".join(fact_lines))
@@ -512,7 +525,6 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         content = arguments.get("content")
         if not isinstance(content, str) or not content.strip():
             raise ValueError("`content` is required and must be a non-empty string")
-        _refuse_secrets(content)
         author = await author_for(principal, agent_id)
         episode = EpisodeInput(
             content=content[:100_000],
@@ -539,13 +551,14 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
                 limit=min(int(arguments.get("limit") or 10), 100),
                 clearance=principal.clearance_level,
                 federated=bool(arguments.get("federated")),
-                meaning=True,
                 provenance=True,
             )
         )
         _audit(agent_id, principal, "memory_searched", question_length=len(text), hits=len(results))
         if not results:
             return [mcp_types.TextContent(type="text", text=_NOTHING_FITS)]
+        reviewed = await _all_is_reviewed(agent_id)
+        results = [for_an_agent(item, reviewed) for item in results]
         return [mcp_types.TextContent(type="text", text=json.dumps(results, default=str))]
 
     if name == "spaider.sleep_report":
@@ -568,7 +581,6 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # `/api/v1/ingest/file` etc. instead.
         if len(text) > 50_000:
             raise ValueError("`text` must be <= 50_000 characters")
-        _refuse_secrets(text)
         source = arguments.get("source") or _CLIENT.get()
         if not isinstance(source, str):
             raise ValueError("`source` must be a string when provided")
@@ -720,6 +732,8 @@ def _client_name(client_info: Any, headers: Mapping[str, str]) -> str:
     agent = re.split(r"[/ (]", headers.get("user-agent") or "", maxsplit=1)[0]
     for candidate in (named, headers.get("x-spaider-client"), agent):
         name = re.sub(r"[^a-z0-9._]+", "-", str(candidate or "").lower()).strip("-")[:40]
+        if find_secret(str(candidate or "")):
+            continue
         if name and not _NOT_A_CLIENT.match(name):
             return name
     return "mcp"
@@ -834,8 +848,7 @@ SERVER_INSTRUCTIONS = (
     "(an answer with sources).\n"
     "- While you work: spaider.remember for a quick note, spaider.ingest_fact for a durable, non-obvious fact. "
     "Keep the user's words; no local paths, no secrets.\n"
-    "- Results say when something was written, by whom and who approved it. Say so when it matters, above all if it is "
-    "old or nobody approved it.\n"
+    "- Results say when something was written and by whom. Say so when it matters, above all if it is old.\n"
     "- If a retrieved fact is wrong or outdated, say so: spaider.feedback(used_node_ids, success=false). A right but "
     "incomplete answer is not a failure.\n"
     "- Skip memory for trivial one-off requests. If a tool fails, carry on without it and say so once."

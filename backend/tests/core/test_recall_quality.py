@@ -128,9 +128,11 @@ async def test_meaning_helps_where_the_words_differ(memory, monkeypatch):
     assert await memory(question, meaning=False) == [] and calls == []
     # By itself, where the words find nothing.
     assert "Flutter" in (await memory(question))[0]["text"] and calls == [question]
-    # No request to the model if the words fit, and none of its trouble if it does not answer.
+    # No request to the model if the words fit, unless asked for, and none of its trouble if it does not answer.
     calls.clear()
-    assert "Frankfurt" in (await memory("Where does the staging server run?", meaning=True))[0]["text"] and calls == []
+    staging = "Where does the staging server run?"
+    assert "Frankfurt" in (await memory(staging))[0]["text"] and calls == []
+    assert "Frankfurt" in (await memory(staging, meaning=True))[0]["text"] and calls == [staging]
 
     async def broken(self, text):
         raise RuntimeError("no answer")
@@ -144,6 +146,26 @@ async def test_meaning_helps_where_the_words_differ(memory, monkeypatch):
     # A model whose vectors do not fit the index. That was a 500 instead of a search without it.
     monkeypatch.setattr(Meaning, "embed", another_size)
     assert await memory(question) == []
+
+
+async def test_the_closest_comes_before_what_shares_only_a_name(auth_world, openai_stub, monkeypatch):
+    """"When does Atlas ship?" found two sentences with "Atlas" in them, and not the date of the launch."""
+    launch = "The launch target is June 15."
+
+    class Meaning:
+        async def embed(self, text):
+            return await EmbeddingService().embed(launch if "ship" in text else text)
+
+    monkeypatch.setattr("app.api.v1.memory.EmbeddingService", Meaning)
+    kb, headers = await auth_world.create_kb(), auth_world.headers(auth_world.owner_key)
+    for text in ("Priya owns the Atlas dashboards.", "Atlas has its own channel in the chat.", launch, "The canteen closes at 2 pm."):
+        await auth_world.client.post("/api/v1/ingest/sync", json={"agent_id": kb["id"], "text": text}, headers=headers)
+    async with auth_world.driver.session() as session:
+        await session.run("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()")
+    for options in ({}, {"meaning": True}):
+        body = {"agent_id": kb["id"], "query": "When does Atlas ship?", **options}
+        found = [hit["text"] for hit in (await auth_world.client.post("/api/v1/recall", json=body, headers=headers)).json()["results"]]
+        assert "June 15" in found[0] and len(found) == 3 and not any("canteen" in text for text in found), found
 
 
 @pytest.fixture

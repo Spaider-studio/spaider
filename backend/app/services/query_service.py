@@ -656,7 +656,7 @@ class QueryService:
 
                 hits = await RecallService(self._graph._driver, known).recall(RecallQuery(
                     agent_id, text=question, limit=_NOTES, clearance=clearance, federated=True,
-                    meaning=True, names=True,
+                    names=True,
                     min_relevance=settings.query_min_relevance, min_similarity=settings.query_min_similarity,
                 ))
                 found |= {hit["id"]: hit for hit in hits}

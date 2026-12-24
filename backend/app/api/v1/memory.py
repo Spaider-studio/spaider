@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field, model_validator
 from app.api.v1.reviews import HELD, hold
 from app.core.authorship import author_for
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
-from app.core.secret_guard import refuse_secrets
 from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.graph_service import get_graph_service
@@ -82,7 +81,7 @@ class RecallBody(BaseModel):
     meaning: Optional[bool] = Field(
         default=None,
         description="Compare by meaning as well, which takes one request to the embedding model. By default only if "
-        "the words find nothing. true: also if they fit poorly. false: never.",
+        "the words fit poorly. true: always. false: never.",
     )
 
 
@@ -97,7 +96,6 @@ async def write_episodes(body: EpisodeBatch, auth: Principal = Depends(get_princ
     await authorize(auth, agent_id, Action.WRITE)
     if max(item.clearance_level for item in body.episodes) > auth.clearance_level:
         raise HTTPException(status_code=403, detail="Cannot write above your own clearance.")
-    refuse_secrets(*(item.content for item in body.episodes))
     author = await author_for(auth, agent_id)
     episodes = [
         EpisodeInput(
@@ -137,7 +135,8 @@ async def list_episodes(
 async def recall(body: RecallBody, auth: Principal = Depends(get_principal)):
     """Search what was said, for sub-100 ms use, without a language model.
 
-    If the words find nothing, one request to the embedding model compares the meaning. See `meaning`.
+    If the words fit poorly, one request to the embedding model compares the meaning, and what is closest comes
+    first. See `meaning`.
 
     Every hit says when it was written, by whom and from which source, and who approved it. An empty list means that
     nothing stored fits. `score` is the share of the query that a hit covers.

@@ -6,9 +6,9 @@ depends only on Neo4j. Both always find something, so what they find is then hel
 against the question: a text that covers too little of it is left out, and if
 nothing is left, nothing is what we remember (see ``app.core.relevance``).
 
-If the words find nothing, the question is compared by meaning. That takes one
-request to the embedding model. With ``meaning=True`` this also happens if the
-words fit poorly, with ``False`` never.
+If the words fit poorly, the question is also compared by meaning, and what is
+closest comes first. That takes one request to the embedding model. With
+``meaning=True`` this happens every time, with ``False`` never.
 
 Left out, because they are not knowledge: questions that were asked and the
 answers to them, unless asked for by kind, and what a model wrote about an
@@ -93,7 +93,7 @@ class RecallQuery:
     # The share of the question a text has to cover. None is the server's setting, 0 lets everything through.
     min_relevance: Optional[float] = None
     min_similarity: Optional[float] = None
-    # Compare by meaning, too: True if the words fit poorly, None only if they find nothing, False never.
+    # Compare by meaning, too: None if the words fit poorly, True always, False never.
     meaning: Optional[bool] = None
     extra: dict = field(default_factory=dict)
 
@@ -132,10 +132,12 @@ class RecallService:
             row["score"] = round(question.covered_by(self._said(row)), 3)
         best = max((row["score"] for row in found), default=0.0)
         floor = settings.recall_min_relevance if query.min_relevance is None else query.min_relevance
-        poor = _WORDS_FIT if query.meaning else floor
-        if query.meaning is not False and query.include_nodes and best < poor:
-            found = self._merge(found, await self._by_meaning(query), ranked=True)
-        return self._choose(found, query)
+        poor = best < _WORDS_FIT
+        if query.meaning is not False and query.include_nodes and (poor or query.meaning):
+            # Some of the words fit, so the question is about something that is known here.
+            known = best >= floor > 0
+            found = self._merge(found, await self._by_meaning(query, known), ranked=True)
+        return self._choose(found, query, by_meaning=poor)
 
     @staticmethod
     def _said(row: dict) -> str:
@@ -143,16 +145,17 @@ class RecallService:
         name = row.get("label")
         return row["text"] if not name or name.lower() in row["text"].lower() else f"{name}: {row['text']}"
 
-    def _choose(self, found: list[dict], query: RecallQuery) -> list[dict]:
+    def _choose(self, found: list[dict], query: RecallQuery, by_meaning: bool) -> list[dict]:
         floor = settings.recall_min_relevance if query.min_relevance is None else query.min_relevance
-        fitting = [row for row in found if row["score"] >= floor or row.pop("close", False)]
-        # Stable, so that equal ones keep the order in which they were found.
-        fitting.sort(key=lambda row: row["score"], reverse=True)
+        fitting = [row for row in found if row["score"] >= floor or row.get("close")]
+        # Stable, so that equal ones keep the order in which they were found. "When does Atlas ship?" shares one word
+        # with everything about Atlas, so the closest by meaning comes before those.
+        fitting.sort(key=lambda row: (by_meaning and row.get("close", False), row["score"]), reverse=True)
         for row in fitting:
             row.pop("close", None)
         return fitting[: query.limit]
 
-    async def _by_meaning(self, query: RecallQuery) -> list[dict]:
+    async def _by_meaning(self, query: RecallQuery, known: bool) -> list[dict]:
         """Nodes whose meaning is close to the question. Nothing, if the embedding model does not answer or does not
         fit the index, because its vectors have another size than those that are stored."""
         if self._embed is None:
@@ -163,7 +166,9 @@ class RecallService:
         except Exception as exc:  # noqa: BLE001 — recall works without it
             logger.warning("Recall by meaning was skipped: %s", type(exc).__name__)
             return []
-        close = settings.recall_min_similarity if query.min_similarity is None else query.min_similarity
+        close = query.min_similarity
+        if close is None:
+            close = settings.query_min_similarity if known else settings.recall_min_similarity
         # Neo4j maps the cosine to 0..1.
         rows = [{**row, "score": round(2 * row["score"] - 1, 3), "close": True} for row in rows]
         return [row for row in rows if row["score"] >= close]

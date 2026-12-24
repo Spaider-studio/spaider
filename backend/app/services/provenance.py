@@ -50,14 +50,28 @@ async def origins(driver, agent_id: str, ids: Iterable[str]) -> dict[str, dict]:
     }
 
 
-def in_words(origin: dict) -> str:
-    """"written 2026-12-24 by claude-code, approved by Ana", for an agent."""
+def for_an_agent(origin: dict, reviewed: bool) -> dict:
+    """What is known of it, and nothing about the rest.
+
+    An agent reads ``"approved_by": null`` as a warning and passes it on with every answer. Where nobody is asked
+    to approve anything, a missing approval means nothing. Where it is asked for (``reviewed``), it says so.
+    """
+    known = {name: value for name, value in origin.items() if name not in FIELDS or value is not None}
+    if reviewed and not origin.get("approved_at"):
+        known["approved"] = False
+    return known
+
+
+def in_words(origin: dict, reviewed: bool = False) -> str:
+    """"written 2026-12-24 by claude-code, approved by Ana", for an agent. See ``for_an_agent``."""
     parts = []
     if origin.get("written_at"):
         by = f" by {origin['written_by']}" if origin.get("written_by") else ""
         parts.append(f"written {str(origin['written_at'])[:10]}{by}")
     if origin.get("approved_at"):
         parts.append("approved by " + (origin.get("approved_by") or "a person"))
+    elif reviewed:
+        parts.append("not approved by anyone")
     if origin.get("confirmed_at"):
         parts.append(f"confirmed {str(origin['confirmed_at'])[:10]}")
     return ", ".join(parts)
