@@ -11,6 +11,13 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Signing out reaches every open tab.** The others go to the sign-in page as well, and whoever signs in there next is
+  not led to the page that was open before.
+- **A key that is pasted before the sign-in page has loaded can be used.** The button stayed grey until it was changed.
+- **The live feed says in words whether it is connected,** for screen readers and on hover, not by a colour alone.
+
 ## [0.7.0] - 2026-12-24
 
 The memory now lives in the browser, too, and says where everything it knows comes from.

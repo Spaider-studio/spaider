@@ -2,8 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A page that is being left stays that way, so each test gets a page of its own.
 let auth: typeof import("./auth");
+// What this tab tells the others, and a way to be told something by them.
+let told: string[];
+let hear: (said: string) => void;
 beforeEach(async () => {
   vi.resetModules();
+  told = [];
+  vi.stubGlobal("BroadcastChannel", class {
+    addEventListener(_: string, listener: (event: { data: string }) => void) {
+      hear = (data) => listener({ data });
+    }
+    postMessage(said: string) {
+      told.push(said);
+    }
+  });
   auth = await import("./auth");
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -90,6 +102,61 @@ describe("signing in", () => {
     await auth.authFetch("/api/v1/reviews/count");
     await leaving;
     expect(assign.mock.calls).toEqual([["/login"]]);
+  });
+
+  it("tells the other tabs, and does not claim that it worked if the server is gone", async () => {
+    at("/studio");
+    stubFetch(json(200));
+    await auth.signOut();
+    expect(told).toEqual(["begins", "done"]);
+
+    told = [];
+    stubFetch(new TypeError("Failed to fetch"));
+    await auth.signOut();
+    expect(told).toEqual(["begins", "failed"]);
+  });
+
+  it("in another tab leads to the plain sign-in page, also if a refused request says so first", async () => {
+    const assign = at("/reviews", "?a=1");
+    stubFetch(json(401));
+    hear("begins");
+    expect(assign).not.toHaveBeenCalled();
+    await auth.authFetch("/api/v1/x");
+    hear("done");
+    expect(new Set(assign.mock.calls.map(([page]) => page))).toEqual(new Set(["/login"]));
+  });
+
+  it("in another tab changes nothing here if it failed", async () => {
+    const assign = at("/reviews");
+    hear("begins");
+    hear("failed");
+    expect(assign).not.toHaveBeenCalled();
+    stubFetch(json(401));
+    await auth.authFetch("/api/v1/x");
+    expect(assign).toHaveBeenCalledWith("/login?next=%2Freviews");
+  });
+
+  it("in another tab does not take away what is shown only once", async () => {
+    const assign = at("/settings");
+    auth.stayOnPage(true);
+    hear("begins");
+    hear("done");
+    expect(assign).not.toHaveBeenCalled();
+    auth.stayOnPage(false);
+    expect(assign.mock.calls).toEqual([["/login"]]);
+  });
+
+  it("in another tab is forgotten once someone signs in here", async () => {
+    at("/login");
+    hear("begins");
+    hear("done");
+    stubFetch(json(201));
+    await auth.signIn({ api_key: "sk-1" });
+
+    const assign = at("/reviews");
+    stubFetch(json(401));
+    await auth.authFetch("/api/v1/x");
+    expect(assign.mock.calls).toEqual([["/login?next=%2Freviews"]]);
   });
 
   it("asks who is signed in if the browser brings the page back", async () => {
