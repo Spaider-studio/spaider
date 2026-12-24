@@ -89,7 +89,8 @@ def main() -> None:
         fail(f"{KEYS.name} exists. Recreate the rig before seeding again.")
     rig = Rig()
     health = httpx.get(rig.api.replace("/api/v1", "/health"), timeout=10).json()
-    if not all(state == "ok" for state in health["services"].values()):
+    # small.py runs without Kafka and ClickHouse.
+    if not all(state in ("ok", "disabled") for state in health["services"].values()):
         fail(f"the rig is not healthy: {health['services']}")
 
     boot = rig.call(

@@ -68,6 +68,7 @@ jobs:
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
+              - 'backend/tests/rig/**'
               - 'sdk/python/contract/**'
               - 'scripts/build_studio.py'
               - '.github/workflows/ci.yml'
@@ -279,6 +280,60 @@ jobs:
       - name: Build the Studio that comes with the API
         run: python3 scripts/build_studio.py
 
+  # Pages, roles, journeys, layout and accessibility in a real browser, against the API with a stub model.
+  # Once with the Studio in its own server and once as the files that the API serves.
+  browser-tests:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        studio: [server, static]
+        part: [pages, journeys]
+    name: browser-tests (${{ matrix.studio }}, ${{ matrix.part }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend
+        working-directory: backend
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q -e ".[dev]"
+      - name: Install Studio and browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Start test databases
+        working-directory: backend
+        run: docker compose -p spaider-test -f tests/docker-compose.test.yml up -d --wait neo4j redis
+      - name: Browser tests
+        run: |
+          if [ "${{ matrix.part }}" = pages ]; then
+            tests="e2e/matrix.spec.ts e2e/layout.spec.ts"
+          else
+            tests=$(cd frontend && ls e2e/*.spec.ts | grep -v 'matrix\|layout' | tr '\n' ' ')
+          fi
+          backend/.venv/bin/python backend/tests/rig/small.py ${{ matrix.studio == 'static' && '--static' || '' }} -- $tests
+      - name: Keep what the failures looked like
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-${{ matrix.studio }}-${{ matrix.part }}
+          path: |
+            frontend/test-results
+            backend/tests/rig/logs
+          retention-days: 7
+
   cli-tests:
     needs: changes
     if: needs.changes.outputs.cli == 'true'
@@ -315,7 +370,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        # Hosted macOS runners are sometimes not available at all, and the job then fails without having started. In
+        # a pull request it is run again. On main, which only gets what passed there, it would be red for no reason.
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v7
 
