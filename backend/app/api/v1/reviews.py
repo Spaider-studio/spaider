@@ -11,6 +11,7 @@ from app.core.authorship import Author
 from app.core.authz import Action, Principal, authorize, can, get_principal, resolve_kb
 from app.core.review_mode import ReviewMode, get_review_mode
 from app.models.responses import PendingReviewResponse
+from app.services import still_true
 from app.services.graph_service import get_graph_service
 from app.services.review_service import APPLYING, GROUPS, STATUSES, Draft, ReviewService, propose, set_review_mode
 
@@ -115,6 +116,64 @@ async def write_review_mode(
     await authorize(auth, agent_id, Action.MANAGE)
     await set_review_mode(get_graph_service()._driver, agent_id, body.mode, auth.id)
     return {"agent_id": agent_id, "mode": body.mode.value}
+
+
+class StillTrueSettings(BaseModel):
+    after_days: int = Field(ge=0, le=3650, description="After how many days without use to ask. 0 switches it off.")
+
+
+class StillTrueAnswer(BaseModel):
+    still_true: bool = Field(description="false retires the fact: it is withheld like one that was replaced.")
+    via: Optional[str] = Field(default=None, max_length=300)
+
+
+@router.get("/still-true")
+async def list_still_true(
+    agent_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    auth: Principal = Depends(get_principal),
+):
+    """
+    Facts that nobody wrote, confirmed or used for a long time, oldest first. `total` counts all of them.
+
+    Nothing happens to them by itself. Someone with edit rights keeps or retires each.
+    """
+    agent_id = _kb(auth, agent_id)
+    await authorize(auth, agent_id, Action.READ)
+    found = await still_true.questions(get_graph_service()._driver, auth, agent_id, limit)
+    return {
+        "agent_id": agent_id, **found,
+        "may_decide": await _service().may_decide(auth, agent_id),
+        "may_change": await can(auth, agent_id, Action.MANAGE),
+    }
+
+
+@router.put("/still-true")
+async def change_still_true(
+    body: StillTrueSettings, agent_id: Optional[str] = Query(default=None), auth: Principal = Depends(get_principal)
+):
+    """After how many days without use this knowledge base asks. Stewards only."""
+    agent_id = _kb(auth, agent_id)
+    await authorize(auth, agent_id, Action.MANAGE)
+    await still_true.set_after_days(get_graph_service()._driver, agent_id, body.after_days)
+    return {"agent_id": agent_id, "after_days": body.after_days}
+
+
+@router.post("/still-true/{fact_id}")
+async def answer_still_true(
+    fact_id: str, body: StillTrueAnswer, agent_id: Optional[str] = Query(default=None),
+    auth: Principal = Depends(get_principal),
+):
+    """Keep a fact as it is, or retire it. Returns the decision, which `POST /reviews/{id}/revert` takes back."""
+    agent_id = _kb(auth, agent_id)
+    await authorize(auth, agent_id, Action.READ)
+    if not await _service().may_decide(auth, agent_id):
+        raise HTTPException(status_code=403, detail="Only a person with edit rights can decide this.")
+    driver = get_graph_service()._driver
+    decision = await still_true.answer(
+        driver, auth, agent_id, fact_id, still_true=body.still_true, via=body.via
+    )
+    return await _service().get(auth, decision)
 
 
 @router.get("/{proposal_id}")

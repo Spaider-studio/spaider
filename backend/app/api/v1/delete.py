@@ -126,9 +126,6 @@ async def delete_node(
             erased = await erase_fact(graph._driver, node.agent_id, node_id)
         result = await graph.delete_node_cascade(node_id, agent_id=node.agent_id)
         deleted_edges = int(getattr(result, "deleted_edges", result) or 0) + erased.edges
-    except AttributeError:
-        # Fallback to existing delete_node method if delete_node_cascade not yet implemented
-        deleted_edges = int(await graph.delete_node(node_id) or 0)
     except Exception as exc:
         logger.exception("Error deleting node %s: %s", node_id, exc)
         raise HTTPException(status_code=500, detail=str(exc))

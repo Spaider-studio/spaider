@@ -174,6 +174,9 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 | GET | `/api/v1/reviews/count` | Count Reviews |
 | GET | `/api/v1/reviews/mode` | Read Review Mode |
 | PUT | `/api/v1/reviews/mode` | Write Review Mode |
+| GET | `/api/v1/reviews/still-true` | List Still True |
+| PUT | `/api/v1/reviews/still-true` | Change Still True |
+| POST | `/api/v1/reviews/still-true/{fact_id}` | Answer Still True |
 | GET | `/api/v1/reviews/{proposal_id}` | Get Review |
 | POST | `/api/v1/reviews/{proposal_id}/accept` | Accept Review |
 | POST | `/api/v1/reviews/{proposal_id}/keep-both` | Keep Both |

@@ -18,13 +18,8 @@ never blocks the event loop. All errors land on the returned
 ``ConsolidationReport`` so callers (CLI, DAG, future on-demand endpoint)
 can surface them uniformly.
 
-History
--------
-Lifted out of the dead-code ``ReflectionService`` and made the
-canonical home of the consolidation logic. The duplicate copy in the
-Airflow DAG file remains for now because the Airflow image doesn't
-install the ``app`` package; a follow-up will install ``app`` into the
-Airflow image and route the DAG here too.
+The Airflow DAG imports this very file: the overlay in ``docker-compose.airflow.yml``
+mounts the folder into its container.
 """
 from __future__ import annotations
 

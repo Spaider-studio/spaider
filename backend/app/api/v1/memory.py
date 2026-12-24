@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.api.v1.reviews import HELD, hold
 from app.core.authorship import author_for
 from app.core.authz import Action, Principal, authorize, get_principal, resolve_kb
+from app.core.secret_guard import refuse_secrets
 from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.graph_service import get_graph_service
@@ -96,6 +97,7 @@ async def write_episodes(body: EpisodeBatch, auth: Principal = Depends(get_princ
     await authorize(auth, agent_id, Action.WRITE)
     if max(item.clearance_level for item in body.episodes) > auth.clearance_level:
         raise HTTPException(status_code=403, detail="Cannot write above your own clearance.")
+    refuse_secrets(*(item.content for item in body.episodes))
     author = await author_for(auth, agent_id)
     episodes = [
         EpisodeInput(
@@ -137,7 +139,8 @@ async def recall(body: RecallBody, auth: Principal = Depends(get_principal)):
 
     If the words find nothing, one request to the embedding model compares the meaning. See `meaning`.
 
-    An empty list means that nothing stored fits. `score` is the share of the query that a hit covers.
+    Every hit says when it was written, by whom and from which source, and who approved it. An empty list means that
+    nothing stored fits. `score` is the share of the query that a hit covers.
     Questions that were asked are not returned, unless `kinds` names them (`query`, `answer`).
     """
     agent_id = resolve_kb(auth, body.agent_id)
@@ -158,6 +161,7 @@ async def recall(body: RecallBody, auth: Principal = Depends(get_principal)):
             as_of=body.as_of,
             min_relevance=body.min_relevance,
             meaning=body.meaning,
+            provenance=True,
         )
     )
     return {"agent_id": agent_id, "results": results}

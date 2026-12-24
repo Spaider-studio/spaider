@@ -56,6 +56,7 @@ from app.services.federation import FederationService, sources_param
 from app.services.finetune.service import serving_override
 from app.services.graph_service import GraphService
 from app.services.learning import node_clearance, parse_citations, record_exchange, strengthen_co_activation
+from app.services.provenance import origins
 from app.services.recall_service import RecallQuery, RecallService
 
 logger = logging.getLogger(__name__)
@@ -392,7 +393,7 @@ class QueryResult:
         query_id: Optional[str] = None,
         citations: Optional[list[dict]] = None,
         complete: Optional[bool] = None,
-        notes: Optional[list[str]] = None,
+        notes: Optional[list[dict]] = None,
     ) -> None:
         # Quick notes among the evidence. They are not nodes, so they are not in the subgraph.
         self.notes = notes or []
@@ -678,6 +679,11 @@ class QueryService:
             written = f" (written {note['occurred_at'][:10]})" if note["occurred_at"] else ""
             lines.append(f"[n{len(context_nodes)}] [Source: {source}] - Note{written}: {note['text'][:_NOTE_CHARS]}")
         return lines
+
+    async def _cited(self, agent_id: str, citations: list[dict]) -> list[dict]:
+        """The citations, with when each was written, by whom, and who approved it."""
+        known = await origins(self._graph._driver, agent_id, [item["node_id"] for item in citations])
+        return [{**item, **known.get(item["node_id"], {})} for item in citations]
 
     @staticmethod
     def _said_so(context: str, question: str) -> str:
@@ -1755,7 +1761,7 @@ class QueryService:
 
         # Fire-and-forget: boost energy on all accumulated nodes and light
         # them up on the Live Pheromone Stream.
-        citations = parse_citations(answer, context_nodes)
+        citations = await self._cited(agent_id, parse_citations(answer, context_nodes))
         query_id = str(uuid.uuid4())
         _used_ids = [item["node_id"] for item in citations]
         _boosted = _used_ids or list(cumulative_nodes.keys())
@@ -1803,7 +1809,7 @@ class QueryService:
             query_id=query_id,
             citations=citations,
             complete=verifier_result.is_sufficient if verifier_result else None,
-            notes=[hit["text"] for hit in fitting or [] if hit["type"] == "episode"],
+            notes=[{"id": hit["id"], "text": hit["text"]} for hit in fitting or [] if hit["type"] == "episode"],
         )
 
         self._learn_from_answer(agent_id, memory_mode, result, context_nodes)
@@ -1959,7 +1965,7 @@ class QueryService:
             full_answer += token
             yield token
 
-        citations = parse_citations(full_answer, context_nodes)
+        citations = await self._cited(agent_id, parse_citations(full_answer, context_nodes))
         query_id = str(uuid.uuid4())
         _boosted = [item["node_id"] for item in citations] or list(valid_node_ids)
         _source_kbs = [agent_id]

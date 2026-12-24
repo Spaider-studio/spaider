@@ -69,6 +69,7 @@ import uuid
 from typing import Any, Mapping, Optional
 
 import mcp.types as mcp_types
+from fastapi import HTTPException
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
@@ -76,10 +77,12 @@ from app.config import settings
 from app.core.authorship import Author, author_for
 from app.core.authz import Action, Principal, authorize, resolve_token
 from app.core.relevance import Question
+from app.core.secret_guard import refuse_secrets
 from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
 from app.services.ingest_pipeline import fire_replay_event
+from app.services.provenance import in_words, origins
 from app.services.query_service import QueryService
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.review_service import Draft, ReviewService, episodes_draft, propose, text_draft
@@ -320,6 +323,13 @@ _NOTHING_FITS = (
 )
 
 
+def _refuse_secrets(text: str) -> None:
+    try:
+        refuse_secrets(text)
+    except HTTPException as exc:
+        raise ValueError(exc.detail) from None
+
+
 def _audit(agent_id: str, principal: Principal, event: str, *, run: Optional[str] = None, **details) -> str:
     """What an agent did, never what it said or read. Returns the id of the run, for the event that ends it."""
     run = run or f"mcp-{uuid.uuid4()}"
@@ -461,7 +471,12 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             # Cap the per-fact preview so a single huge ingest can't blow
             # past the model's context. 600 chars ≈ 150 tokens, plenty for
             # the facts we ingest in `spaider.ingest_fact` (capped at 50k).
-            fact_lines = [f"- {text.strip()[:600]}" for text in [*notes, *(n.description for n in fact_nodes)]]
+            behind = [*((note["id"], note["text"]) for note in notes), *((n.id, n.description) for n in fact_nodes)]
+            known = await origins(_get_graph_service()._driver, agent_id, [item for item, _ in behind])
+            fact_lines = [
+                f"- {text.strip()[:600]}" + (f" [{said}]" if (said := in_words(known.get(item, {}))) else "")
+                for item, text in behind
+            ]
             sections.append("Top supporting facts:\n" + "\n".join(fact_lines))
 
         entity_summary = ", ".join(
@@ -497,6 +512,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         content = arguments.get("content")
         if not isinstance(content, str) or not content.strip():
             raise ValueError("`content` is required and must be a non-empty string")
+        _refuse_secrets(content)
         author = await author_for(principal, agent_id)
         episode = EpisodeInput(
             content=content[:100_000],
@@ -524,6 +540,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
                 clearance=principal.clearance_level,
                 federated=bool(arguments.get("federated")),
                 meaning=True,
+                provenance=True,
             )
         )
         _audit(agent_id, principal, "memory_searched", question_length=len(text), hits=len(results))
@@ -551,6 +568,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # `/api/v1/ingest/file` etc. instead.
         if len(text) > 50_000:
             raise ValueError("`text` must be <= 50_000 characters")
+        _refuse_secrets(text)
         source = arguments.get("source") or _CLIENT.get()
         if not isinstance(source, str):
             raise ValueError("`source` must be a string when provided")
@@ -816,6 +834,8 @@ SERVER_INSTRUCTIONS = (
     "(an answer with sources).\n"
     "- While you work: spaider.remember for a quick note, spaider.ingest_fact for a durable, non-obvious fact. "
     "Keep the user's words; no local paths, no secrets.\n"
+    "- Results say when something was written, by whom and who approved it. Say so when it matters, above all if it is "
+    "old or nobody approved it.\n"
     "- If a retrieved fact is wrong or outdated, say so: spaider.feedback(used_node_ids, success=false). A right but "
     "incomplete answer is not a failure.\n"
     "- Skip memory for trivial one-off requests. If a tool fails, carry on without it and say so once."

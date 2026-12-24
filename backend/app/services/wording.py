@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-from app.services.replacing import names_what_it_replaces, replaces
+from app.services.replacing import differ_in_one_value, names_what_it_replaces, replaces
 
 # What a thing has one of at a time, in the words that name it. Everything else
 # may be a list, so a person decides.
@@ -42,7 +42,8 @@ _SAYS_IT_CHANGED = re.compile(
 _ADDS_TO_A_LIST = re.compile(
     r"\b(?:also|too|as well|additionally|another|supports|supported|speaks|offers|an? (?:\w+ )?office|offices|"
     r"uses|members?|customers?|clients?|partners?|"
-    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|büros?|niederlassung(?:en)?|"
+    r"auch|zudem|außerdem|zusätzlich|weitere[rns]?|unterstützt|spricht|bietet|ein(?:e|en)? (?:\w+ )?büro|büros|"
+    r"niederlassung(?:en)?|"
     r"mitglied(?:er)?|kund(?:en?|in(?:nen)?)|partner(?:in(?:nen)?)?)\b",
     re.IGNORECASE,
 )
@@ -352,3 +353,11 @@ def leaves_no_doubt(new: str, old: str) -> bool:
         return False
     attribute = " ".join(re.findall(rf"\b(?:{_ANY})\b", f"{new} {old}", re.IGNORECASE)) if now or before else ""
     return replaces(new, old, ignore=attribute)
+
+
+def conflicts(new: str, old: str) -> bool:
+    """Whether both can hardly be true, going by the wording alone. A hint for a person, never a reason to replace."""
+    now, before = states(new), states(old)
+    if now and before:
+        return now.thing == before.thing and now.rules_out(before)
+    return leaves_no_doubt(new, old) or not _ADDS_TO_A_LIST.search(new) and differ_in_one_value(new, old)

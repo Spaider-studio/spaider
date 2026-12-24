@@ -27,6 +27,7 @@ from app.core.authz import Action, Principal, authorize, can, get_principal
 from app.core.jobs import QueueFull, job_status, mark_job_queued
 from app.core.kv import get_kv
 from app.core.net_guard import BlockedTarget, PolicyRefused, check_image_url
+from app.core.secret_guard import refuse_secrets, texts_of
 from app.core.throttled_log import warn_throttled
 from app.models.requests import IngestRequest
 from app.models.responses import IngestQueuedResponse, IngestSyncResponse, SlimEdge, SlimNode
@@ -280,6 +281,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
     The compressor worker will consume and write to Neo4j asynchronously.
     """
     await authorize(auth, request.agent_id, Action.WRITE)
+    refuse_secrets(request.text)
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(request.text, request.source)])
@@ -342,6 +344,7 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
     Intended for development, testing, and low-volume use-cases.
     """
     await authorize(auth, request.agent_id, Action.WRITE)
+    refuse_secrets(request.text)
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(request.text, request.source)])
@@ -537,7 +540,8 @@ async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depen
         )
         _attach_image_node(payload, image_ref, caption, request.source)
 
-        # Everything after extraction is the same as for text.
+        # Everything after extraction is the same as for text. A screenshot can show a key as well.
+        refuse_secrets(*texts_of(payload))
         author = await author_for(auth, request.agent_id)
         if author.needs_review:
             # What the model read in the image, so that there is something to judge.
@@ -735,6 +739,7 @@ async def ingest_text_stream(
     Results are pushed via WebSocket at ws://localhost:8000/ws/{agent_id}.
     """
     await authorize(auth, request.agent_id, Action.WRITE)
+    refuse_secrets(request.text)
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(request.text, request.source)])
@@ -759,6 +764,7 @@ async def ingest_file_stream(
     content = await file.read()
     text = content.decode("utf-8")
     req = IngestRequest(text=text, agent_id=agent_id, source=source or file.filename)
+    refuse_secrets(req.text)
     author = await author_for(auth, agent_id)
     if author.needs_review:
         return await hold(agent_id, author, [text_draft(req.text, req.source)])
@@ -888,6 +894,7 @@ async def ingest_files_multi(
         agent_id, len(file_tuples), len(records),
     )
 
+    refuse_secrets(*(r.text for r in records))
     author = await author_for(auth, agent_id)
     if author.needs_review:
         return await hold(agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
@@ -1000,6 +1007,7 @@ async def ingest_url(request: _IngestURLRequest, auth: Principal = Depends(get_p
         request.agent_id, len(request.urls), len(records),
     )
 
+    refuse_secrets(*(r.text for r in records))
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
@@ -1136,6 +1144,7 @@ async def ingest_mcp(request: _IngestMCPRequest, auth: Principal = Depends(get_p
         request.agent_id, len(records),
     )
 
+    refuse_secrets(*(r.text for r in records))
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
@@ -1270,6 +1279,7 @@ async def ingest_sql(request: _IngestSQLRequest, auth: Principal = Depends(get_p
         request.agent_id, len(records),
     )
 
+    refuse_secrets(*(r.text for r in records))
     author = await author_for(auth, request.agent_id)
     if author.needs_review:
         return await hold(request.agent_id, author, [text_draft(r.text, r.source_uri) for r in records])
@@ -1346,6 +1356,7 @@ async def ingest_graph(
         payload = GraphPayload(nodes=request.nodes, edges=request.edges)
 
         # Resolve / deduplicate; raises HTTP 422 on embedding dimension mismatch.
+        refuse_secrets(*texts_of(payload))
         author = await author_for(auth, request.agent_id)
         if author.needs_review:
             return await hold(request.agent_id, author, [graph_draft(payload)])
@@ -1452,6 +1463,7 @@ async def ingest_graph_batch(
     if not body.payloads:
         raise HTTPException(status_code=422, detail="payloads must not be empty.")
 
+    refuse_secrets(*(text for payload in body.payloads for text in texts_of(payload)))
     try:
         # Stamp agent_id onto all nodes/edges in every payload.
         for payload in body.payloads:

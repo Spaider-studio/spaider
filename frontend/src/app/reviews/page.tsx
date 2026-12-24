@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ReviewCard from "@/components/reviews/ReviewCard";
 import ReviewSettings from "@/components/reviews/ReviewSettings";
+import StillTrue from "@/components/reviews/StillTrue";
 import KbPage from "@/components/shared/KbPage";
 import { Button, Empty, ErrorNote, reason } from "@/components/shared/ui";
 import { useGraph } from "@/hooks/useGraph";
@@ -120,7 +121,7 @@ function List({
 }
 
 export function Reviews({ agentId }: { agentId: string }) {
-  const [shown, setShown] = useState<ReviewList>("open");
+  const [shown, setShown] = useState<ReviewList | "old">("open");
   // Unknown until the first list is there.
   const [mayDecide, setMayDecide] = useState<boolean | null>(null);
   const [mode, setMode] = useState<{ mode: ReviewMode; may_change: boolean } | null>(null);
@@ -132,7 +133,7 @@ export function Reviews({ agentId }: { agentId: string }) {
       .catch(() => setMode(null));
   }, [agentId]);
 
-  const list = LISTS.find((item) => item.id === shown)!;
+  const list = LISTS.find((item) => item.id === shown);
   const off = shown === "open" && mode?.mode === "off" ? " Reviews are off here, so new statements count at once." : "";
 
   return (
@@ -163,8 +164,19 @@ export function Reviews({ agentId }: { agentId: string }) {
             {item.label}
           </Button>
         ))}
+        <Button
+          aria-pressed={shown === "old"}
+          onClick={() => setShown("old")}
+          className={shown === "old" ? "!border-amber-400 text-amber-200" : ""}
+        >
+          Still true?
+        </Button>
       </div>
-      <List key={shown} agentId={agentId} shown={shown} empty={list.empty + off} onLoaded={setMayDecide} />
+      {shown === "old" ? (
+        <StillTrue agentId={agentId} />
+      ) : (
+        <List key={shown} agentId={agentId} shown={shown} empty={list!.empty + off} onLoaded={setMayDecide} />
+      )}
     </div>
   );
 }

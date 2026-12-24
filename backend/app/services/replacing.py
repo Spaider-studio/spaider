@@ -300,3 +300,19 @@ def replaces(new: str, old: str, ignore: str = "") -> bool:
         # An office that moved is somewhere else. A person who moved to Berlin still works at Vexa.
         return left[0].before in ("in", "im") and _links(before) <= {"be"}
     return left[0].before == "" and _links(before) <= {"be", "name", "use"}
+
+
+def differ_in_one_value(one: str, other: str) -> bool:
+    """"Shipping takes 5 days" and "Shipping takes 14 days": the same sentence with another value in it."""
+    pair = [_HOUR.sub(r"\1\2", _REASON.sub("", text.strip().rstrip(".! "))) for text in (one, other)]
+    if not all(is_simple(text) and not _ALSO.search(text) and not _ENDED.search(text) for text in pair):
+        return False
+    first, second = (_tokens(_NOW.sub("", text)) for text in pair)
+    keys = [{token.key for token in tokens if token.key} for tokens in (first, second)]
+    here, there = _runs(first, keys[1]), _runs(second, keys[0])
+    return (
+        bool(keys[0] & keys[1]) and len(here) == len(there) == 1
+        and here[0].before == there[0].before and _kind(here[0].text) == _kind(there[0].text)
+        # What people did may have happened twice, with two different things.
+        and _links(first) == _links(second) != set()
+    )

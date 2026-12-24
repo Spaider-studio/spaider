@@ -106,6 +106,41 @@ def list_reviews(
         console.print("\n[dim]Wrong? spaider review undo ID[/]")
 
 
+@app.command("still-true")
+def still_true(
+    keep: Optional[list[str]] = typer.Option(None, "--keep", metavar="ID", help="This one still holds."),
+    retire: Optional[list[str]] = typer.Option(None, "--retire", metavar="ID", help="This one does not hold any more."),
+    limit: int = typer.Option(20, "--limit", "-n"),
+    agent: Optional[str] = _AGENT,
+    raw: bool = _JSON,
+) -> None:
+    """List facts nobody used for a long time, and keep or retire them. Both can be undone."""
+    params = {"agent_id": client.agent_or_exit(agent)}
+    for fact, holds in [*((item, True) for item in keep or []), *((item, False) for item in retire or [])]:
+        body = {"still_true": holds, "via": "cli"}
+        decision = client.request("POST", f"/reviews/still-true/{fact}", params=params, json=body)
+        console.print(f"[green]✓[/] {'Kept' if holds else 'Retired'}: {escape(decision['statements'][0])}")
+        console.print(f"[dim]  Wrong? spaider review undo {decision['id']}[/]")
+    if keep or retire:
+        return
+    found = client.request("GET", "/reviews/still-true", params={**params, "limit": limit})
+    if raw:
+        console.print_json(json.dumps(found))
+        return
+    if not found["after_days"]:
+        console.print("[dim]Switched off for this knowledge base.[/]")
+        return
+    if not found["facts"]:
+        console.print(f"[dim]Every fact was written, confirmed or used in the last {found['after_days']} days.[/]")
+        return
+    console.print(f"Not used for {found['after_days']} days or longer ({found['total']}):\n")
+    for fact in found["facts"]:
+        by = f" by {escape(fact['written_by'])}" if fact.get("written_by") else ""
+        console.print(f"  [cyan]{fact['id']}[/]\n    {escape(fact['text'])}")
+        console.print(f"    [dim]{_age(fact['written_at'])}{by}[/]")
+    console.print("\n[dim]spaider review still-true --keep ID     or --retire ID[/]")
+
+
 @app.command("show")
 def show(proposal: str = _ID, agent: Optional[str] = _AGENT, raw: bool = _JSON) -> None:
     """Show one proposal in full, and what the memory says about it now."""
@@ -127,6 +162,7 @@ def show(proposal: str = _ID, agent: Optional[str] = _AGENT, raw: bool = _JSON) 
         console.print("\nThe memory now says (similar wording, best match first):")
         for related in item["related"]:
             same = " [dim](the same statement)[/]" if related["same"] else ""
+            same = " [yellow](contradicts it)[/]" if related.get("conflicts") else same
             console.print(f"  [cyan]{related['ref']}[/]  {escape(related['text'])}{same}")
     if item["error"]:
         console.print(f"\n[yellow]The last attempt to approve this failed: {escape(item['error'])}[/]")

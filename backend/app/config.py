@@ -106,6 +106,12 @@ class Settings(BaseSettings):
     query_min_relevance: float = Field(default=0.2, ge=0.0, le=1.0)
     query_min_similarity: float = Field(default=0.35, ge=0.0, le=1.0)
 
+    # Refuse texts that contain an API key, a private key or a password. See app/core/secret_guard.py.
+    refuse_secrets: bool = Field(default=True)
+    # After this many days without anyone writing, confirming or using a fact, the review page asks whether it is still
+    # true. Nothing happens by itself. 0 switches it off, and every knowledge base can have its own.
+    still_true_after_days: int = Field(default=180, ge=0, le=3650)
+
     # How long a browser stays signed in to the Studio.
     studio_session_days: int = Field(default=7, ge=1, le=90)
 

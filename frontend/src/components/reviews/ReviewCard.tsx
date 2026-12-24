@@ -59,7 +59,7 @@ function Outcome({ review }: { review: Review }) {
   if (!result) return null;
   const lines: [string, string[] | undefined][] = [
     // The older statement of a dispute is shown already.
-    ["No longer current", review.kind === "dispute" ? undefined : result.replaced],
+    ["No longer current", review.kind === "dispute" || review.kind === "check" ? undefined : result.replaced],
     ["Current again", result.restored],
     ["Left as it is, because it was changed since", result.left_as_is],
     ["Still replaced by a later statement", result.still_replaced],
@@ -107,6 +107,10 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
   // Someone's approval is being written. An interrupted one can be decided again.
   const writing = review.status === "applying" && review.actions.length === 0;
   const waiting = review.status === "open" || review.status === "applying";
+  const outcome =
+    review.kind === "check" && review.status === "accepted"
+      ? review.result?.kept ? "Still true" : "No longer true"
+      : DECIDED[review.status];
 
   const load = useCallback(async () => {
     const full = await getReview(listed.id);
@@ -186,8 +190,9 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
         <span className="line-clamp-2 text-sm text-zinc-100 [overflow-wrap:anywhere]">{title}</span>
         <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-zinc-400">
           <span className={dispute && waiting ? "text-amber-300" : undefined}>
-            {DECIDED[review.status] ?? (writing ? "Being written" : dispute ? "Contradicts an older statement" : "Proposal")}
+            {outcome ?? (writing ? "Being written" : dispute ? "Contradicts an older statement" : "Proposal")}
           </span>
+          {!!review.conflicts && waiting && !dispute && <span className="text-amber-300">contradicts something current</span>}
           {more > 0 && <span>and {more} more</span>}
           <span className="[overflow-wrap:anywhere]">
             written by {review.created_by_name ?? "someone unknown"}, <When at={review.created_at} />
@@ -268,7 +273,18 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
                         )
                       }
                     />
-                    <span className="[overflow-wrap:anywhere]">{item.text}</span>
+                    <span className="[overflow-wrap:anywhere]">
+                      {item.text}
+                      <span className="block text-xs text-zinc-400">
+                        {item.conflicts && <span className="text-amber-300">Contradicts it. </span>}
+                        {item.written_at && (
+                          <>
+                            written by {item.written_by ?? "someone unknown"}, <When at={item.written_at} />
+                            {item.approved_at && `, approved by ${item.approved_by ?? "a person"}`}
+                          </>
+                        )}
+                      </span>
+                    </span>
                   </label>
                 ))}
                 <label className="block text-xs text-zinc-400">
@@ -284,7 +300,7 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
 
             {!waiting && (
               <p className="text-sm text-zinc-400 [overflow-wrap:anywhere]">
-                {DECIDED[review.status]}
+                {outcome}
                 {review.decided_by_name && ` by ${review.decided_by_name}`}
                 {review.decided_at && (
                   <>

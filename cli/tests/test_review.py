@@ -356,3 +356,34 @@ def test_every_command_takes_the_knowledge_base(world, command):
 def test_it_says_who_proposed_something_and_with_which_client(world):
     world.reviews["3f2a91c0de"] = _review(created_by_name="mcp-opencode", source="opencode")
     assert "Proposed by mcp-opencode from opencode" in runner.invoke(app, ["review", "show", "3f2a91c0de"]).output
+
+
+# ── Still true? ───────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def old(monkeypatch):
+    sent = []
+    facts = [{"id": "f1", "text": "The canteen is on the second floor.", "written_at": "2025-01-01T00:00:00+00:00", "written_by": "Ana"}]
+
+    def request(method, path, **kwargs):
+        sent.append((method, path, kwargs.get("json"), kwargs.get("params")))
+        if method == "POST":
+            return {"id": "d1", "statements": [facts[0]["text"]]}
+        return {"after_days": 180, "total": len(facts), "facts": facts}
+
+    monkeypatch.setattr("spaider_cli.commands.review.client.request", request)
+    return sent, facts
+
+
+def test_old_facts_are_listed_kept_and_retired(world, old):
+    sent, facts = old
+    output = run("review", "still-true", "--agent", "kb2")
+    assert "The canteen is on the second floor." in output and "by Ana" in output and "--retire ID" in output
+    output = run("review", "still-true", "--keep", "f1", "--retire", "f2")
+    assert "Kept: The canteen" in output and "Retired: " in output and "spaider review undo d1" in output
+    assert [(path, body["still_true"], params["agent_id"]) for method, path, body, params in sent if method == "POST"] == [
+        ("/reviews/still-true/f1", True, "kb1"), ("/reviews/still-true/f2", False, "kb1"),
+    ]
+    facts.clear()
+    assert "Every fact was written, confirmed or used" in run("review", "still-true")

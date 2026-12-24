@@ -74,9 +74,13 @@ def test_a_bad_key_is_not_saved(monkeypatch):
 
 
 def test_requests_carry_the_key(api):
-    api.responses[("POST", "/recall")] = (200, {"results": [{"type": "episode", "text": "found it"}]})
+    api.responses[("POST", "/recall")] = (200, {"results": [{
+        "type": "episode", "text": "found it", "written_at": "2026-12-24T10:00:00+00:00", "written_by": "cursor",
+        "approved_at": "2026-12-24T11:00:00+00:00", "approved_by": "Ana",
+    }]})
     result = runner.invoke(app, ["recall", "something"])
     assert result.exit_code == 0 and "found it" in result.output
+    assert "written 2026-12-24 by cursor, approved by Ana" in result.output
     call = api.calls[0]
     assert call["headers"]["X-Api-Key"] == "sk-test" and call["json"]["agent_id"] == "kb1"
 

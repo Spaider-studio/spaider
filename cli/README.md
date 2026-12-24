@@ -14,6 +14,7 @@ spaider studio               # open it in the browser, signed in
 | `spaider studio` | Open the Studio, already signed in. [Guide](https://github.com/Spaider-studio/spaider/blob/main/docs/studio.md) |
 | `spaider mcp install` | Connect Cursor, opencode, Codex, VS Code, Gemini CLI, Claude Desktop (Windsurf and Zed: printed snippet) |
 | `spaider review` | Approve, reject and undo what agents want to remember, here or on a GitHub issue. [Guide](https://github.com/Spaider-studio/spaider/blob/main/docs/review.md) |
+| `spaider review still-true` | List facts nobody used for a long time, and keep or retire them |
 | `spaider ingest`, `query`, `recall` | Write and ask |
 | `spaider export`, `import` | Copy or restore a knowledge base |
 | `spaider up`, `down`, `status`, `logs` | Run the stack, with Docker or with `--native` |

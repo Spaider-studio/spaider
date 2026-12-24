@@ -1057,15 +1057,24 @@ export interface RelatedStatement {
   source?: string | null;
   /** The memory already says exactly this. */
   same: boolean;
+  /** Both can hardly be true, going by the wording. */
+  conflicts?: boolean;
+  written_at?: string | null;
+  written_by?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
 }
 
 export interface Review {
   id: string;
   agent_id: string;
-  kind: "text" | "graph" | "episodes" | "dispute";
+  /** `check` is somebody's answer to "Still true?". */
+  kind: "text" | "graph" | "episodes" | "dispute" | "check";
   status: "open" | "applying" | "accepted" | "rejected" | "reverted" | "kept_both" | "outdated" | "automatic";
   source?: string | null;
   clearance: number;
+  /** How many current statements it contradicts, going by the wording. */
+  conflicts?: number | null;
   created_by_name?: string | null;
   created_at: string;
   decided_by_name?: string | null;
@@ -1083,6 +1092,7 @@ export interface Review {
   actions: ReviewAction[];
   result?: {
     replaced?: string[];
+    kept?: string[];
     disputes?: string[];
     restored?: string[];
     left_as_is?: string[];
@@ -1099,6 +1109,43 @@ export interface ReviewPage {
   may_decide: boolean;
   reviews: Review[];
   more: boolean;
+}
+
+export interface OldFact {
+  id: string;
+  text: string;
+  written_at?: string | null;
+  written_by?: string | null;
+  source?: string | null;
+  last_used_at?: string | null;
+}
+
+export interface StillTrue {
+  /** 0 if this knowledge base does not ask. */
+  after_days: number;
+  total: number;
+  facts: OldFact[];
+  may_decide: boolean;
+  may_change: boolean;
+}
+
+/** Facts that nobody wrote, confirmed or used for a long time. */
+export function listOldFacts(agentId: string): Promise<StillTrue> {
+  return request<StillTrue>(`/reviews/still-true?agent_id=${encodeURIComponent(agentId)}`);
+}
+
+export function setAskAfter(agentId: string, days: number): Promise<unknown> {
+  return request(`/reviews/still-true?agent_id=${encodeURIComponent(agentId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ after_days: days }),
+  });
+}
+
+export function answerStillTrue(agentId: string, factId: string, holds: boolean): Promise<Review> {
+  return request<Review>(`/reviews/still-true/${factId}?agent_id=${encodeURIComponent(agentId)}`, {
+    method: "POST",
+    body: JSON.stringify({ still_true: holds, via: "studio" }),
+  });
 }
 
 export function listReviews(agentId: string, status: ReviewList, before?: string): Promise<ReviewPage> {

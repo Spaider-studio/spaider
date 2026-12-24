@@ -33,6 +33,7 @@ from app.core.vector_index import window_was_full
 from app.services.episode_store import Location
 from app.services.evidence import WRITTEN_BY_A_MODEL
 from app.services.federation import FederationService, policy_predicate, sources_param
+from app.services.provenance import origins
 
 _RRF_K = 60
 _OVERFETCH = 20
@@ -87,6 +88,8 @@ class RecallQuery:
     include_nodes: bool = True
     # Things of which only the name is known, too. That is no statement, but there may be relations to follow.
     names: bool = False
+    # Say with every hit when it was written, by whom, and who approved it.
+    provenance: bool = False
     # The share of the question a text has to cover. None is the server's setting, 0 lets everything through.
     min_relevance: Optional[float] = None
     min_similarity: Optional[float] = None
@@ -112,6 +115,13 @@ class RecallService:
         self._embed = embed
 
     async def recall(self, query: RecallQuery) -> list[dict]:
+        found = await self._recall(query)
+        if query.provenance:
+            known = await origins(self._driver, query.agent_id, [row["id"] for row in found])
+            found = [{**row, **known.get(row["id"], {})} for row in found]
+        return found
+
+    async def _recall(self, query: RecallQuery) -> list[dict]:
         episodes = await self._episodes(query)
         if not query.text or query.near is not None:
             return episodes[: query.limit]

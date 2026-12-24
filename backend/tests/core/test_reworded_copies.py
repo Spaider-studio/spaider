@@ -277,4 +277,6 @@ async def test_text_from_another_knowledge_base_belongs_to_no_episode_here(auth_
     kpr = await service.create(owner, source["id"], target["id"], [(await _entity(auth_world, source))["id"]], "staff")
     await service.approve(owner, kpr["id"])
     bakery = await _entity(auth_world, target)
-    assert bakery["description"] == "Employer of forty people" and not {"description_from", "properties_from"} & set(bakery)
+    # From a model over there, so it is no evidence here either, but no episode of this one stands behind it.
+    assert bakery["description"] == "Employer of forty people" and bakery["description_from"] == f"kpr:{kpr['id']}"
+    assert "properties_from" not in bakery

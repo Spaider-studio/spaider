@@ -7,7 +7,8 @@ import { useGraph } from "@/hooks/useGraph";
 import { useMemoryMode } from "@/context/MemoryModeContext";
 import { queryNL } from "@/lib/api";
 import { eventReader } from "@/lib/sse";
-import type { GraphNode, GraphEdge } from "@/lib/types";
+import type { Citation, GraphNode, GraphEdge } from "@/lib/types";
+import { formatDate } from "@/lib/utils";
 
 const BASE_URL = "/api/v1";
 
@@ -50,6 +51,14 @@ const TOP_K_STEPS = [
   { value: 50, label: "Large",  hint: "50k+ nodes"  },
 ] as const;
 
+/** When it was written, by whom, and whether a person approved it. */
+function origin({ written_at, written_by, approved_at, approved_by }: Citation): string {
+  const parts = [];
+  if (written_at) parts.push(`written ${formatDate(written_at)}${written_by ? ` by ${written_by}` : ""}`);
+  if (approved_at) parts.push(`approved by ${approved_by ?? "a person"}`);
+  return parts.join(", ");
+}
+
 export default function QueryPanel() {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
@@ -62,7 +71,7 @@ export default function QueryPanel() {
   const [topKIndex, setTopKIndex] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const [queryId, setQueryId] = useState<string | null>(null);
-  const [citations, setCitations] = useState<{ ref: string; label: string }[]>([]);
+  const [citations, setCitations] = useState<Citation[]>([]);
   const { agentId, clearHighlights, highlightedIds } = useGraph();
   const { memoryMode } = useMemoryMode();
   const isV2 = memoryMode === "on";
@@ -307,10 +316,11 @@ export default function QueryPanel() {
           </div>
 
           {!loading && citations.length > 0 && (
-            <ul className="flex flex-wrap gap-1.5 text-[10px] text-zinc-400">
+            <ul aria-label="What this rests on" className="grid gap-1 text-xs text-zinc-300">
               {citations.map((citation) => (
-                <li key={citation.ref} className="rounded bg-white/5 px-1.5 py-0.5">
-                  [{citation.ref}] {citation.label}
+                <li key={citation.ref} className="rounded bg-white/5 px-2 py-1 [overflow-wrap:anywhere]">
+                  [{citation.ref}] {citation.label.replace(/^fact: /, "")}
+                  <span className="block text-zinc-400">{origin(citation)}</span>
                 </li>
               ))}
             </ul>

@@ -161,9 +161,19 @@ export interface IngestResponse {
   latency_ms: number;
 }
 
+/** What a claim in an answer rests on, and where that comes from. */
+export interface Citation {
+  ref: string;
+  label: string;
+  written_at?: string | null;
+  written_by?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+}
+
 export interface QueryResponse {
   query_id?: string | null;
-  citations?: { ref: string; label: string }[];
+  citations?: Citation[];
   question: string;
   answer: string;
   subgraph: GraphPayload;

@@ -38,14 +38,18 @@ from app.core.hashing import hash_embed
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
 from app.core.review_mode import ReviewMode, get_review_mode
+from app.core.secret_guard import refuse_secrets
 from app.models.schemas import GraphPayload
 from app.services.audit_store import AuditStore
 from app.services.changes import undo
 from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.identity_service import IdentityService
+from app.services.provenance import origins
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.retirement import ERASE_PROPOSAL, REMOVED, fact_label, reopen_summaries, repeats, without
+from app.services.still_true import CHECK
 from app.services.supersession import MARK_DISPUTED, edge_text, retire, whole_sentences
+from app.services.wording import conflicts
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +140,7 @@ def _show_graph(content: dict, known: dict[str, str]) -> list[str]:
 
 def shown(kind: str, content: dict, known: Optional[dict[str, str]] = None) -> list[str]:
     """What a reviewer is asked to approve. Nothing that would be stored is left out."""
-    if kind == TEXT:
+    if kind in (TEXT, CHECK):
         lines = [content["text"]] if content.get("text") else []
     elif kind == GRAPH:
         lines = _show_graph(content, known or {})
@@ -147,7 +151,7 @@ def shown(kind: str, content: dict, known: Optional[dict[str, str]] = None) -> l
 
 def _wording(kind: str, content: dict) -> str:
     """The proposal's own sentences, for finding similar ones."""
-    if kind == TEXT:
+    if kind in (TEXT, CHECK):
         return content.get("text") or ""
     if kind == EPISODES:
         return "\n".join(item["content"] for item in content.get("episodes", []))
@@ -202,6 +206,51 @@ async def _audit(driver, proposal: dict, event: str, actor_id: Optional[str], **
     )
 
 
+async def related_statements(driver, proposal: dict, clearance: int) -> list[dict]:
+    """Current sentences about the same thing, most similar first. No model is involved.
+
+    Similar wording, not meaning: this helps a reviewer spot what a statement
+    would contradict, and an empty list does not mean there is nothing. ``conflicts`` says
+    that both can hardly be true, going by the wording.
+    """
+    recall = RecallService(driver)
+    found: dict[str, dict] = {}
+    wording = _wording(proposal["kind"], json.loads(proposal["content"]))
+    for sentence in _sentences(wording)[:_RELATED_MAX_SENTENCES]:
+        vector = hash_embed(sentence)
+        hits = await recall.recall(
+            RecallQuery(
+                proposal["agent_id"], text=sentence, limit=20, clearance=clearance, min_relevance=0,
+                meaning=False,
+            )
+        )
+        for hit in hits:
+            stated = hit["type"] == "episode" and hit["kind"] != "compaction"
+            if not (stated or hit.get("kind") == "FACT"):
+                continue
+            for candidate in _sentences(hit["text"] or ""):
+                score = sum(a * b for a, b in zip(vector, hash_embed(candidate)))
+                ref = statement_ref(candidate)
+                if score >= _RELATED_MIN_SCORE and score > found.get(ref, {}).get("score", 0):
+                    found[ref] = {
+                        "id": hit["id"], "conflicts": conflicts(sentence, candidate),
+                        "ref": ref, "text": visible(candidate), "wording": candidate, "score": round(score, 3),
+                        "source": hit.get("source"), "same": ref == statement_ref(sentence),
+                    }
+    return sorted(found.values(), key=lambda item: (item["conflicts"], item["score"]), reverse=True)[:_RELATED]
+
+
+async def _note_conflicts(driver, proposal: dict) -> None:
+    """Mark a proposal that says something else than a current fact, so that the list can show it. No model."""
+    try:
+        author = json.loads(proposal["author"])
+        related = await related_statements(driver, proposal, int(author.get("clearance") or 1))
+        if conflicts := sum(item["conflicts"] for item in related):
+            await _rows(driver, "MATCH (p:Proposal {id: $id}) SET p.conflicts = $n", id=proposal["id"], n=conflicts)
+    except Exception as exc:  # noqa: BLE001 — opening it compares again
+        logger.warning("Proposal %s was not compared: %s", proposal["id"], type(exc).__name__)
+
+
 async def propose(driver, agent_id: str, author: Author, drafts: list[Draft]) -> list[dict]:
     """Hold these for review. The same text from the same author is held once."""
     waiting = await _rows(
@@ -213,6 +262,7 @@ async def propose(driver, agent_id: str, author: Author, drafts: list[Draft]) ->
     held = []
     for draft in drafts:
         content = json.dumps(draft.content, default=str)
+        refuse_secrets(content)
         if len(content) > MAX_CONTENT_CHARS:
             raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Too large to review. Split it up.")
         digest = hashlib.sha256(f"{draft.kind}\0{content}".encode()).hexdigest()
@@ -232,6 +282,7 @@ async def propose(driver, agent_id: str, author: Author, drafts: list[Draft]) ->
         proposal_id = uuid.uuid4().hex[:10]
         await _rows(driver, _CREATE, id=proposal_id, fields=fields)
         await _audit(driver, {"id": proposal_id, "agent_id": agent_id}, "review_opened", author.id)
+        spawn(_note_conflicts(driver, {**fields, "id": proposal_id}), name=f"conflicts-{proposal_id}")
         known[digest] = proposal_id
         held.append({"id": proposal_id, "duplicate": False})
     return held
@@ -381,7 +432,7 @@ class ReviewService:
 
     # Access
 
-    async def _may_decide(self, principal: Principal, agent_id: str) -> bool:
+    async def may_decide(self, principal: Principal, agent_id: str) -> bool:
         """Stewards decide. So do editors who are people: an agent's own key must not be enough."""
         if await can(principal, agent_id, Action.MANAGE):
             return True
@@ -393,7 +444,7 @@ class ReviewService:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No such proposal.")
         proposal = rows[0]["p"]
         await authorize(principal, proposal["agent_id"], Action.READ)
-        decides = await self._may_decide(principal, proposal["agent_id"])
+        decides = await self.may_decide(principal, proposal["agent_id"])
         # Unreviewed text is shown to those who judge it, and to its author.
         own = proposal.get("created_by") == principal.id
         if not (decides or own) or proposal["clearance"] > principal.clearance_level:
@@ -415,7 +466,7 @@ class ReviewService:
     ) -> dict:
         """One page, newest first. ``before`` is the id of the last entry of the page above."""
         await authorize(principal, agent_id, Action.READ)
-        decides = await self._may_decide(principal, agent_id)
+        decides = await self.may_decide(principal, agent_id)
         await self._close_settled_disputes(agent_id)
         rows = await _rows(
             self._driver,
@@ -459,7 +510,10 @@ class ReviewService:
             proposal, decides = await self._load(principal, proposal_id)
         view = await self._answer(principal, proposal, decides)
         if decides and proposal["status"] == OPEN and proposal["kind"] != DISPUTE:
-            related = await self._related(proposal, principal)
+            related = await related_statements(self._driver, proposal, principal.clearance_level)
+            view["conflicts"] = sum(item["conflicts"] for item in related)
+            known = await origins(self._driver, proposal["agent_id"], [item["id"] for item in related])
+            related = [{**item, **known.get(item["id"], {})} for item in related]
             view["related"] = [{key: value for key, value in item.items() if key != "wording"} for item in related]
             view["rejected_before"] = await self._rejected_before(proposal)
         return view
@@ -470,7 +524,7 @@ class ReviewService:
             self._driver,
             """
             MATCH (p:Proposal {agent_id: $kb, created_by: $me})
-            WHERE p.kind <> 'dispute' AND p.clearance <= $clearance
+            WHERE NOT p.kind IN ['dispute', 'check'] AND p.clearance <= $clearance
             RETURN p.status AS status, count(p) AS n
             """,
             kb=agent_id, me=principal.id, clearance=principal.clearance_level,
@@ -517,8 +571,8 @@ class ReviewService:
     async def _view(self, proposal: dict, names: dict[str, str]) -> dict:
         view = {
             key: proposal.get(key)
-            for key in ("id", "agent_id", "kind", "status", "source", "clearance", "created_by", "created_at",
-                        "decided_by", "decided_at", "via", "reason", "error")
+            for key in ("id", "agent_id", "kind", "status", "source", "clearance", "conflicts", "created_by",
+                        "created_at", "decided_by", "decided_at", "via", "reason", "error")
         }
         view["created_by_name"] = names.get(proposal.get("created_by") or "")
         view["decided_by_name"] = names.get(proposal.get("decided_by") or "")
@@ -561,37 +615,6 @@ class ReviewService:
             kb=proposal["agent_id"], digest=proposal["digest"],
         )
         return rows[0]["n"]
-
-    async def _related(self, proposal: dict, principal: Principal) -> list[dict]:
-        """Current sentences about the same thing, most similar first. No model is involved.
-
-        Similar wording, not meaning: this helps a reviewer spot what a statement
-        would contradict, and an empty list does not mean there is nothing.
-        """
-        recall = RecallService(self._driver)
-        found: dict[str, dict] = {}
-        wording = _wording(proposal["kind"], json.loads(proposal["content"]))
-        for sentence in _sentences(wording)[:_RELATED_MAX_SENTENCES]:
-            vector = hash_embed(sentence)
-            hits = await recall.recall(
-                RecallQuery(
-                    proposal["agent_id"], text=sentence, limit=20, clearance=principal.clearance_level, min_relevance=0,
-                    meaning=False,
-                )
-            )
-            for hit in hits:
-                stated = hit["type"] == "episode" and hit["kind"] != "compaction"
-                if not (stated or hit.get("kind") == "FACT"):
-                    continue
-                for candidate in _sentences(hit["text"] or ""):
-                    score = sum(a * b for a, b in zip(vector, hash_embed(candidate)))
-                    ref = statement_ref(candidate)
-                    if score >= _RELATED_MIN_SCORE and score > found.get(ref, {}).get("score", 0):
-                        found[ref] = {
-                            "ref": ref, "text": visible(candidate), "wording": candidate, "score": round(score, 3),
-                            "source": hit.get("source"), "same": ref == statement_ref(sentence),
-                        }
-        return sorted(found.values(), key=lambda item: item["score"], reverse=True)[:_RELATED]
 
     # Disputes
 
@@ -882,7 +905,8 @@ class ReviewService:
         """The sentences to retire, each a ``ref`` from ``related`` or a quote. Runs before anything is written."""
         if not replaces:
             return []
-        by_ref = {item["ref"]: item["wording"] for item in await self._related(proposal, principal)}
+        by_ref = {item["ref"]: item["wording"]
+                  for item in await related_statements(self._driver, proposal, principal.clearance_level)}
         resolved = []
         for item in replaces:
             text = by_ref.get(item.strip().lower(), item.strip())

@@ -39,7 +39,7 @@ _FIELDS = {
     "node": (
         "label", "type", "description", "source_text", "aliases_text", "properties", "embedding", "superseded",
         "superseded_by", "superseded_at", "original_description", "original_label", "redacted_at", "disputed_by",
-        "disputed_by_author", "disputed_at", *text_origin.FIELDS,
+        "disputed_by_author", "disputed_at", "confirmed_at", "confirmed_by", *text_origin.FIELDS,
     ),
     "edge": (
         "relation", "properties", "valid_from", "valid_to", "superseded", "superseded_by", "expired_at",
