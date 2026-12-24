@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: nightly-${{ github.ref }}
-  cancel-in-progress: true
+  # A run by hand before a release is not cancelled by the one at night.
+  cancel-in-progress: false
 
 jobs:
   native-start-macos:

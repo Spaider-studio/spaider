@@ -25,6 +25,9 @@ moment you publish release notes.
 
 ## Releasing a Python package
 
+For `spaider-cli`, first run **Nightly** by hand on `main` (Actions → Nightly → Run workflow) and wait until it is green:
+the start without Docker is part of that package, and merging the bump publishes it.
+
 1. Open a PR that bumps `version` in the package's `pyproject.toml` (no `v`
    prefix there; PEP 440 forbids it) and moves the relevant `[Unreleased]`
    bullets in the changelog under the new version.
