@@ -153,15 +153,16 @@ class RecallService:
         return fitting[: query.limit]
 
     async def _by_meaning(self, query: RecallQuery) -> list[dict]:
-        """Nodes whose meaning is close to the question. Nothing, if the embedding model does not answer."""
+        """Nodes whose meaning is close to the question. Nothing, if the embedding model does not answer or does not
+        fit the index, because its vectors have another size than those that are stored."""
         if self._embed is None:
             return []
         try:
             embedding = await asyncio.wait_for(self._embed(query.text), _EMBEDDING_SECONDS)
+            rows = await self._nodes(query, embedding)
         except Exception as exc:  # noqa: BLE001 — recall works without it
             logger.warning("Recall by meaning was skipped: %s", type(exc).__name__)
             return []
-        rows = await self._nodes(query, embedding)
         close = settings.recall_min_similarity if query.min_similarity is None else query.min_similarity
         # Neo4j maps the cosine to 0..1.
         rows = [{**row, "score": round(2 * row["score"] - 1, 3), "close": True} for row in rows]

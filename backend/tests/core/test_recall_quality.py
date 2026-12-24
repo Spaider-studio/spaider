@@ -138,6 +138,13 @@ async def test_meaning_helps_where_the_words_differ(memory, monkeypatch):
     monkeypatch.setattr(Meaning, "embed", broken)
     assert await memory(question, meaning=True) == []
 
+    async def another_size(self, text):
+        return [0.1] * 7
+
+    # A model whose vectors do not fit the index. That was a 500 instead of a search without it.
+    monkeypatch.setattr(Meaning, "embed", another_size)
+    assert await memory(question) == []
+
 
 @pytest.fixture
 def mcp(memory, monkeypatch):

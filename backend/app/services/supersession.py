@@ -307,10 +307,15 @@ async def _alike(session, new: _New, scope: dict, things: list[str]) -> list[dic
     )).single()
     if found is not None:
         search = {"embedding": found["embedding"], "close": _CLOSE, "nearest": _NEAREST, **scope}
-        near = await (await session.run(_SAME_MEANING, k=_WINDOW, **search)).data()
-        if len(near) < _NEAREST and await window_was_full(session, "spaider_embedding", _WINDOW, found["embedding"]):
-            # The nearest ones belong to other knowledge bases.
-            near = await (await session.run(_SAME_MEANING_EXACT, **search)).data()
+        try:
+            near = await (await session.run(_SAME_MEANING, k=_WINDOW, **search)).data()
+            full = await window_was_full(session, "spaider_embedding", _WINDOW, found["embedding"])
+            if full and len(near) < _NEAREST:
+                # The nearest ones belong to other knowledge bases.
+                near = await (await session.run(_SAME_MEANING_EXACT, **search)).data()
+        except Exception as exc:  # noqa: BLE001 — such as vectors of another size than the index holds
+            logger.warning("Older statements were compared by wording only: %s", type(exc).__name__)
+            near = []
         rows += [{**row, "near": True} for row in near]
     return rows
 

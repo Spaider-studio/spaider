@@ -709,3 +709,15 @@ async def test_nothing_is_asked_about_two_sentences_that_have_nothing_in_common(
         await direct.ingest(text, who="editor", expect=200)
     assert await direct.open() == [] and await direct.open(status="automatic") == []
     assert not [prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]
+
+
+async def test_vectors_that_do_not_fit_the_index_do_not_stop_the_comparison(direct, judge, monkeypatch):
+    class AnotherSize:
+        async def embed_batch(self, texts):
+            return [[0.1] * 7 for _ in texts]
+
+    monkeypatch.setattr(ingest_module, "_compressor", _FindsNothing())
+    monkeypatch.setattr(ingest_module, "_resolver", EntityResolver(embedding_service=AnotherSize()))
+    for text in (CLOSES, LATER):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {CLOSES: True, LATER: False}

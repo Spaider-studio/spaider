@@ -153,6 +153,14 @@ def test_grant_request_sends_its_scope(api):
     }
 
 
+def test_a_server_that_fails_is_not_called_a_wrong_address(api):
+    api.responses[("POST", "/recall")] = (500, {})
+    result = runner.invoke(app, ["recall", "something"])
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1 and "500: The server failed at this." in said and "spaider logs" in said
+    assert "address" not in said
+
+
 def test_api_errors_exit_nonzero_with_the_reason(api):
     api.responses[("POST", "/federation/kpr/k1/approve")] = (403, {"detail": "needs a second person"})
     result = runner.invoke(app, ["kpr", "approve", "k1"])

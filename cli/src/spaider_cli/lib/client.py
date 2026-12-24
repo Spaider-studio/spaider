@@ -62,6 +62,8 @@ def reason(response: httpx.Response) -> str:
         detail = response.json().get("detail")
     except (ValueError, AttributeError):
         detail = None
+    if not detail and response.status_code >= 500:
+        return "The server failed at this. Its log says why: spaider logs"
     if not detail or (response.status_code == 404 and detail == "Not Found"):
         return (
             f"The server at {config.api_base()} does not know this. Either the address is wrong (it should look like "
