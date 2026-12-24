@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.routing import APIRoute
+from fastapi import FastAPI
 
 from app.core.authz import KB_ROLE_ACTIONS, Action, KBRole, OrgAction, Principal, authorize, can
 from app.core.security import hash_api_key
@@ -289,22 +289,26 @@ async def test_deleting_a_kb_revokes_its_keys_and_roles(auth_world):
 
 # ── Deny by default ───────────────────────────────────────────────────────
 
-_PUBLIC = {("POST", "/api/v1/auth/bootstrap")}
+# The first account, signing in, and signing out.
+_PUBLIC = {("POST", "/api/v1/auth/bootstrap"), ("POST", "/api/v1/auth/session"), ("DELETE", "/api/v1/auth/session")}
 
 
 def _routes():
     from app.api.router import api_router
 
-    for route in api_router.routes:
-        if isinstance(route, APIRoute):
-            for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
-                yield method, f"/api/v1{route.path}"
+    # Not ``api_router.routes``: newer versions of FastAPI keep included routers there, and this test was empty.
+    app = FastAPI()
+    app.include_router(api_router, prefix="/api/v1")
+    for path, methods in app.openapi()["paths"].items():
+        yield from ((method.upper(), path) for method in methods)
 
 
-@pytest.mark.parametrize(("method", "path"), sorted(set(_routes())))
+def test_there_are_routes_to_check():
+    assert len(set(_routes())) > 100
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(set(_routes()) - _PUBLIC))
 async def test_every_route_rejects_anonymous_callers(auth_world, method, path):
-    if (method, path) in _PUBLIC:
-        pytest.skip("deliberately public")
     url = path.replace("{", "").replace("}", "")
     response = await auth_world.client.request(method, url)
     assert response.status_code == 401, f"{method} {path} -> {response.status_code}"

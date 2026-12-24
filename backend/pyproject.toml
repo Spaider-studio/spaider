@@ -71,6 +71,8 @@ exclude = ["tests*", "scripts*"]
 app = ["prompts/*.txt", "studio/**/*"]
 
 [tool.pytest.ini_options]
+# A test over a list that turned out empty would only be "skipped".
+empty_parameter_set_mark = "fail_at_collect"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 python_files = ["test_*.py"]

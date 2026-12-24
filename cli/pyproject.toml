@@ -60,5 +60,7 @@ target-version = "py311"
 select = ["E", "F", "W", "I"]
 
 [tool.pytest.ini_options]
+# A test over a list that turned out empty would only be "skipped".
+empty_parameter_set_mark = "fail_at_collect"
 testpaths = ["tests"]
 asyncio_mode = "auto"
