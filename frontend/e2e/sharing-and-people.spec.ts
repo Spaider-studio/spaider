@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { api, login, loginWithKey, rig, watch } from "./rig";
+import { api, comeBack, login, loginWithKey, openCounted, rig, watch } from "./rig";
 
 /** A knowledge base of its own for each test, with one fact in it. */
 async function kb(name: string, ...facts: string[]): Promise<string> {
@@ -99,7 +99,7 @@ test("a new key stays on the page even if signing in with it fails", async ({ pa
   const mia = await api<{ id: string; api_key: string }>("POST", "/users", rig().keys.owner, { name: `Mia ${Date.now()}` });
   await api("PUT", `/agents/${Object.values(rig().kbs)[0]}/members/${mia.id}`, rig().keys.owner, { role: "reader" });
   await loginWithKey(page, mia.api_key);
-  await page.goto("/settings");
+  await openCounted(page, "/settings");
   await page.route("**/auth/session", (route) => route.abort());
   await page.getByRole("button", { name: "Replace my key" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Replace" }).click();
@@ -107,13 +107,12 @@ test("a new key stays on the page even if signing in with it fails", async ({ pa
   await expect(page.getByText("The server cannot be reached.")).toBeVisible();
 
   // Back from the password manager, the menu asks for the number of reviews with the session that has ended.
-  const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const refused = page.waitForResponse((r) => r.status() === 401);
-  await comeBack();
-  await refused;
+  await comeBack(page);
+  await (await refused).finished();
   await expect(page.getByText("Your new key")).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();
-  await comeBack();
+  await comeBack(page);
   await expect(page).toHaveURL(/\/login/);
 });
 

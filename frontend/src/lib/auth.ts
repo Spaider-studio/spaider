@@ -39,8 +39,18 @@ export async function signIn(proof: { api_key: string } | { code: string }): Pro
   throw new SignInError("refused", detail);
 }
 
-/** Ends the session on the server and in this browser, in every tab. */
+let leaving = false;
+
+/**
+ * Ends the session on the server and in this browser, in every tab.
+ *
+ * From the first line on, nothing else leads away from the page. A request in the background may be told that the
+ * session is over before this one is answered, and would send the next person to the page of the one who left.
+ */
 export async function signOut(): Promise<void> {
+  leaving = true;
+  // The back button can bring the page back as it was. Then it has to ask who is signed in.
+  window.addEventListener("pageshow", (event) => event.persisted && window.location.reload(), { once: true });
   await fetch(`${API}/auth/session`, { method: "DELETE", headers: STUDIO }).catch(() => undefined);
   leaveFor("/login");
 }
@@ -67,7 +77,7 @@ export function stayOnPage(stay: boolean): void {
 }
 
 function toSignIn(): void {
-  if (staying) return;
+  if (leaving || staying) return;
   const { pathname, search } = window.location;
   if (pathname.startsWith("/login")) return;
   const from = pathname === "/" ? "" : `?${new URLSearchParams({ next: pathname + search })}`;

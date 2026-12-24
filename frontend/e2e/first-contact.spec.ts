@@ -1,6 +1,6 @@
 /** What someone meets first: signing in, being signed in everywhere, signing out, and an empty memory. */
 import { expect, test } from "@playwright/test";
-import { api, login, rig } from "./rig";
+import { api, comeBack, login, openCounted, rig } from "./rig";
 
 test("the address from `spaider studio` signs in once, for every tab, until someone signs out", async ({ page, context }) => {
   const { code } = await api<{ code: string }>("POST", "/auth/login-code", rig().keys.owner);
@@ -20,8 +20,10 @@ test("the address from `spaider studio` signs in once, for every tab, until some
 
   await page.getByRole("button", { name: /^Sign out/ }).click();
   await expect(page).toHaveURL(/\/login\/?$/);
-  await tab.reload();
-  await expect(tab).toHaveURL(/\/login\/?\?next=/);
+  // A new one, because the open one may be on its way to the sign-in page by itself.
+  const later = await context.newPage();
+  await later.goto("/members");
+  await expect(later).toHaveURL(/\/login\/?\?next=/);
 
   // The same address again opens nothing.
   await page.goto("/studio");
@@ -30,6 +32,26 @@ test("the address from `spaider studio` signs in once, for every tab, until some
   await page.reload();
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
+});
+
+test("signing out leads to the plain sign-in page, whatever the menu is told meanwhile", async ({ page }) => {
+  await login(page, "reader");
+  await openCounted(page, "/settings");
+  // The session is over on the server, and the menu hears of it before the answer to signing out is here.
+  await page.route("**/auth/session", async (route) => {
+    const answer = await route.fetch();
+    const refused = page.waitForResponse((response) => response.status() === 401);
+    await comeBack(page);
+    await (await refused).finished();
+    await route.fulfill({ response: answer });
+  });
+  const visited = new Set<string>();
+  page.on("framenavigated", (frame) => visited.add(new URL(frame.url()).pathname.replace(/\/$/, "") + new URL(frame.url()).search));
+
+  await page.getByRole("button", { name: /^Sign out/ }).click();
+
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  expect([...visited]).toEqual(["/login"]);
 });
 
 test("the sign-in page says why, and what to do", async ({ page }) => {

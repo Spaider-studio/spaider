@@ -72,6 +72,19 @@ export async function api<T>(method: string, path: string, key: string, body?: u
   return (await response.json()) as T;
 }
 
+/** Opens a page and waits until the menu knows how many reviews wait. While it asks, it does not ask again. */
+export async function openCounted(page: Page, route: string): Promise<void> {
+  await page.goto("about:blank"); // or an answer to the page before would be taken for this one's
+  const counted = page.waitForResponse((response) => response.url().endsWith("/reviews/count"));
+  await page.goto(route);
+  await (await counted).finished();
+}
+
+/** Someone comes back to the tab, so the menu asks for the number of reviews again. */
+export async function comeBack(page: Page): Promise<void> {
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+}
+
 /** Restarts the API of the rig: the process of small.py, or the container inside the whole rig. It can reach no other. */
 export async function restartApi(): Promise<void> {
   if (!existsSync(CONTROL)) {
