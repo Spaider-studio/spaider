@@ -12,6 +12,21 @@ for their released versions. The release process is documented in
 ## [Unreleased]
 
 ### Added
+- **`spaider studio`** opens the Studio in the browser, already signed in, and starts SpAIder first if it is not running.
+  The link holds a code that works once and for a minute, never the key. See [docs/studio.md](docs/studio.md).
+- **The Studio without Docker.** `spaider init --native` includes it, at `http://localhost:8000`. The API serves it, so
+  no Node is needed to run it.
+- **`pipx install spaider-cli && spaider init`** is the whole installation, without cloning the repository. Outside a
+  checkout it sets SpAIder up without Docker on Linux and macOS, and `--docker` chooses Docker. It asks whether new
+  statements should wait for approval, and ends with the one next step.
+- Signing in lasts 7 days (`STUDIO_SESSION_DAYS`) and holds in every tab. The browser keeps no key, only a cookie that
+  scripts can't read, and there is a **Sign out**. The page says whether a key is unknown, was replaced, belongs to a
+  disabled account, or the server does not answer.
+- An empty memory opens with its first three steps, which are ticked off as they happen.
+- Recall takes `min_relevance` and `meaning`, and answers of `query` say whether something that was asked is missing
+  (`complete`).
+- `backend/tests/eval/run_replacing.py` measures how well your language model notices that a fact is out of date.
+- `spaider review` accepts `--agent` in every subcommand.
 - **Reviews** in the Studio: accept, reject with a reason, keep both or undo, with the older statements next to the new
   one. The menu shows how many proposals wait for you in all your knowledge bases. Stewards choose there who has to
   wait. See [docs/review.md](docs/review.md#decide).
@@ -34,6 +49,22 @@ for their released versions. The release process is documented in
   and a model that was active before can be promoted again.
 
 ### Changed
+- **Recall returns what fits, and nothing if nothing does.** It used to return whatever was nearest: on 25 questions
+  about things that were never stored, it answered all 25, and now none, while it still finds 35 of 35 stored ones.
+  `query` does not ask the language model either if nothing stored is about the question. `score` is now the share of
+  the question that a hit covers, from 0 to 1. `RECALL_MIN_RELEVANCE` and `min_relevance` change the limit.
+- Questions that agents asked, and the answers they got, no longer come back as knowledge. Ask for them with
+  `kinds: ["query", "answer"]`. A statement that is stored as text and as a fact comes once, and a description that a
+  model wrote about a thing only if no statement fits.
+- `confidence_score` says how clearly the facts are about the question, also if they answer only a part of it. A right
+  fact used to get 0.2 because more was asked than was stored, and agents then reported it as wrong.
+- The MCP tools tell agents to keep the user's words, to leave out local paths, and to report a failure only for facts
+  that are wrong, not for incomplete answers. Run `spaider mcp install` again for the new skill.
+- **Supersede updates** no longer asks a model first whether a statement is a state at all. Small models said no to
+  "The office moved from Bonn to Berlin", and the old fact stayed without anyone being asked. Every contradiction the
+  model finds is now either replaced or asked about. More wordings settle it without a question: "instead of", "from X
+  to Y", "postponed to", "renamed", "wird jetzt von", "statt". See [docs/review.md](docs/review.md#disputes).
+- The audit log says who did something, and tells readers why they can't see it.
 - The Studio offers only what your role allows, and says who could do the rest. People who may not see all knowledge
   bases together start with their first one instead of a refusal.
 - The audit log no longer records the text of answers. It outlived the deletion of the facts it was made from, and
@@ -50,6 +81,10 @@ for their released versions. The release process is documented in
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
 ### Fixed
+- With **Supersede updates** on, "The portal used to run on Oracle" could replace "The portal runs on MySQL", and
+  "Dana moved to Berlin" could replace "Dana works at Vexa", if the model suggested it. Now they ask.
+- With ClickHouse, times in the audit log and in the analytics were wrong if the API did not run in UTC.
+- `SPAIDER_API_BASE` without `/api/v1` failed with an error that did not say so. The path is added now.
 - With ClickHouse, erasing a knowledge base left its audit and usage rows there, with the text of answers. They are
   deleted too now. If ClickHouse does not answer, nothing is deleted and the request can be repeated.
 - With Kafka and ClickHouse, the audit log never showed what people decided: reviews, deletions, grants and imports.

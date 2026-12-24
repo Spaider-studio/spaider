@@ -24,17 +24,20 @@ A team works with Claude Code, Cursor and others. Each agent learns things: how 
 
 ## Quickstart
 
-You need Python 3.11 or later. Docker is optional on Linux and macOS.
+You need Python 3.11 or later and [pipx](https://pipx.pypa.io). Docker is optional on Linux and macOS.
 
 ```bash
-git clone https://github.com/Spaider-studio/spaider.git && cd spaider
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ./cli
-spaider init --review contributors             # with Docker
-spaider init --review contributors --native    # without Docker, on Linux and macOS
+pipx install spaider-cli
+spaider init
 ```
 
-`spaider init` asks for your LLM provider (OpenAI, Anthropic or local Ollama), starts SpAIder, creates your first knowledge base and connects Claude Code. From now on, what Claude Code wants to remember waits for you:
+`spaider init` asks for your LLM provider (OpenAI, Anthropic or local Ollama) and whether new statements should wait for you, starts SpAIder, creates your first knowledge base and connects Claude Code. Then open the Studio, already signed in:
+
+```bash
+spaider studio
+```
+
+There you see what your agents want to remember, and decide. The same works in the terminal:
 
 ```bash
 spaider review list
@@ -69,7 +72,7 @@ Works with `claude-code`, `claude-desktop`, `cursor`, `windsurf`, `vscode`, `zed
 |---|---|
 | **Memory** | Knowledge graph, raw notes and consolidation. [How it works](docs/architecture.md) |
 | **Review** | Proposals, disputes, undo, GitHub. [Guide](docs/review.md) |
-| **Studio** | Decide reviews, browse the graph, manage members and sharing at `localhost:3000` (with Docker) |
+| **Studio** | Decide reviews, browse the graph, manage members and sharing in the browser. [Guide](docs/studio.md) |
 | **Clients** | [Python](sdk/python/README.md), [TypeScript](sdk/typescript/README.md), [REST](docs/api.md), MCP and the [CLI](cli/README.md) |
 
 Experimental, and not where the work goes right now: [on-device memory for robots](sdk/edge/README.md) with a [ROS 2 bridge](sdk/ros2/README.md) (tested with a simulated ROS 2 only), and [training-data export](docs/finetuning-export.md).

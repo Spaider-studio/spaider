@@ -2164,9 +2164,21 @@
             "title": "Citations",
             "type": "array"
           },
+          "complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "False if something that was asked is not stored; `verifier_feedback` names it. Null if it was not judged.",
+            "title": "Complete"
+          },
           "confidence_score": {
             "default": 1.0,
-            "description": "Verifier confidence score from the final iteration.",
+            "description": "How clearly the stored facts are about the question, also if they answer only a part of it. 0 when nothing stored is about it.",
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Confidence Score",
@@ -2299,6 +2311,26 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "meaning": {
+            "default": false,
+            "description": "If the words fit poorly, compare by meaning as well. Costs one request to the embedding model.",
+            "title": "Meaning",
+            "type": "boolean"
+          },
+          "min_relevance": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Leave out what covers less of the query than this. 0 returns the nearest, however far. Default: `RECALL_MIN_RELEVANCE` (0.3).",
+            "title": "Min Relevance"
           },
           "near": {
             "anyOf": [
@@ -2556,6 +2588,37 @@
           "name"
         ],
         "title": "ServiceAccountCreate",
+        "type": "object"
+      },
+      "SignIn": {
+        "description": "One of the two: an API key, or the code from ``spaider studio``.",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "title": "SignIn",
         "type": "object"
       },
       "SlimEdge": {
@@ -3035,6 +3098,29 @@
           "agent_id": {
             "title": "Agent Id",
             "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who did it, or decided it last. Recorded since 0.7.0.",
+            "title": "By"
+          },
+          "by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Name"
           },
           "event_count": {
             "title": "Event Count",
@@ -5596,6 +5682,70 @@
         ]
       }
     },
+    "/api/v1/auth/login-code": {
+      "post": {
+        "description": "A code that signs one browser in, once, within a minute. `spaider studio` puts it into the address it opens.",
+        "operationId": "create_login_code_api_v1_auth_login_code_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Api-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Login Code",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/auth/rotate": {
       "post": {
         "description": "Replace every key the caller holds with a new one, shown once.",
@@ -5655,6 +5805,59 @@
           }
         },
         "summary": "Rotate Own Key",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/session": {
+      "delete": {
+        "description": "End this browser's session.",
+        "operationId": "sign_out_api_v1_auth_session_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sign Out",
+        "tags": [
+          "identity"
+        ]
+      },
+      "post": {
+        "description": "Sign a browser in to the Studio.\n\nThe answer sets a cookie that scripts cannot read. It ends after `STUDIO_SESSION_DAYS`, when the person\nsigns out, and when their keys are replaced or their account is disabled.",
+        "operationId": "sign_in_api_v1_auth_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign In",
         "tags": [
           "identity"
         ]
@@ -5726,6 +5929,7 @@
     },
     "/api/v1/auth/whoami": {
       "get": {
+        "description": "Who is calling, and what they may do in the organization.",
         "operationId": "whoami_api_v1_auth_whoami_get",
         "parameters": [
           {
@@ -9726,7 +9930,7 @@
     },
     "/api/v1/recall": {
       "post": {
-        "description": "Search episodes and nodes. No LLM or embedding call, for sub-100 ms use.",
+        "description": "Search what was said, for sub-100 ms use. No language model, and no embedding model unless `meaning` is set.\n\nAn empty list means that nothing stored fits. `score` is the share of the query that a hit covers.\nQuestions that were asked are not returned, unless `kinds` names them (`query`, `answer`).",
         "operationId": "recall_api_v1_recall_post",
         "parameters": [
           {

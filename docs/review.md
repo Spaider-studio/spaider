@@ -48,14 +48,17 @@ spaider review accept 3f2a --replaces "We deploy with Heroku."
 
 ## Disputes
 
-If **Supersede updates** is on for the knowledge base (off by default; a switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`), a language model compares new facts with old ones and suggests what is outdated. An old fact is replaced without asking only when all of this holds:
+If **Supersede updates** is on for the knowledge base (off by default; a switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`), a language model compares every new fact with older ones about the same and suggests what is outdated. Whatever it suggests is either replaced or asked about. Nothing it finds disappears silently.
+
+An old fact is replaced without asking only when all of this holds:
 
 - The author of the new fact may change the old one.
-- The wording leaves no doubt: the new sentence says that something changed ("now", "no longer", "moved to", "replaces"), or both state the same single-valued attribute of the same thing: its CEO (or another chief officer), headquarters, owner, status, version or deadline.
-- Both can't be true at once. "2.1 in staging" does not replace "2.0 in production", and neither does a former CEO, a regional headquarters, or "moved to Rome in 2010".
-- The value can be one: a full name for a chief officer, one word or a usual phrase such as "on hold" for a status. "The CEO is Danish" and "the status is updated weekly" say something else.
-- The new sentence is said as a fact, without "if", "maybe" or "plans to". What counts is the sentence you wrote, not how the model quoted it or how many relations it made of it.
-- The new sentence does not sound like an addition ("also", "supports", "uses", "has an office in", "is a member of").
+- The wording leaves no doubt, in one of two ways:
+  - The new sentence says what changed, and apart from that both say the same. "We deploy the shop with Fly.io **instead of** Heroku", "the portal moved **from** MySQL **to** PostgreSQL", "the standup was moved to 10 am", "das Projekt Atlas wird **jetzt** von Mira Koch geleitet".
+  - Both state the same single-valued attribute of the same thing: its CEO (or another chief officer), headquarters, owner, status, version or deadline.
+- Nothing hints at a special case. "**The audit logs** moved from S3 to GCS" does not replace "logs are kept in S3", and neither does "**for partners**", "**in staging**", "**this week**" or "**one order**".
+- It is said as a fact and about now, without "if", "maybe", "plans to", "next year" or "in 2010".
+- It does not sound like an addition ("also", "supports", "uses", "has an office in", "is a member of"), unless it names what it takes the place of.
 
 Otherwise both facts stay and a dispute appears in `spaider review list`. `accept` lets the new one win, `reject` keeps the old one, `keep-both` says they do not contradict each other.
 
@@ -66,15 +69,15 @@ spaider review list --status automatic
 spaider review undo 3f2a
 ```
 
-The wording rules know English and German. In other languages, almost every replacement becomes a dispute.
+The check runs after a statement was stored, so writing does not get slower. It costs one request to the model per new statement, and none if nothing older is about the same. The wording rules know English and German. In other languages, almost every replacement becomes a dispute.
 
-**What the model still misses.** The rules catch replacements the model was wrong to suggest. They can't help with an update it does not suggest, or never gets to see: then both facts stay current.
+**What it can still miss.** The model has to notice that two facts contradict each other, and small ones do not always. Then both stay current.
 
-- Two facts are compared only if they are about the same thing. For the attributes above, SpAIder reads that from the sentence, as in "the owner of the billing service is …". In all other sentences the model has to recognise the thing, and small ones often do so only for proper names.
-- "Our website" or "this service" can be anything, so it is not read from the sentence. Use the name.
+- Two facts are compared if they name the same thing, or if the new one says that something changed and their wording is alike. "We use the other one now" names nothing, so it is not found.
 - Of a text with several sentences, only those are compared in which the model found a relation between two things. One statement per write works best.
-- "Tom Beck replaced Ana Roth as CEO of Zephyr" is understood, and replaces a fact that names Ana Roth. Any other change told as an event, such as "Dana joined Borealis", is often not taken for an update. "Dana now works at Borealis" is clearer.
 - At most ten older facts are compared with a new one, those worded most alike first.
+
+How well it works with your model, you can measure: [`run_replacing.py`](../backend/tests/eval/run_replacing.py) sends made-up changes, special cases and ordinary notes through your server and counts what was replaced, asked and missed.
 
 To be certain, name the old fact yourself with `--replaces`.
 

@@ -48,9 +48,17 @@ Each knowledge base decides for itself how much it keeps, with three independent
 | **Working** (short-term) | on | Working | daily / hourly |
 
 - **Synaptic Memory** raises the ranking of facts an agent uses and gave good feedback on, and lowers unused ones. In our [benchmark](benchmarks.md) it scored within noise of plain retrieval, so don't expect better answers from it yet.
-- **Supersede updates** decides what happens on a contradiction. An *archive* agent keeps both "Idris was CEO" and "Priya is CEO", the full history. A *working* agent supersedes the stale fact, so retrieval returns only the current answer. The outdated sentence is retired everywhere it was stored: the fact, the raw episode, descriptions made from it, summaries and saved answers. In a longer text only that sentence is cut. History stays readable through `as_of`. A fact is replaced without a person only if the wording leaves no doubt and the author may edit the old fact (a `contributor` may edit what they wrote). Everything else waits as a [dispute](review.md#disputes), and what was replaced can be undone. Off by default.
+- **Supersede updates** decides what happens on a contradiction. An *archive* agent keeps both "Idris was CEO" and "Priya is CEO", the full history. A *working* agent looks for the stale fact and supersedes it, so retrieval returns only the current answer. The outdated sentence is retired everywhere it was stored: the fact, the raw episode, descriptions made from it, summaries and saved answers. In a longer text only that sentence is cut. History stays readable through `as_of`. A fact is replaced without a person only if the wording leaves no doubt and the author may edit the old fact (a `contributor` may edit what they wrote). Everything else waits as a [dispute](review.md#disputes), and what was replaced can be undone. Off by default.
 - **Hibernation** consolidates the graph on a schedule (prune orphans, fuse duplicates), the way sleep consolidates memory.
 
 Same facts in, different memory out: ask *"who is the CEO?"* and the archive agent answers *"Idris Kane and Priya Nair"* while the working agent answers *"Priya Nair."*
 
-How often the language model misses an update, or suggests a wrong one, has not been measured on public data. Use [reviews](review.md) when that matters: a person then names what a statement replaces, and can undo it.
+How often the language model misses an update, or suggests a wrong one, depends on the model. [`run_replacing.py`](../backend/tests/eval/run_replacing.py) measures it with yours. Use [reviews](review.md) when it matters: a person then names what a statement replaces, and can undo it.
+
+## Finding something
+
+`recall` searches the statements themselves, without a language model. It holds each one against the question and leaves out what covers too little of it (`RECALL_MIN_RELEVANCE`, 0.3). If nothing is left, the answer is that nothing stored fits. Where the words fit poorly, agents' searches also compare the meaning, which takes one request to the embedding model (`RECALL_MIN_SIMILARITY`, a cosine of 0.3, chosen for `text-embedding-3-small`).
+
+`query` asks a language model for an answer, but only if something stored is about the question. It tells apart whether the facts are right and about it (`confidence_score`) and whether something is missing (`complete`).
+
+Questions that agents asked, and the answers they got, are kept, so that SpAIder can learn which facts helped, but they are not handed out as knowledge.

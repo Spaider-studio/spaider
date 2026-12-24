@@ -98,7 +98,10 @@ sent as `X-Api-Key` or `Authorization: Bearer`.
 | DELETE | `/api/v1/agents/{agent_id}/members/{principal_id}` | Remove Member |
 | POST | `/api/v1/agents/{agent_id}/service-accounts` | Create Service Account |
 | POST | `/api/v1/auth/bootstrap` | Bootstrap |
+| POST | `/api/v1/auth/login-code` | Create Login Code |
 | POST | `/api/v1/auth/rotate` | Rotate Own Key |
+| POST | `/api/v1/auth/session` | Sign In |
+| DELETE | `/api/v1/auth/session` | Sign Out |
 | POST | `/api/v1/auth/ticket` | Create Ticket |
 | GET | `/api/v1/auth/whoami` | Whoami |
 | POST | `/api/v1/groups` | Create Group |

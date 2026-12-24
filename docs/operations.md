@@ -14,7 +14,7 @@ Running, scaling, and maintaining a self-hosted SpAIder deployment.
 | `clickhouse` | 8123, 9000 | clickhouse/clickhouse-server:24 | Analytics and audit logs |
 | `backend-api` | 8000 | ./backend | FastAPI application |
 | `backend-worker` | n/a | ./backend (Dockerfile.worker) | Kafka consumer / compressor / ConnectorScheduler |
-| `frontend` | 3000 | ./frontend | Next.js Studio UI |
+| `frontend` | 3000 | ./frontend | Next.js Studio UI. The API image serves the same Studio on its own port |
 | `kong` | 8080 (proxy), 8001 (admin) | kong:3.7 | API gateway (rate-limiting, CORS, routing) |
 
 ## After a restart of Docker or the machine
@@ -92,6 +92,15 @@ Write it again to have it compared.
 **Descriptions of entities.** From 0.6 on, each one records which text it came from, and goes with it. For older
 ones that is unknown. If you delete or replace a fact, the older descriptions of the entities it mentions are
 removed too, even if they said something else. The facts themselves stay.
+
+## Signing in to the Studio
+
+A browser signs in with a key or with a code from `spaider studio`, and gets a cookie (`spaider_session`: HttpOnly,
+SameSite=Strict, Secure over HTTPS). The sessions are kept on the server. `STUDIO_SESSION_DAYS` says for how long,
+7 by default. More in [the Studio](studio.md).
+
+If the Studio and the API run on different addresses, name the Studio's in `CORS_ORIGINS`. The session belongs to the
+address of the API, so both have to be on the same host name for the browser to send it.
 
 ## Copy or restore one knowledge base
 

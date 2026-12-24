@@ -2,7 +2,7 @@
 
 Three complete examples to follow along. They assume that you ran `spaider init`, which connects Claude Code and creates your first knowledge base. All names and facts are invented.
 
-The terminal commands work with and without Docker. The Studio at `localhost:3000` is part of the Docker setup.
+Everything works with and without Docker. `spaider studio` opens the [Studio](studio.md), already signed in.
 
 ## 1. Several agents, one memory
 
@@ -31,11 +31,10 @@ spaider recall "How do we deploy the shop?"
 ```
 
 ```
-episode We deploy the shop with Heroku.
 node    We deploy the shop with Heroku.
 ```
 
-The first line is the text as it was written, the second one the fact in the graph. The things it names follow below.
+If nothing stored fits a question, `recall` returns nothing, and agents are told so. They do not get whatever is nearest.
 
 Agents decide on their own when to use the memory, and small models do so less reliably. If it matters, say "remember" and "look it up" as above.
 
@@ -43,7 +42,7 @@ Agents decide on their own when to use the memory, and small models do so less r
 
 The team moves from Heroku to Fly.io. From then on no agent should be told Heroku any more, and someone should have a look at the change first.
 
-**Let new statements of agents wait for you:**
+**Let new statements of agents wait for you,** if you did not choose that during setup:
 
 ```bash
 spaider review mode contributors
@@ -55,7 +54,7 @@ spaider review mode contributors
 
 The agent is told that this waits for a person. Until you decide, every agent still gets the old answer.
 
-**Decide in the Studio.** The menu shows a number next to **Reviews**. Open the entry, tick "We deploy the shop with Heroku." as what it replaces, and press **Accept**.
+**Decide in the Studio.** `spaider studio reviews` opens it. The menu shows a number next to **Reviews**. Open the entry, tick "We deploy the shop with Heroku." as what it replaces, and press **Accept**.
 
 **Or in the terminal:**
 
@@ -92,7 +91,7 @@ Current again:
   - We deploy the shop with Heroku.
 ```
 
-Name what a statement replaces whenever you know it. SpAIder can also look for contradictions itself, but that is off by default and small models miss some. See [Reviews](review.md).
+Name what a statement replaces whenever you know it. That is what SpAIder promises: the one you name is gone. With **Supersede updates** switched on, it also looks for contradictions itself. It then replaces only what the wording settles, as in "with Fly.io instead of Heroku", and asks about the rest. A language model does the looking, so it can miss some. See [Reviews](review.md#disputes).
 
 ## 3. Separate areas
 
