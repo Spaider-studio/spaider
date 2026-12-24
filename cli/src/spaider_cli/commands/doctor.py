@@ -33,6 +33,7 @@ from rich.console import Console
 from rich.table import Table
 
 from spaider_cli.lib import api as api_client
+from spaider_cli.lib import autostart
 from spaider_cli.lib import clients as clients_lib
 from spaider_cli.lib import config as config_lib
 from spaider_cli.lib import docker as docker_lib
@@ -91,6 +92,16 @@ def check_native() -> CheckResult:
     if native_lib.running():
         return _ok("Neo4j and API", f"running without Docker from {native_lib.home()}")
     return _fail("Neo4j and API", "installed without Docker, but not running. Run `spaider up --native`.")
+
+
+def check_login_start() -> CheckResult | None:
+    if not autostart.enabled():
+        return None
+    command = autostart.command()
+    if command is None or not command.is_file():
+        wrong = command or autostart.file()
+        return _fail("start at login", f"{wrong} cannot be run. Run `spaider up --native --at-login` again.")
+    return _ok("start at login")
 
 
 def check_env_file(repo: Path) -> CheckResult:
@@ -404,6 +415,8 @@ def run(
     without_docker = native_lib.installed() and not (repo / ".env").exists()
     if without_docker:
         results.append(check_native())
+        if (at_login := check_login_start()) is not None:
+            results.append(at_login)
     else:
         results.extend(check_docker())
     settings = native_lib.home() if without_docker else repo

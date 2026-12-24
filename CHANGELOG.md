@@ -11,6 +11,11 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Added
+
+- **The memory starts with the computer.** `spaider up --native --at-login` starts it at every login, on macOS and Linux,
+  and `--no-at-login` ends that.
+
 ## [0.7.1] - 2026-12-25
 
 Small repairs around signing in and the live feed.

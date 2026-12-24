@@ -1,7 +1,7 @@
 """The lite stack without Docker: Neo4j and the API as ordinary processes of the current user.
 
 Everything is below ``~/.spaider/native``: programs, settings, data and logs.
-Nothing is installed system-wide and nothing starts by itself after a reboot.
+Nothing is installed system-wide. It starts at login only if asked to, see ``autostart``.
 
 * Neo4j is the archive its vendor publishes, checked against a fixed checksum.
 * The API is installed into a virtual environment of its own, from the release
@@ -423,6 +423,22 @@ def _start_api(log: Log, checkout: Optional[Path] = None) -> None:
     (root / "run" / "api.pid").write_text(str(process.pid))
     started_with.write_text(_state(checkout))
     _wait(_healthy, _api_pid, 120, "api")
+
+
+def _installed_from() -> Optional[Path]:
+    """The checkout that is installed, or None for a release."""
+    try:
+        name = json.loads((home() / "installed.json").read_text(encoding="utf-8"))["server"]
+    except (OSError, ValueError, KeyError) as exc:
+        raise NativeError("It is not installed completely. Run: spaider up --native") from exc
+    return Path(name.removeprefix("checkout:").rsplit(":", 1)[0]) if name.startswith("checkout:") else None
+
+
+def start_as_installed(log: Log) -> None:
+    """Start what is there, also if this command belongs to a newer version. Nothing is downloaded or built."""
+    checkout = _installed_from()
+    _start_neo4j(log)
+    _start_api(log, checkout)
 
 
 def start(checkout: Optional[Path], log: Log) -> None:

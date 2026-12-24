@@ -171,7 +171,7 @@ def run(
 
     if skip_mcp:
         console.print("\n[dim]Skipping MCP install (--skip-mcp).[/]")
-        _finish(mcp_done=False)
+        _finish(mcp_done=False, without_docker=without_docker)
         return
 
     console.print("\n[bold]Installing MCP into Claude Code[/]")
@@ -183,7 +183,7 @@ def run(
     console.print(f"  [green]✓[/] {report.config_path}")
     console.print(f"  [green]✓[/] {report.skill_path}")
 
-    _finish(mcp_done=True)
+    _finish(mcp_done=True, without_docker=without_docker)
 
 
 def _log_in(bootstrap_token: str, native: bool) -> None:
@@ -496,11 +496,13 @@ def _default_agent_name() -> str:
     return f"dev-{user}"
 
 
-def _finish(*, mcp_done: bool) -> None:
+def _finish(*, mcp_done: bool, without_docker: bool) -> None:
     """One clear next step. The Studio shows the rest."""
     console.print("\n[bold green]SpAIder is ready.[/]")
     if mcp_done:
         console.print("Restart Claude Code once, so that it finds SpAIder.")
+    if without_docker:
+        console.print("\nTo have it after a restart of the computer, too: [bold]spaider up --native --at-login[/]")
     console.print("\nNext, open the Studio. It takes you through the first steps:\n\n  [bold]spaider studio[/]\n")
     if sys.stdin.isatty() and Confirm.ask("Open it now?", default=True):
         studio_cmd.studio(page=None, show=False)

@@ -32,6 +32,8 @@ jobs:
         run: pip install -e ./cli
       - name: Start without Docker, review, restart
         run: python scripts/check_native.py
+      - name: Start at login
+        run: scripts/check_login_start.sh
 
   # On Linux, because the test databases need Docker, which the macOS machines do not have.
   browser-tests-webkit:
