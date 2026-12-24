@@ -7,8 +7,9 @@ keeps both, so retrieval returns the contradiction and the reader guesses. This
 module resolves that at ingest:
 
   1. For each new RELATION edge, or for the FACT itself if extraction found no
-     relation in it, find prior statements that share an entity, or that state
-     the same attribute of the same thing in their wording. This is a cheap
+     relation in it, find prior statements that share an entity, or whose
+     wording is about the same: always for an attribute such as the owner, and
+     for anything else if the new one says that something changed. This is a cheap
      Cypher filter, and those worded most alike go first.
   2. An LLM JUDGE says which candidates the new fact seems to replace. This is
      the semantic step that a purely structural rule cannot do: SpAIder's
@@ -29,9 +30,11 @@ Retiring a fact also needs the same right as editing it. Without that right it
 is a dispute as well. Facts above the author's clearance are not considered, and
 never reach the judge.
 
-Per-agent (SystemAgent.supersede; default settings.default_supersession). A
-per-fact state-vs-event gate means events skip supersession entirely; a
-state-assertion fact costs one LLM call per candidate it has.
+Per-agent (SystemAgent.supersede; default settings.default_supersession). It costs
+one LLM call per new statement, and none if nothing older is about the same.
+Until 0.6 a model was first asked whether the statement is a state at all. Small
+ones say no to "The office moved from Bonn to Berlin", and then the old fact
+stayed, without a word to anyone.
 """
 from __future__ import annotations
 
@@ -50,8 +53,9 @@ from app.core.kb_lock import kb_write_lock
 from app.lib.litellm_retry import acompletion_with_retry
 from app.services.audit_store import AuditStore
 from app.services.changes import RETIRE, ChangeLog
+from app.services.replacing import is_simple, may_concern, telling_words
 from app.services.retirement import Statement, is_one_sentence, retire_statement
-from app.services.wording import leaves_no_doubt, states, states_the_present
+from app.services.wording import leaves_no_doubt, states
 
 logger = logging.getLogger(__name__)
 
@@ -117,12 +121,14 @@ RETURN min(m.id) AS edge_id, f.description AS text, f.author_id AS written_by,
 """
 
 # Facts written before 0.6 may lack the entity they are about, and "Umbra" may
-# be an entity of its own beside "Project Umbra". Their wording still tells.
+# be an entity of its own beside "Project Umbra". A small model also leaves out
+# the office in one of "The office is in Bonn" and "The office moved to Berlin".
+# Their wording still tells.
 _SAME_WORDING = """
 MATCH ()-[new:RELATION {id: $new_id, agent_id: $aid}]->()
 WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
 MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'})
-WHERE toLower(f.description) CONTAINS $thing AND size(f.description) <= $longest
+WHERE any(thing IN $things WHERE toLower(f.description) CONTAINS thing) AND size(f.description) <= $longest
   AND NOT coalesce(f.superseded, false) AND coalesce(f.clearance_level, 1) <= $clearance
 MATCH (f)-[m:RELATION {relation: 'MENTIONS'}]->()
 WITH new, new_at, f, min(m.id) AS edge_id, max(coalesce(m.recorded_at, m.created_at)) AS at
@@ -218,7 +224,7 @@ async def whole_sentences(driver, agent_id: str, edge_ids: list[str]) -> dict[st
             """,
             ids=edge_ids, aid=agent_id, longest=_LONGEST_FACT,
         )).data()
-        rows = [row for row in rows if is_comparable(row["text"]) and states(row["text"])]
+        rows = [row for row in rows if is_comparable(row["text"]) and (states(row["text"]) or is_simple(row["text"]))]
         if not rows:
             return {}
         found = {(row["episode"], row["at"]): Sentence(row["text"]) for row in rows}
@@ -252,6 +258,7 @@ def _words(text: str) -> set[str]:
 async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]) -> list[dict]:
     """The older statements that ``new`` may replace, those about the same attribute and thing first."""
     subject = states(new.text)
+    things = [subject.thing] if subject else telling_words(new.text)
     scope = {
         "aid": agent_id, "new_id": new.edge_id, "about": new.about, "clearance": clearance_of(author),
         "words": [word for word in _words(new.text) if len(word) > 2], "pool": _POOL,
@@ -260,11 +267,13 @@ async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]
         edges = await (await session.run(_CANDIDATE_CYPHER, **scope)).data()
         facts = await (await session.run(_FACT_CANDIDATES, longest=_LONGEST_FACT, **scope)).data()
         alike = await (
-            await session.run(_SAME_WORDING, longest=_LONGEST_FACT, thing=subject.thing, **scope)
-        ).data() if subject else []
+            await session.run(_SAME_WORDING, longest=_LONGEST_FACT, things=things, **scope)
+        ).data() if things else []
 
     def same_subject(text: str) -> bool:
-        stated = states(text) if subject else None
+        if subject is None:
+            return bool(things) and may_concern(new.text, text)
+        stated = states(text)
         return stated is not None and stated.about_the_same(subject)
 
     sentences = await whole_sentences(driver, agent_id, [row["edge_id"] for row in edges])
@@ -314,8 +323,7 @@ def _is_settled(quote: str, item: dict, texts: dict[str, str]) -> bool:
         whole = [texts[episode] for episode in episodes if is_comparable(texts.get(episode))]
         return next((text for text in whole if states(text)), whole[0] if whole else quoted)
 
-    new, old = wording(quote, item["new_episode_ids"]), wording(item["text"], item["episode_ids"])
-    return leaves_no_doubt(new, old) and (states(new) is not None or leaves_no_doubt(quote, old))
+    return leaves_no_doubt(wording(quote, item["new_episode_ids"]), wording(item["text"], item["episode_ids"]))
 
 
 def _parse_superseded_ids(content: str, valid: set[str]) -> set[str]:
@@ -352,39 +360,6 @@ async def _llm_json(prompt: str) -> str:
         if failures is not None:
             failures.append(type(exc).__name__)
         return ""
-
-
-async def _is_state_update(new_text: str) -> bool:
-    """Gate: only a CURRENT-STATE assertion can supersede a prior fact.
-
-    This is the cheap per-fact filter that kills the bulk of false positives on
-    real corpora, which are mostly EVENTS. An event (a merge, review, decision,
-    hire, message, bug) never invalidates a prior fact, so it never even looks
-    for supersession candidates. Conservative: unclear/parse-fail -> not a state.
-    "The owner of X is Y" and "X moved its headquarters to Y" need no model to be
-    recognised, and small ones miss them.
-    """
-    if states_the_present(new_text):
-        return True
-    prompt = (
-        "Does this sentence assert a CURRENT, SINGLE-VALUED STATE or ATTRIBUTE — "
-        "something with exactly one value at a time that a later fact could change "
-        "(a company's current CEO/leader, its current headquarters, a person's "
-        "current employer/title, a current status/version/owner)?\n"
-        "Answer NO if it instead describes an EVENT or action that happened at a "
-        "time (a merge, review, deployment, decision, hire, message, bug report, "
-        "config change) or a multi-valued fact, where a second value adds to the first "
-        "(languages someone speaks, formats or platforms a product supports, offices "
-        "a company has, members, customers). Past-tense actions are events.\n\n"
-        f"Sentence: {new_text}\n\n"
-        'Reply ONLY: {"is_state": true} or {"is_state": false}.'
-    )
-    content = await _llm_json(prompt)
-    try:
-        m = re.search(r"\{.*\}", content, re.DOTALL)
-        return bool(json.loads(m.group(0)).get("is_state", False)) if m else False
-    except Exception:
-        return False
 
 
 async def _judge(new_text: str, candidates: list[dict]) -> set[str]:
@@ -585,7 +560,7 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
     if not statements and not facts:
         return 0
 
-    # A failed LLM call looks like "not a state update", so remember it, like any
+    # A failed LLM call looks like "replaces nothing", so remember it, like any
     # failed write: those edges must stay unchecked for the sleep cycle to retry.
     failures: list = []
     _LLM_FAILURES.set(failures)
@@ -611,31 +586,14 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
         except Exception as exc:  # noqa: BLE001
             logger.warning("supersession could not mark edges checked: %s", type(exc).__name__)
 
-    # Phase 1 — classify each distinct fact as a state assertion, CONCURRENTLY.
-    # Previously this was one serial LLM call per edge; the calls are
-    # independent, so we fan them out and dedup by text (one call per fact).
+    # Each one uses its own Neo4j session, so the passes are independent, and
+    # wall time is the longest call instead of the sum of them.
     llm_slots = asyncio.Semaphore(settings.supersession_max_concurrency)
 
     async def _limited(call):
         async with llm_slots:
             return await call
 
-    unique_texts = list({new.text for new in statements})
-    state_flags = await asyncio.gather(
-        *[_limited(_is_state_update(t)) for t in unique_texts], return_exceptions=True
-    )
-    state_map = {
-        t: (flag is True)  # a failed classification (Exception) → not a state
-        for t, flag in zip(unique_texts, state_flags)
-    }
-    states = [new for new in statements if state_map.get(new.text)]
-    if not states:
-        await _mark_checked()
-        return 0
-
-    # Phase 2 — for each state assertion, search candidates + judge + mark,
-    # CONCURRENTLY. Each one uses its own Neo4j session, so the passes are
-    # independent; wall time collapses from sum-of-calls to max-of-calls.
     async def _process(new: _New) -> int:
         try:
             candidates = await _candidates(driver, agent_id, new, author)
@@ -662,6 +620,6 @@ async def resolve_supersession(driver, agent_id: str, resolved_payload, *, appro
             failures.append(type(exc).__name__)
             return 0
 
-    counts = await asyncio.gather(*[_process(new) for new in states])
+    counts = await asyncio.gather(*[_process(new) for new in statements])
     await _mark_checked()
     return sum(counts)

@@ -67,8 +67,6 @@ def judge(monkeypatch):
 
     async def reply(prompt):
         prompts.append(prompt)
-        if "is_state" in prompt:
-            return '{"is_state": true}'
         return json.dumps({"superseded_ids": re.findall(r"- id=([^:\s]+):", prompt)})
 
     monkeypatch.setattr(supersession, "_llm_json", reply)

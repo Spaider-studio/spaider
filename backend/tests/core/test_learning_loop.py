@@ -403,14 +403,10 @@ def test_outage_classification(message, expected):
 
 
 async def test_updates_settle_oldest_first(auth_world, orchestrator, monkeypatch):
-    async def is_state(_text):
-        return True
-
     async def judge(_text, candidates):
         return {candidate["edge_id"] for candidate in candidates}
 
     monkeypatch.setattr(sleep_service.settings, "default_supersession", True)
-    monkeypatch.setattr("app.services.supersession._is_state_update", is_state)
     monkeypatch.setattr("app.services.supersession._judge", judge)
     kb = await auth_world.create_kb()
     await _seed_node(auth_world, kb["id"], "company")
@@ -430,6 +426,8 @@ async def test_an_llm_outage_leaves_edges_for_a_retry(auth_world, orchestrator, 
     kb = await auth_world.create_kb()
     await _seed_node(auth_world, kb["id"], "a")
     await _seed_node(auth_world, kb["id"], "b")
+    # Something older about the same, or there is nothing to ask a model about.
+    await _seed_edge(auth_world, kb["id"], "a", "b", "edge0", recorded_at=_iso(2), contradiction_checked=True)
     await _seed_edge(auth_world, kb["id"], "a", "b", "edge1", recorded_at=_iso(1))
     openai_stub.fail_with = 503
     await orchestrator.run(kb["id"], passes=("contradictions",))

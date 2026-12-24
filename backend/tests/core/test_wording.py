@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
+import yaml
 
-from app.services import supersession
-from app.services.wording import leaves_no_doubt, named_thing, states, states_the_present
+from app.services.wording import leaves_no_doubt, named_thing, states
 from tests.core.test_retired_facts import NEW, OLD
 
 # (what stood there, what arrives)
@@ -60,6 +61,8 @@ _LISTS = [
     ("The owner of the billing service is Team Falcon.", "The owner of the billing service now works from home."),
     ("The owner of the billing service is Team Heron.", "The owner of the billing service is Team Falcon's sister team."),
     ("The owner of the billing service is Team Heron.", "The owner of the billing service was Team Falcon."),
+    # People move to a city as well as to a company.
+    ("Dana works at Zephyr.", "Dana moved to Borealis."),
     # Someone else was replaced, elsewhere or as something else.
     ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Mira Holt as CEO of Zephyr."),
     ("The CEO of Zephyr is Ana Roth.", "Tom Beck replaced Ana Roth as CTO of Zephyr."),
@@ -88,7 +91,6 @@ _UPDATES = [
     ("The status of Project Umbra is active.", "The status of Project Umbra is cancelled."),
     ("Zephyr is headquartered in Lisbon.", "Zephyr is headquartered in Berlin."),
     ("Payments run on Postgres.", "Payments now run on MySQL."),
-    ("Dana works at Zephyr.", "Dana moved to Borealis."),
     ("Vexa is headquartered in Rome.", "Vexa moved its headquarters to Oslo."),
     ("Vexa sitzt in Rom.", "Vexa hat seinen Hauptsitz nach Oslo verlegt."),
     ("Der Status von Projekt Umbra ist aktiv.", "Der Status von Projekt Umbra ist beendet."),
@@ -115,6 +117,10 @@ _UPDATES = [
     ("The deadline of Orla is Friday at noon.", "The deadline of Orla moved to Monday at noon."),
     ("The status of Project Umbra is active.", "Dana changed the status of Project Umbra to cancelled."),
 ]
+# About anything else: what changed, and what only sounds like it.
+_ANYTHING = yaml.safe_load((Path(__file__).parents[1] / "eval" / "replacing.yaml").read_text())
+_CHANGES = [tuple(pair) for pair in _ANYTHING["updates"]]
+_NOT_THE_SAME = [tuple(pair) for pair in _ANYTHING["different"]]
 _STATED = [
     ("The owner of the billing service is Team Falcon.", "owner", "billing service", "Team Falcon"),
     ("The billing service is owned by Team Falcon.", "owner", "billing service", "Team Falcon"),
@@ -141,12 +147,12 @@ _NOT_STATED = [
 ]
 
 
-@pytest.mark.parametrize(("old", "new"), _LISTS)
+@pytest.mark.parametrize(("old", "new"), _LISTS + _NOT_THE_SAME)
 def test_what_may_be_a_list_needs_a_person(old, new):
     assert not leaves_no_doubt(new, old)
 
 
-@pytest.mark.parametrize(("old", "new"), _UPDATES)
+@pytest.mark.parametrize(("old", "new"), _UPDATES + _CHANGES)
 def test_a_clear_update_does_not(old, new):
     assert leaves_no_doubt(new, old)
 
@@ -169,39 +175,5 @@ def test_reading_takes_no_time():
     for text in ("a " * 149, "the owner of " * 23, "is the status of x " * 15, "x moved its status to " * 13, "a" * 300, "'s " * 100, "is " * 100, "x replaced y as " * 18):
         states(text)
         leaves_no_doubt(text * 50, text)
-        states_the_present(text * 50)
+        leaves_no_doubt(text[:480], text[:480])
     assert time.perf_counter() - started < 2
-
-
-async def test_a_plainly_stated_attribute_needs_no_model_to_be_recognised(monkeypatch):
-    async def refuse(prompt):
-        raise AssertionError("asked the model")
-
-    monkeypatch.setattr(supersession, "_llm_json", refuse)
-    for _, new in _UPDATES[:5]:
-        assert await supersession._is_state_update(new), new
-
-
-@pytest.mark.parametrize(("text", "asks"), [
-    ("Vexa moved its headquarters to Oslo.", False),
-    ("Vexa hat seinen Hauptsitz nach Oslo verlegt.", False),
-    ("Dana changed the status of Project Umbra to cancelled.", False),
-    ("Tom Beck replaced Ana Roth as CEO of Zephyr.", False),
-    ("Tom Beck hat Ana Roth als CEO von Zephyr abgelöst.", False),
-    ("Tom Beck replaced Ana Roth as CEO of Zephyr in 2010.", True),
-    ("Tom Beck replaced the old printer.", True),
-    # Told about long ago, not certain, or not about one of the attributes.
-    ("Vexa moved its headquarters to Oslo in 2010.", True),
-    ("Vexa almost moved its headquarters to Oslo.", True),
-    ("Vexa moved its spring party to Oslo.", True),
-])
-async def test_a_change_of_an_attribute_is_not_taken_for_an_event(monkeypatch, text, asks):
-    asked = []
-
-    async def an_event(prompt):
-        asked.append(prompt)
-        return '{"is_state": false}'
-
-    monkeypatch.setattr(supersession, "_llm_json", an_event)
-    assert await supersession._is_state_update(text) is not asks
-    assert bool(asked) is asks

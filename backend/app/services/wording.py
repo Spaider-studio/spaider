@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from app.services.replacing import names_what_it_replaces, replaces
+
 # What a thing has one of at a time, in the words that name it. Everything else
 # may be a list, so a person decides.
 _ONE_AT_A_TIME = {
@@ -304,52 +306,49 @@ def named_thing(text: str) -> Optional[str]:
 
 # ── Deciding ──────────────────────────────────────────────────────────────
 
-_PLAIN_STATEMENT = re.compile(
-    rf"\b(?:is|are|ist|lautet)\b.*\b(?:{_ANY})\b|\b(?:{_ANY})\b.*\b(?:is|are|ist|lautet)\b", re.IGNORECASE | re.DOTALL,
-)
 # "The owner of the billing service now works from home", "Zephyr's CEO moved to Oslo"
 _SAYS_MORE_ABOUT = re.compile(
     rf"^(?:{_ARTICLE} )?(?:[\w-]+ ){{0,3}}?(?:{_ANY}) {_OF} "
     rf"|^(?:{_WORD} ){{0,6}}?{_WORD}['’]s? (?:[\w-]+ ){{0,3}}?(?:{_ANY})\b",
     re.IGNORECASE,
 )
+# "wird jetzt von Mira Koch geleitet" is how it is. "wird jetzt nach Berlin ziehen" is a plan.
+_IS_BEING_DONE = re.compile(
+    r"\bwird(?= (?:(?:jetzt|nun|ab sofort|inzwischen|mittlerweile) )?(?:[^,;]+ )?"
+    r"(?:\w*ge\w+t|\w+iert|(?:be|ver|er|ent|über|unter)\w+t|betrieben|übernommen|gehalten|geschrieben|getragen)"
+    r"[.!]?\s*$)"
+)
 # Longer than any sentence worth reading, and matching takes ever longer.
 _LONGEST_SENTENCE = 500
-
-
-def states_the_present(text: str) -> bool:
-    """Whether the wording alone shows a current state, so that no model has to be asked.
-
-    "Vexa moved its headquarters to Oslo" is told as an event, and models take
-    it for one, but it leaves a new state behind.
-    """
-    if len(text) > _LONGEST_SENTENCE:
-        return False
-    if _PLAIN_STATEMENT.search(text):
-        return True
-    stated = states(text)
-    return bool(stated) and not (stated.about_them or _UNSURE.search(text) or _LONG_AGO.search(text))
 
 
 def leaves_no_doubt(new: str, old: str) -> bool:
     """Whether the wording alone shows that ``new`` replaces ``old``, given that a model thinks so.
 
     Either both state the same attribute of the same thing, and it is one that
-    has a single value, or the new sentence says that something changed.
+    has a single value, or the new sentence says that something changed, and both
+    are otherwise the same (see ``replacing``).
     """
+    if max(len(new), len(old)) > _LONGEST_SENTENCE:
+        return False
     now, before = states(new), states(old)
+    if _UNSURE.search(_IS_BEING_DONE.sub("", new)) or _LONG_AGO.search(new):
+        return False
     # The customer portal is no list of customers.
     rest = re.sub(re.escape(now.name), "", new, flags=re.IGNORECASE) if now else new
-    if _ADDS_TO_A_LIST.search(rest) or _UNSURE.search(new) or _LONG_AGO.search(new):
-        return False
-    changed = bool(_SAYS_IT_CHANGED.search(new))
+    adds = _ADDS_TO_A_LIST.search(rest)
     if now and before:
-        return now.rules_out(before) and (now.thing == before.thing or changed and now.about_the_same(before))
-    if not changed or now is None and _SAYS_MORE_ABOUT.search(new.strip()):
+        return not adds and now.rules_out(before) and (
+            now.thing == before.thing or bool(_SAYS_IT_CHANGED.search(new)) and now.about_the_same(before)
+        )
+    if adds and not names_what_it_replaces(new) or now is None and _SAYS_MORE_ABOUT.search(new.strip()):
         return False
     # Only one of the two can be read, so what it adds cannot be compared.
-    return all(
+    if not all(
         one is None or one.plain and one.answers and (not one.negated or one.value.lower() in other.lower())
         and (one is before or _bare(one.replaced) in other.lower())
         for one, other in ((now, old), (before, new))
-    )
+    ):
+        return False
+    attribute = " ".join(re.findall(rf"\b(?:{_ANY})\b", f"{new} {old}", re.IGNORECASE)) if now or before else ""
+    return replaces(new, old, ignore=attribute)

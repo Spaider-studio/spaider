@@ -268,8 +268,6 @@ async def test_the_outdated_one_is_found_among_many(direct, judge, monkeypatch, 
     monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly(*([FALCON, HERON, *others] if related else [])))
 
     async def only_owners(prompt):
-        if "is_state" in prompt:
-            return '{"is_state": false}'
         return '{"superseded_ids": %s}' % str(re.findall(r"- id=([^:\s]+): The owner", prompt)).replace("'", '"')
 
     monkeypatch.setattr(supersession, "_llm_json", only_owners)
@@ -340,11 +338,6 @@ async def _entities(kb, text):
     (FALCON, "Team Heron replaced Team Falcon as owner of the billing service.", "billing service"),
 ])
 async def test_an_update_is_found_although_the_model_left_the_thing_out(direct, monkeypatch, as_gpt4o_mini, old, new, about):
-    async def says_it_is_an_event(prompt):
-        return '{"is_state": false}' if "is_state" in prompt else await judge_all(prompt)
-
-    judge_all = supersession._llm_json
-    monkeypatch.setattr(supersession, "_llm_json", says_it_is_an_event)
     for text in (old, new):
         await direct.ingest(text, who="editor", expect=200)
         assert about in await _entities(direct, text)
@@ -441,11 +434,6 @@ _QUOTES = [(BECK, BECK), ("Tom Beck replaced Ana Roth", "Tom Beck became CEO"), 
 
 @pytest.mark.parametrize("quotes", _QUOTES)
 async def test_one_sentence_replaces_a_fact_once(direct, monkeypatch, quotes):
-    async def says_it_is_an_event(prompt):
-        return '{"is_state": false}' if "is_state" in prompt else await judge_all(prompt)
-
-    judge_all = supersession._llm_json
-    monkeypatch.setattr(supersession, "_llm_json", says_it_is_an_event)
     monkeypatch.setattr(ingest_module, "_compressor", _TwoRelations(*quotes))
     for text in (ROTH, BECK):
         await direct.ingest(text, who="editor", expect=200)
@@ -515,3 +503,55 @@ async def test_the_sleep_cycle_opens_one_dispute_for_one_sentence(direct, monkey
     await sleep.run(direct.kb["id"], passes=("contradictions",))
     (waiting,) = await direct.open()
     assert waiting["statements"] == [BECK] and waiting["against"] == [ROTH]
+
+
+# ── About anything ────────────────────────────────────────────────────────
+
+HEROKU = "We deploy the shop with Heroku."
+FLY = "We deploy the shop with Fly.io instead of Heroku."
+
+
+class _Splits:
+    """A model that cuts every sentence into several relations, each with a quote of a part."""
+
+    async def extract(self, text, context=None):
+        names = list(dict.fromkeys(re.findall(r"shop|Heroku|Fly\.io|office|Bonn|Berlin|Teams|Slack|alerts", text)))
+        nodes = [Node(id=name.lower(), label=name, type="CONCEPT", properties={}) for name in names]
+        return GraphPayload(nodes=nodes, edges=[
+            Edge(source_id=nodes[0].id, target_id=node.id, relation="USES", properties={"source_text": f"{names[0]} {node.label}"})
+            for node in nodes[1:]
+        ])
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    (HEROKU, FLY), ("The office is in Bonn.", "The office moved from Bonn to Berlin."),
+])
+async def test_a_change_told_as_something_that_happened_replaces_the_old_fact(direct, judge, monkeypatch, old, new):
+    """gpt-4o-mini took these for events, so the old fact stayed and nobody was asked."""
+    monkeypatch.setattr(ingest_module, "_compressor", _Splits())
+    for text in (old, new):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {old: True, new: False}
+    (done,) = await direct.open(status="automatic")
+    assert done["statements"] == [new] and done["against"] == [old]
+    # One sentence is one question to the model, however many relations were cut from it.
+    assert len([prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]) == 1
+    assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [old]
+
+
+async def test_whatever_the_wording_does_not_settle_is_asked(direct, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _Splits())
+    special = "In staging we deploy the shop with Fly.io instead of Heroku."
+    for text in (HEROKU, special):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {HEROKU: False, special: False}
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [special] and waiting["against"] == [HEROKU]
+
+
+async def test_other_things_said_in_the_same_sentence_do_not_go_with_it(direct, monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _Splits())
+    both = "The shop runs on Heroku, and alerts go to Slack."
+    for text in (both, "The shop no longer runs on Heroku."):
+        await direct.ingest(text, who="editor", expect=200)
+    assert (await _facts(direct.world, direct.kb))[both] is False
