@@ -48,7 +48,11 @@ spaider review accept 3f2a --replaces "We deploy with Heroku."
 
 ## Disputes
 
-If **Supersede updates** is on for the knowledge base (off by default; a switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`), a language model compares every new fact with older ones about the same and suggests what is outdated. Whatever it suggests is either replaced or asked about. Nothing it finds disappears silently.
+If **Supersede updates** is on for the knowledge base, new facts are compared with older ones about the same. In a knowledge base made with 0.7 or later it is on while reviews are. In older ones it stays as it was. A switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`, sets it either way.
+
+First the wording decides whether a question is worth asking. The new sentence says that something changed ("now", "no longer", "instead of", "moved to"), or it differs from the old one in one value: "Refunds take 10 days" and "Refunds take 5 days". Two people with the same job, two projects described in the same words, a sentence that begins with "It" or "They", and something that somebody once did are not compared. Then a language model says which of the old ones are outdated, which takes one request per new fact that has any. Whatever it suggests is either replaced or asked about. Nothing it finds disappears silently.
+
+A change that is told in quite different words, without a word that says so, is not noticed: "The password rule asks for 8 characters" and "Passwords need 12 characters". Name what a statement replaces when you know it.
 
 An old fact is replaced without asking only when all of this holds:
 
@@ -95,9 +99,9 @@ Stewards choose the time for each knowledge base, or switch it off. `STILL_TRUE_
 
 ## Keys and passwords
 
-A text that contains an API key, a private key, a token or a password is refused, whichever way it comes. It is not stored, not held for review, not sent to a language model and not logged. The answer says what kind it is and where in the text, never the value. A question with one is answered, but not remembered.
+A text that contains an API key, a private key, a token or a password is refused, whichever way it comes and whichever field it is in, such as the source, a name or a reason. It is not stored, not held for review, not sent to a language model and not logged. The answer says what kind it is and where in the text, never the value. A question with one is answered, but not remembered.
 
-It recognizes the shapes of common keys, and long random values that are called a password or token. A short password, or one without its name, it can't tell from any other word. `REFUSE_SECRETS=false` switches it off.
+It recognizes the shapes of common keys, and long random values that are called a password or token. A short password, or one without its name, it can't tell from any other word. A knowledge base that is restored from a file is not checked, so that an old backup can still be read. `REFUSE_SECRETS=false` switches it off.
 
 ## Who may decide
 

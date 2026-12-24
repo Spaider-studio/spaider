@@ -51,8 +51,8 @@ for their released versions. The release process is documented in
 - **Every result says where it comes from**: when it was written, by whom and from which source, and who approved it. In
   recall, `query`, the MCP tools, the CLI and the Studio. Through a grant, names stay with the knowledge base they
   belong to.
-- **Keys stay out.** A text with an API key, a private key, a token or a password is refused, whichever way it comes,
-  and the value is not logged. `REFUSE_SECRETS=false` switches it off. See [docs/review.md](docs/review.md#keys-and-passwords).
+- **Keys stay out.** A text with an API key, a private key, a token or a password is refused, whichever way it comes and
+  whichever field it is in, and the value is not logged. `REFUSE_SECRETS=false` switches it off. See [docs/review.md](docs/review.md#keys-and-passwords).
 - **Still true?** lists facts that nobody wrote, confirmed or used for 180 days, to keep or retire, on the review page and
   with `spaider review still-true`. Nothing happens by itself, and both can be undone.
 - A proposal that contradicts something current is marked, and the reviewer sees who wrote and approved the older
@@ -78,7 +78,9 @@ for their released versions. The release process is documented in
   about things that were never stored, it answered all 25, and now none, while it still finds 35 of 35 stored ones.
   `query` does not ask the language model either if nothing stored is about the question. `score` is now the share of
   the question that a hit covers, from 0 to 1. `RECALL_MIN_RELEVANCE` and `min_relevance` change the limit. If the
-  words find nothing, one request to the embedding model compares the meaning, in the API and the CLI as well.
+  words fit poorly, one request to the embedding model compares the meaning, in the API and the CLI as well, and what is
+  closest comes first: "When does Atlas ship?" shares a word with everything about Atlas. `"meaning": false` switches
+  that off, `true` does it every time.
 - Questions that agents asked, and the answers they got, no longer come back as knowledge. Ask for them with
   `kinds: ["query", "answer"]`. A statement that is stored as text and as a fact comes once, and a description that a
   model wrote about a thing only if no statement fits.
@@ -86,6 +88,13 @@ for their released versions. The release process is documented in
   fact used to get 0.2 because more was asked than was stored, and agents then reported it as wrong.
 - The MCP tools tell agents to keep the user's words, to leave out local paths, and to report a failure only for facts
   that are wrong, not for incomplete answers. Run `spaider mcp install` again for the new skill.
+- **Supersede updates** is on in new knowledge bases while reviews are, until you set it. Existing ones keep what they
+  have. It costs one request to the language model per new statement that may put an older one out of date.
+  `DEFAULT_SUPERSESSION` still sets it for all new ones.
+- **Supersede updates** asks only where it is worth it: the new sentence says that something changed, or differs from
+  the old one in one value. Two people with the same job, two projects described in the same words, and sentences that
+  begin with "It" or "They" are not compared, whatever a model says. The same sentence written again joins the open
+  question. See [docs/review.md](docs/review.md#disputes).
 - **Supersede updates** no longer asks a model first whether a statement is a state at all. Small models said no to
   "The office moved from Bonn to Berlin", and the old fact stayed without anyone being asked. Every contradiction the
   model finds is now either replaced or asked about. More wordings settle it without a question: "instead of", "from X

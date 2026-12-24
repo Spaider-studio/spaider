@@ -74,8 +74,8 @@ Start 0.7 on your existing data. Nothing has to be migrated. What you will notic
 - **Everyone signs in to the Studio once more.** The browser used to keep the key and now keeps a session.
 - **Fewer results.** Recall and `query` used to return whatever was nearest. Now they return what fits, and say so if
   nothing does. `RECALL_MIN_RELEVANCE=0` in `.env` brings the old behavior back.
-- **More questions** on the review page, if **Supersede updates** is on. A contradiction that was not certain used to
-  disappear.
+- **Questions on the review page**, if **Supersede updates** is on. A contradiction that was not certain used to
+  disappear. In your existing knowledge bases the switch stays as it is. In new ones it is on while reviews are.
 - **Some descriptions are gone.** At the first start, descriptions that a model wrote about a name are removed if the
   text they came from does not say so. The texts themselves are not touched. The log says how many it were.
 - **A text with a key in it is refused.** `REFUSE_SECRETS=false` in `.env` switches that off.
