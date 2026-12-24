@@ -38,7 +38,8 @@ _MATCH = {
 _FIELDS = {
     "node": (
         "label", "type", "description", "source_text", "aliases_text", "properties", "embedding", "superseded",
-        "superseded_by", "superseded_at", "original_description", "original_label", "redacted_at", *text_origin.FIELDS,
+        "superseded_by", "superseded_at", "original_description", "original_label", "redacted_at", "disputed_by",
+        "disputed_by_author", "disputed_at", *text_origin.FIELDS,
     ),
     "edge": (
         "relation", "properties", "valid_from", "valid_to", "superseded", "superseded_by", "expired_at",
@@ -206,7 +207,14 @@ class _Undo:
             MATCH ()-[r:RELATION {agent_id: $kb}]->() WHERE r.disputed_by IN $edges
             REMOVE r.disputed_by, r.disputed_by_author, r.disputed_at
             """,
-            kb=self._kb, edges=list(edges),
+            kb=self._kb, edges=[*edges, *nodes],
+        )
+        await self._tx.run(
+            """
+            MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'}) WHERE f.disputed_by IN $refs
+            REMOVE f.disputed_by, f.disputed_by_author, f.disputed_at
+            """,
+            kb=self._kb, refs=[*edges, *nodes],
         )
         return self._done
 

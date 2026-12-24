@@ -215,15 +215,22 @@ def _keys(text: str) -> set[str]:
 
 
 def telling_words(text: str) -> list[str]:
-    """The words by which to look for what this sentence changes. None if it does not say that something changed."""
-    changed = names_what_it_replaces(text) or _ENDED.search(text) or _NOW.search(text) or _CHANGE_VERB.search(text)
-    if not changed or not is_simple(text):
-        return []
-    return [token.text.lower() for token in _tokens(text) if token.key and len(token.text) > 2]
+    """The beginnings of words by which to look for older sentences about the same, "build" for "Builds"."""
+    found = []
+    for token in _tokens(text):
+        if token.key and len(token.text) > 2:
+            word = token.text.lower()
+            word = word if stem(word) == token.key else _PARTICIPLE.sub("", word)
+            found.append(word[: len(token.key)])
+    return list(dict.fromkeys(found))
+
+
+def have_words_in_common(one: str, other: str) -> bool:
+    return bool(_keys(one) & _keys(other))
 
 
 def may_concern(new: str, old: str) -> bool:
-    """Whether half of what the shorter of the two says is in the other one as well."""
+    """Whether the two are worded alike: half of what the shorter one says is in the longer one."""
     one, other = _keys(new), _keys(old)
     return bool(one and other) and 2 * len(one & other) >= min(len(one), len(other))
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from app.services.replacing import may_concern, telling_words
 from app.services.wording import leaves_no_doubt, named_thing, states
 from tests.core.test_retired_facts import NEW, OLD
 
@@ -120,6 +121,7 @@ _UPDATES = [
 # About anything else: what changed, and what only sounds like it.
 _ANYTHING = yaml.safe_load((Path(__file__).parents[1] / "eval" / "replacing.yaml").read_text())
 _CHANGES = [tuple(pair) for pair in _ANYTHING["updates"]]
+_UNSETTLED = [tuple(pair) for pair in _ANYTHING["unsettled"]]
 _NOT_THE_SAME = [tuple(pair) for pair in _ANYTHING["different"]]
 _STATED = [
     ("The owner of the billing service is Team Falcon.", "owner", "billing service", "Team Falcon"),
@@ -147,7 +149,7 @@ _NOT_STATED = [
 ]
 
 
-@pytest.mark.parametrize(("old", "new"), _LISTS + _NOT_THE_SAME)
+@pytest.mark.parametrize(("old", "new"), _LISTS + _NOT_THE_SAME + _UNSETTLED)
 def test_what_may_be_a_list_needs_a_person(old, new):
     assert not leaves_no_doubt(new, old)
 
@@ -155,6 +157,12 @@ def test_what_may_be_a_list_needs_a_person(old, new):
 @pytest.mark.parametrize(("old", "new"), _UPDATES + _CHANGES)
 def test_a_clear_update_does_not(old, new):
     assert leaves_no_doubt(new, old)
+
+
+@pytest.mark.parametrize(("old", "new"), _CHANGES + _UNSETTLED)
+def test_the_older_one_is_found_by_its_wording(old, new):
+    """Whatever a model recognised in the two. Without this, nobody would even ask."""
+    assert any(word in old.lower() for word in telling_words(new)) and may_concern(new, old)
 
 
 @pytest.mark.parametrize(("text", "attribute", "thing", "value"), _STATED)

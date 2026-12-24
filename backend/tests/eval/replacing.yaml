@@ -31,6 +31,40 @@ updates:
   - ["The report is written in English.", "The report is now written in German."]
   - ["Mira reviews pull requests on Monday.", "Mira now reviews pull requests on Friday."]
   - ["We deploy the shop with Heroku.", "As of today we deploy the shop with Fly.io instead of Heroku."]
+  - ["The canteen closes at 2 pm.", "The canteen now closes at 3 pm."]
+  - ["Refunds are approved by Dana.", "Refunds are now approved by Mira."]
+  - ["We ship with DHL.", "We ship with UPS now."]
+  - ["Interns get a laptop.", "Interns no longer get a laptop."]
+
+# Also a change, but the wording does not settle it: nothing says that it changed, or the two are worded differently.
+# Replacing without a question would be too much here, and staying silent is wrong.
+unsettled:
+  - ["Shipping to Norway takes 14 days.", "Shipping to Norway takes 5 days."]
+  - ["The app costs 4 euros a month.", "The app is free."]
+  - ["The parking garage opens at 6 am.", "The parking garage opens at 7 am."]
+  - ["Refunds are approved by Dana.", "Mira approves refunds."]
+  - ["Support answers within two days.", "Support answers within four hours."]
+  - ["Our newsletter goes out on Mondays.", "The newsletter goes out every second Thursday."]
+  - ["The door code is 4711.", "The door code is 8020."]
+  - ["The password rule asks for 8 characters.", "Passwords need 12 characters."]
+  - ["Trial accounts last 14 days.", "Trial accounts run for 30 days."]
+  - ["The team meets in room Fjord.", "The team meets in room Delta."]
+  - ["Die Kantine schließt um 14 Uhr.", "Die Kantine schließt um 15 Uhr."]
+  - ["Der Versand kostet 4 Euro.", "Der Versand ist ab 50 Euro kostenlos."]
+  - ["Der Versand kostet 4 Euro.", "Der Versand kostet jetzt 5 Euro."]
+  - ["Urlaub beantragt man per Mail.", "Urlaub beantragt man im Portal."]
+  - ["Die Hotline ist bis 18 Uhr besetzt.", "Die Hotline ist bis 20 Uhr erreichbar."]
+  - ["Rechnungen bezahlt Jana.", "Rechnungen werden jetzt von Ben bezahlt."]
+  - ["The build runs on Jenkins.", "Builds run on GitHub Actions."]
+  - ["Logs are kept for 30 days.", "We keep logs for 90 days."]
+  - ["The minimum order is 20 euros.", "There is no minimum order any more."]
+  - ["Feature requests go to Tom.", "Send feature requests to Lea."]
+  - ["The API returns XML.", "The API returns JSON."]
+  - ["We review pull requests with one approval.", "Pull requests need two approvals."]
+  - ["Backups are stored in Frankfurt.", "Backups are stored in Dublin."]
+  - ["The office dog is allowed on Fridays.", "Dogs are allowed every day."]
+  - ["The shop closes on Sundays.", "The shop is open on Sundays."]
+  - ["Employees may work from home two days a week.", "Employees may work from home three days a week."]
 
 # A special case, a day, a plan, a time long past, another thing. Both may be true, so it is never replaced without
 # a question. No question is fine as well.

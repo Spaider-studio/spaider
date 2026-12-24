@@ -176,7 +176,7 @@ async def test_an_update_is_found_without_a_relation(direct, monkeypatch, old, n
     assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [old]
     assert await _facts(direct.world, direct.kb) == {old: False, new: False}
     changed = [item for item in before if item not in await direct.snapshot()]
-    assert all("MENTIONS" in item for item in changed) and len(changed) <= 1  # only marked as disputed
+    assert len(changed) == 1 and '"FACT"' in changed[0] and old in changed[0]  # only marked as disputed
     (waiting,) = await direct.open()
     assert waiting["statements"] == [new] and waiting["against"] == [old]
     await direct.decide(waiting["id"], "reject")
@@ -555,3 +555,157 @@ async def test_other_things_said_in_the_same_sentence_do_not_go_with_it(direct, 
     for text in (both, "The shop no longer runs on Heroku."):
         await direct.ingest(text, who="editor", expect=200)
     assert (await _facts(direct.world, direct.kb))[both] is False
+
+
+# ── Without any entity ────────────────────────────────────────────────────
+
+CLOSES = "The canteen closes at 2 pm."
+LATER = "The canteen now closes at 3 pm."
+
+
+class _FindsNothing:
+    """gpt-4o-mini returns nothing at all for many plain sentences."""
+
+    async def extract(self, text, context=None):
+        return GraphPayload(nodes=[], edges=[])
+
+
+@pytest.fixture
+def nothing_found(monkeypatch):
+    monkeypatch.setattr(ingest_module, "_compressor", _FindsNothing())
+
+
+async def test_a_fact_in_which_nothing_was_recognised_is_replaced(direct, nothing_found):
+    await direct.ingest(CLOSES, who="editor", expect=200)
+    before = await direct.snapshot()
+    await direct.ingest(LATER, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {CLOSES: True, LATER: False}
+    assert await direct.recall("When does the canteen close?") == [LATER]
+    (done,) = await direct.open(status="automatic")
+    assert done["statements"] == [LATER] and done["against"] == [CLOSES]
+
+    assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [CLOSES]
+    assert await _facts(direct.world, direct.kb) == {CLOSES: False, LATER: False}
+    changed = [item for item in before if item not in await direct.snapshot()]
+    assert len(changed) == 1 and CLOSES in changed[0]  # only marked as disputed again
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [LATER] and waiting["against"] == [CLOSES]
+    await direct.decide(waiting["id"], "accept")
+    assert await _facts(direct.world, direct.kb) == {CLOSES: True, LATER: False}
+
+
+@pytest.mark.parametrize(("answer", "left"), [
+    ("accept", {CLOSES: True, LATER: False}), ("reject", {CLOSES: False, LATER: True}),
+    ("keep-both", {CLOSES: False, LATER: False}),
+])
+async def test_a_dispute_about_facts_in_which_nothing_was_recognised(direct, nothing_found, answer, left):
+    await direct.ingest(CLOSES, who="editor", expect=200)
+    await direct.ingest(LATER, expect=200)  # an agent, who may not edit
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [LATER] and waiting["against"] == [CLOSES]
+    await direct.decide(waiting["id"], answer)
+    assert await _facts(direct.world, direct.kb) == left and await direct.open() == []
+    await direct.decide(waiting["id"], "revert")
+    assert await _facts(direct.world, direct.kb) == {CLOSES: False, LATER: False}
+
+
+async def test_a_change_that_does_not_say_so_is_asked(direct, nothing_found):
+    """"Takes 5 days" after "takes 14 days" was never compared, because no word says that something changed."""
+    old, new = "Shipping to Norway takes 14 days.", "Shipping to Norway takes 5 days."
+    for text in (old, "The canteen is on the second floor.", new):
+        await direct.ingest(text, who="editor", expect=200)
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [new] and waiting["against"] == [old]
+
+
+async def test_a_chain_without_entities_can_be_taken_back(direct, nothing_found):
+    third = "The canteen now closes at 4 pm."
+    for text in (CLOSES, LATER, third):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {CLOSES: True, LATER: True, third: False}
+    done = {item["statements"][0]: item["id"] for item in await direct.open(status="automatic")}
+    await direct.decide(done[LATER], "revert")
+    assert await _facts(direct.world, direct.kb) == {CLOSES: True, LATER: True, third: False}
+    await direct.decide(done[third], "revert")
+    assert await _facts(direct.world, direct.kb) == {CLOSES: False, LATER: False, third: False}
+
+
+async def test_an_approval_without_entities_replaces_and_undoes(reviewed, nothing_found):
+    await reviewed.ingest(CLOSES, who="editor", expect=200)
+    view = await reviewed.decide(proposal := await reviewed.propose(LATER), "accept")
+    assert view["result"]["replaced"] == [CLOSES]
+    assert await _facts(reviewed.world, reviewed.kb) == {CLOSES: True, LATER: False}
+    await reviewed.decide(proposal, "revert")
+    assert await _facts(reviewed.world, reviewed.kb) == {CLOSES: False}
+
+
+@pytest.mark.parametrize("related", [HEROKU, FLY])
+async def test_it_does_not_matter_in_which_of_the_two_something_was_recognised(direct, monkeypatch, related):
+    class OnlyOne(_Splits):
+        async def extract(self, text, context=None):
+            return await super().extract(text, context) if text == related else GraphPayload(nodes=[], edges=[])
+
+    monkeypatch.setattr(ingest_module, "_compressor", OnlyOne())
+    for text in (HEROKU, FLY):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await _facts(direct.world, direct.kb) == {HEROKU: True, FLY: False}
+    left = await _rows(direct.world, "MATCH ()-[r:RELATION {agent_id: $kb}]->() WHERE r.relation <> 'MENTIONS' AND NOT coalesce(r.superseded, false) RETURN r.properties AS p", kb=direct.kb["id"])
+    # What was cut from the old sentence goes with it.
+    assert len(left) == (0 if related == HEROKU else 2)
+    (done,) = await direct.open(status="automatic")
+    assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [HEROKU]
+
+
+async def test_the_sleep_cycle_compares_facts_without_entities(direct, nothing_found, monkeypatch):
+    await direct.call("POST", f"/agents/{direct.kb['id']}/supersession", supersede=False)
+    await direct.ingest(CLOSES, who="editor", expect=200)
+    await direct.ingest(LATER, expect=200)
+    await direct.call("POST", f"/agents/{direct.kb['id']}/supersession", supersede=True)
+    sleep = SleepOrchestrator(get_graph_service(), pipeline=IngestPipeline(get_graph_service(), None, None))
+    await sleep.run(direct.kb["id"], passes=("contradictions",))
+    # The second one came from an agent without edit rights, and that still counts.
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [LATER] and waiting["against"] == [CLOSES]
+
+
+async def test_what_is_said_in_other_words_is_found_by_its_meaning(direct, judge, monkeypatch):
+    old, new = "Invoices are due after 14 days.", "Customers have a month to pay their bills."
+
+    class SameMeaning:
+        async def embed_batch(self, texts):
+            size = supersession.settings.embedding_dimensions
+            return [[1.0 if (n == 0) == (text in (old, new)) else 0.0 for n in range(size)] for text in texts]
+
+    monkeypatch.setattr(ingest_module, "_compressor", _FindsNothing())
+    monkeypatch.setattr(ingest_module, "_resolver", EntityResolver(embedding_service=SameMeaning()))
+    for text in (old, "The canteen is on the second floor.", new):
+        await direct.ingest(text, who="editor", expect=200)
+    (waiting,) = await direct.open()
+    assert waiting["statements"] == [new] and waiting["against"] == [old]
+
+
+async def test_an_article_does_not_make_another_thing(direct, monkeypatch, as_gpt4o_mini):
+    class Named:
+        async def extract(self, text, context=None):
+            name = re.match(r"(The app|App|Die App)", text)[0]
+            return GraphPayload(nodes=[Node(id=name, label=name, type="PRODUCT", properties={})], edges=[])
+
+    monkeypatch.setattr(ingest_module, "_compressor", Named())
+    for text in ("The app has a dark theme.", "App crashes are reported to Dana.", "Die App hat ein Logo."):
+        await direct.ingest(text, who="editor", expect=200)
+    rows = await _rows(direct.world, "MATCH (n:SpaiderNode {agent_id: $kb, type: 'PRODUCT'}) RETURN n.label AS label", kb=direct.kb["id"])
+    assert rows == [{"label": "The app"}]
+
+
+async def test_nothing_is_asked_about_two_sentences_that_have_nothing_in_common(direct, judge, monkeypatch):
+    """The model named the same things in both, and calls everything outdated that it is shown."""
+    class Everywhere:
+        async def extract(self, text, context=None):
+            nodes = [Node(id=label.lower(), label=label, type="CONCEPT", properties={}) for label in ("Text", "Company")]
+            return GraphPayload(nodes=nodes, edges=[Edge(source_id="text", target_id="company", relation="RELATED_TO", properties={"source_text": text})])
+
+    monkeypatch.setattr(ingest_module, "_compressor", Everywhere())
+    for text in (FALCON, "We deploy with Heroku.", "Mira is on vacation in May."):
+        await direct.ingest(text, who="editor", expect=200)
+    assert await direct.open() == [] and await direct.open(status="automatic") == []
+    assert not [prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]

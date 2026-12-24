@@ -356,9 +356,10 @@ class SleepOrchestrator:
             WITH f ORDER BY f.created_at LIMIT $limit
             OPTIONAL MATCH (f)-[m:RELATION {relation: 'MENTIONS'}]->()
             WITH f, head(collect(m)) AS m
-            RETURN f.id AS fact, f.episode_id AS episode, f.created_at AS written_at, m IS NOT NULL AS linked,
-                   coalesce(m.recorded_at, m.created_at) AS at,
-                   {id: m.author_id, clearance: m.author_clearance, can_edit: m.author_can_edit} AS author
+            OPTIONAL MATCH (e:Episode {id: f.episode_id, agent_id: $kb})
+            RETURN f.id AS fact, f.episode_id AS episode, f.created_at AS written_at, f.created_at AS at,
+                   {id: f.author_id, clearance: coalesce(m.author_clearance, e.author_clearance),
+                    can_edit: coalesce(m.author_can_edit, e.author_can_edit)} AS author
             ORDER BY written_at
             """,
             kb=agent_id, limit=_FACTS_PER_RUN,
@@ -383,7 +384,7 @@ class SleepOrchestrator:
                 return fact["written_at"] in times
             return fact["episode"] in episodes or fact["written_at"] in unnamed
 
-        left = [fact for fact in facts if fact["linked"] and not spoken_for(fact)]
+        left = [fact for fact in facts if not spoken_for(fact)]
         waiting = {fact["fact"] for fact in left}
         await self._run(
             "MATCH (f:SpaiderNode {agent_id: $kb}) WHERE f.id IN $ids SET f.contradiction_checked = true",

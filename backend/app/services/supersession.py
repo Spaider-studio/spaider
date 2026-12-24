@@ -7,10 +7,9 @@ keeps both, so retrieval returns the contradiction and the reader guesses. This
 module resolves that at ingest:
 
   1. For each new RELATION edge, or for the FACT itself if extraction found no
-     relation in it, find prior statements that share an entity, or whose
-     wording is about the same: always for an attribute such as the owner, and
-     for anything else if the new one says that something changed. This is a cheap
-     Cypher filter, and those worded most alike go first.
+     relation in it, find prior statements that share an entity, are worded
+     alike, or mean something close. This is a cheap Cypher filter, and those
+     worded most alike go first.
   2. An LLM JUDGE says which candidates the new fact seems to replace. This is
      the semantic step that a purely structural rule cannot do: SpAIder's
      predicates are coarse (both "X is CEO" and "Y works here" extract as
@@ -50,14 +49,27 @@ from typing import Optional
 from app.config import settings
 from app.core.authorship import Author, clearance_of, may_change
 from app.core.kb_lock import kb_write_lock
+from app.core.vector_index import window_was_full
 from app.lib.litellm_retry import acompletion_with_retry
 from app.services.audit_store import AuditStore
 from app.services.changes import RETIRE, ChangeLog
-from app.services.replacing import is_simple, may_concern, telling_words
+from app.services.replacing import have_words_in_common, is_simple, may_concern, telling_words
 from app.services.retirement import Statement, is_one_sentence, retire_statement
 from app.services.wording import leaves_no_doubt, states
 
 logger = logging.getLogger(__name__)
+
+# A statement is known by an id: that of a relation a model found in it, and for a
+# sentence with several the smallest, or that of the FACT if it found none. Small
+# models find nothing at all in "The canteen closes at 2 pm". Under ``edge_id``, a
+# dispute, a replacement and an undo accept either.
+_WRITTEN = """
+OPTIONAL MATCH ()-[r:RELATION {id: $id, agent_id: $aid}]->()
+WITH head(collect(r)) AS r
+OPTIONAL MATCH (f:SpaiderNode {id: $id, agent_id: $aid})
+RETURN coalesce(r.recorded_at, r.created_at, f.created_at, '') AS at,
+       coalesce(r.episode_ids, CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END) AS episodes
+"""
 
 # Only strictly older statements are candidates. What was written together shares
 # a timestamp, so two facts from one document can never supersede each other, and
@@ -68,83 +80,95 @@ logger = logging.getLogger(__name__)
 # ("headquartered in" vs "relocated to"), so requiring the same relation misses
 # real updates. The LLM judge does the discrimination.
 _CANDIDATE_CYPHER = """
-MATCH ()-[new:RELATION {id: $new_id, agent_id: $aid}]->()
-WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
 MATCH (a:SpaiderNode {agent_id: $aid})-[r:RELATION]->(b:SpaiderNode {agent_id: $aid})
 WHERE NOT coalesce(r.superseded, false)
   AND r.id <> $new_id
-  AND coalesce(r.recorded_at, r.created_at, '') < new_at
+  AND coalesce(r.recorded_at, r.created_at, '') < $new_at
   AND coalesce(r.relation, '') <> 'MENTIONS'
   AND (a.id IN $about OR b.id IN $about)
   AND coalesce(a.clearance_level, 1) <= $clearance AND coalesce(b.clearance_level, 1) <= $clearance
 RETURN r.id AS edge_id, a.label AS subj, coalesce(r.relation, 'RELATED') AS rel,
        b.label AS obj, coalesce(r.properties, '{}') AS props,
        r.author_id AS written_by, coalesce(r.episode_ids, []) AS episode_ids,
-       new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
        CASE WHEN coalesce(a.clearance_level, 1) > coalesce(b.clearance_level, 1)
             THEN coalesce(a.clearance_level, 1) ELSE coalesce(b.clearance_level, 1) END AS clearance
 ORDER BY size([word IN $words WHERE toLower(r.properties) CONTAINS word]) DESC, r.recorded_at DESC
 LIMIT $pool
 """
 
-# For "The status of Project Umbra is active" a model often returns the project
-# and no relation. Then the FACT itself is compared, and one of its MENTIONS
-# edges stands for it, always the same one. A dispute, an undo and the sleep
-# cycle can treat that edge like any other.
-#
 # Whether relation ``r`` was extracted from the text of ``f``. Before 0.6 only
 # the time shows what was written together.
 _WRITTEN_WITH = """(f.episode_id IN r.episode_ids
     OR (f.episode_id IS NULL OR r.episode_ids IS NULL) AND r.created_at = f.created_at)"""
 
+# An older FACT that may be read, and what stands for it.
+_OLDER = """
+  f.id <> $new_id AND NOT coalesce(f.superseded, false) AND coalesce(f.created_at, '') < $new_at
+  AND size(f.description) <= $longest AND coalesce(f.clearance_level, 1) <= $clearance"""
+_AS_CANDIDATE = f"""
+OPTIONAL MATCH (f)-[:RELATION {{relation: 'MENTIONS'}}]->(e:SpaiderNode)
+OPTIONAL MATCH (e)-[r:RELATION {{agent_id: $aid}}]-()
+WHERE r.relation <> 'MENTIONS' AND NOT coalesce(r.superseded, false) AND {_WRITTEN_WITH}
+WITH f, rank, min(r.id) AS relation
+RETURN f.id AS edge_id, relation, f.description AS text, f.author_id AS written_by,
+       CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
+       coalesce(f.clearance_level, 1) AS clearance
+ORDER BY rank DESC, f.created_at DESC
+"""
+
+# FACTs about the same entity that no relation speaks for.
 _FACT_CANDIDATES = f"""
-MATCH ()-[new:RELATION {{id: $new_id, agent_id: $aid}}]->()
-WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
-MATCH (f:SpaiderNode {{agent_id: $aid, type: 'FACT'}})-[m:RELATION {{relation: 'MENTIONS'}}]->(e:SpaiderNode)
-WHERE e.id IN $about AND e.agent_id = $aid
-  AND NOT coalesce(f.superseded, false)
-  AND coalesce(m.recorded_at, m.created_at, '') < new_at
-  AND size(f.description) <= $longest
-  AND coalesce(f.clearance_level, 1) <= $clearance AND coalesce(e.clearance_level, 1) <= $clearance
-WITH new, new_at, f, collect(DISTINCT e) AS shared, max(coalesce(m.recorded_at, m.created_at)) AS at
-ORDER BY size([word IN $words WHERE toLower(f.description) CONTAINS word]) DESC, at DESC LIMIT $pool
+MATCH (f:SpaiderNode {{agent_id: $aid, type: 'FACT'}})-[:RELATION {{relation: 'MENTIONS'}}]->(e:SpaiderNode)
+WHERE e.id IN $about AND e.agent_id = $aid AND coalesce(e.clearance_level, 1) <= $clearance AND {_OLDER}
+WITH f, collect(DISTINCT e) AS shared, size([word IN $words WHERE toLower(f.description) CONTAINS word]) AS rank
+ORDER BY rank DESC, f.created_at DESC LIMIT $pool
 WITH * WHERE NOT EXISTS {{
     MATCH (e:SpaiderNode)-[r:RELATION {{agent_id: $aid}}]-()
     WHERE e IN shared AND r.relation <> 'MENTIONS' AND {_WRITTEN_WITH}
 }}
-MATCH (f)-[m:RELATION {{relation: 'MENTIONS'}}]->()
-RETURN min(m.id) AS edge_id, f.description AS text, f.author_id AS written_by,
-       CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
-       new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
-       reduce(top = coalesce(f.clearance_level, 1), e IN shared |
-              CASE WHEN coalesce(e.clearance_level, 1) > top THEN e.clearance_level ELSE top END) AS clearance
+{_AS_CANDIDATE}
 """
 
-# Facts written before 0.6 may lack the entity they are about, and "Umbra" may
-# be an entity of its own beside "Project Umbra". A small model also leaves out
-# the office in one of "The office is in Bonn" and "The office moved to Berlin".
-# Their wording still tells.
-_SAME_WORDING = """
-MATCH ()-[new:RELATION {id: $new_id, agent_id: $aid}]->()
-WITH new, coalesce(new.recorded_at, new.created_at, '') AS new_at
-MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'})
-WHERE any(thing IN $things WHERE toLower(f.description) CONTAINS thing) AND size(f.description) <= $longest
-  AND NOT coalesce(f.superseded, false) AND coalesce(f.clearance_level, 1) <= $clearance
-MATCH (f)-[m:RELATION {relation: 'MENTIONS'}]->()
-WITH new, new_at, f, min(m.id) AS edge_id, max(coalesce(m.recorded_at, m.created_at)) AS at
-WHERE at < new_at
-RETURN edge_id, f.description AS text, f.author_id AS written_by,
-       CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
-       new_at, coalesce(new.episode_ids, []) AS new_episode_ids,
-       coalesce(f.clearance_level, 1) AS clearance
-ORDER BY size([word IN $words WHERE toLower(f.description) CONTAINS word]) DESC, at DESC LIMIT $pool
+# Which entity a sentence is about is often left out by a small model, or given
+# another name: "app" and "The app". The wording of the sentences still tells.
+_SAME_WORDING = f"""
+MATCH (f:SpaiderNode {{agent_id: $aid, type: 'FACT'}})
+WHERE any(thing IN $things WHERE toLower(f.description) CONTAINS thing) AND {_OLDER}
+WITH f, size([word IN $words WHERE toLower(f.description) CONTAINS word]) AS rank
+ORDER BY rank DESC, f.created_at DESC LIMIT $pool
+{_AS_CANDIDATE}
 """
+
+# And the meaning, where the same thing is said in other words.
+_SAME_MEANING = f"""
+CALL db.index.vector.queryNodes('spaider_embedding', $k, $embedding) YIELD node AS f, score AS rank
+WHERE f.agent_id = $aid AND f.type = 'FACT' AND rank >= $close AND {_OLDER}
+WITH f, rank ORDER BY rank DESC LIMIT $nearest
+{_AS_CANDIDATE}
+"""
+_SAME_MEANING_EXACT = f"""
+MATCH (f:SpaiderNode {{agent_id: $aid, type: 'FACT'}})
+WHERE f.embedding IS NOT NULL AND {_OLDER}
+WITH f, vector.similarity.cosine(f.embedding, $embedding) AS rank
+WHERE rank >= $close
+WITH f, rank ORDER BY rank DESC LIMIT $nearest
+{_AS_CANDIDATE}
+"""
+_EMBEDDING = """
+MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'})
+WHERE (f.id = $id OR f.episode_id IN $episodes) AND f.description = $text AND f.embedding IS NOT NULL
+RETURN f.embedding AS embedding LIMIT 1
+"""
+_NEAREST = 3
+# Cosine 0.6. Neo4j maps the cosine to 0..1.
+_CLOSE = 0.8
+_WINDOW = 200
 
 _NEW_FACTS = """
 UNWIND $ids AS id
-MATCH (f:SpaiderNode {id: id, agent_id: $aid, type: 'FACT'})-[m:RELATION {relation: 'MENTIONS'}]->(e:SpaiderNode)
-WHERE NOT coalesce(f.superseded, false)
-RETURN f.id AS fact_id, f.description AS text, min(m.id) AS edge_id, collect(DISTINCT e.id) AS about
+MATCH (f:SpaiderNode {id: id, agent_id: $aid, type: 'FACT'}) WHERE NOT coalesce(f.superseded, false)
+OPTIONAL MATCH (f)-[:RELATION {relation: 'MENTIONS'}]->(e:SpaiderNode)
+RETURN f.id AS fact_id, f.description AS text, f.id AS edge_id, collect(DISTINCT e.id) AS about
 """
 
 # Read from the database by a rough comparison of the wording, before the exact one.
@@ -158,11 +182,31 @@ SET r.superseded = true, r.superseded_by = $new_id,
     r.valid_to = coalesce(r.valid_to, $now), r.expired_at = $now, r.texts_retired = true
 """
 
-_DISPUTE_EDGES = """
-UNWIND $ids AS edge_id
-MATCH ()-[r:RELATION {id: edge_id, agent_id: $aid}]->()
-SET r.disputed_by = $new_id, r.disputed_by_author = $author, r.disputed_at = $now
+_RETIRE_FACTS = """
+MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'}) WHERE f.id IN $ids AND NOT coalesce(f.superseded, false)
+SET f.superseded = true, f.superseded_by = $new_id, f.superseded_at = $now
 """
+
+# Every relation that a model found in the text of these FACTs, and in no other text.
+_CUT_FROM = """
+MATCH (f:SpaiderNode {agent_id: $aid, type: 'FACT'}) WHERE f.id IN $ids AND f.episode_id IS NOT NULL
+MATCH (f)-[:RELATION {relation: 'MENTIONS'}]->(:SpaiderNode)-[r:RELATION {agent_id: $aid}]-()
+WHERE r.relation <> 'MENTIONS' AND NOT coalesce(r.superseded, false) AND r.episode_ids = [f.episode_id]
+  AND coalesce(r.recorded_at, r.created_at) = f.created_at
+RETURN DISTINCT f.id AS fact, r.id AS id
+"""
+
+MARK_DISPUTED = (
+    """
+    UNWIND $ids AS edge_id
+    MATCH ()-[x:RELATION {id: edge_id, agent_id: $aid}]->()
+    SET x.disputed_by = $new_id, x.disputed_by_author = $author, x.disputed_at = $now
+    """,
+    """
+    MATCH (x:SpaiderNode {agent_id: $aid, type: 'FACT'}) WHERE x.id IN $ids
+    SET x.disputed_by = $new_id, x.disputed_by_author = $author, x.disputed_at = $now
+    """,
+)
 
 
 def edge_text(props, subj: str, obj: str, rel: str) -> str:
@@ -178,7 +222,7 @@ def edge_text(props, subj: str, obj: str, rel: str) -> str:
 
 @dataclass(frozen=True)
 class _New:
-    """A statement that was just written. ``edge_id`` stands for it, and ``about`` are the entities in it."""
+    """A statement that was just written. ``edge_id`` stands for it, and ``about`` are the entities in it, if any."""
 
     edge_id: str
     text: str
@@ -255,28 +299,46 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"\w+", text.lower()))
 
 
+async def _alike(session, new: _New, scope: dict, things: list[str]) -> list[dict]:
+    """Older FACTs worded like the new statement, or that mean something close to it."""
+    rows = await (await session.run(_SAME_WORDING, things=things, **scope)).data() if things else []
+    found = await (await session.run(
+        _EMBEDDING, aid=scope["aid"], id=new.edge_id, episodes=scope["new_episodes"], text=new.text,
+    )).single()
+    if found is not None:
+        search = {"embedding": found["embedding"], "close": _CLOSE, "nearest": _NEAREST, **scope}
+        near = await (await session.run(_SAME_MEANING, k=_WINDOW, **search)).data()
+        if len(near) < _NEAREST and await window_was_full(session, "spaider_embedding", _WINDOW, found["embedding"]):
+            # The nearest ones belong to other knowledge bases.
+            near = await (await session.run(_SAME_MEANING_EXACT, **search)).data()
+        rows += [{**row, "near": True} for row in near]
+    return rows
+
+
 async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]) -> list[dict]:
     """The older statements that ``new`` may replace, those about the same attribute and thing first."""
     subject = states(new.text)
     things = [subject.thing] if subject else telling_words(new.text)
-    scope = {
-        "aid": agent_id, "new_id": new.edge_id, "about": new.about, "clearance": clearance_of(author),
-        "words": [word for word in _words(new.text) if len(word) > 2], "pool": _POOL,
-    }
     async with driver.session() as session:
+        written = await (await session.run(_WRITTEN, id=new.edge_id, aid=agent_id)).single()
+        scope = {
+            "aid": agent_id, "new_id": new.edge_id, "new_at": written["at"], "new_episodes": written["episodes"],
+            "about": new.about, "clearance": clearance_of(author), "longest": _LONGEST_FACT, "pool": _POOL,
+            "words": [word for word in _words(new.text) if len(word) > 2],
+        }
         edges = await (await session.run(_CANDIDATE_CYPHER, **scope)).data()
-        facts = await (await session.run(_FACT_CANDIDATES, longest=_LONGEST_FACT, **scope)).data()
-        alike = await (
-            await session.run(_SAME_WORDING, longest=_LONGEST_FACT, things=things, **scope)
-        ).data() if things else []
+        facts = await (await session.run(_FACT_CANDIDATES, **scope)).data()
+        alike = await _alike(session, new, scope, things)
 
     def same_subject(text: str) -> bool:
         if subject is None:
-            return bool(things) and may_concern(new.text, text)
+            return may_concern(new.text, text)
         stated = states(text)
         return stated is not None and stated.about_the_same(subject)
 
-    sentences = await whole_sentences(driver, agent_id, [row["edge_id"] for row in edges])
+    sentences = await whole_sentences(
+        driver, agent_id, [*(row["edge_id"] for row in edges), *(row["relation"] for row in alike if row["relation"])]
+    )
     found, taken = [], set()
     for row in edges:
         sentence = sentences.get(row["edge_id"])
@@ -289,16 +351,31 @@ async def _candidates(driver, agent_id: str, new: _New, author: Optional[Author]
     said = {frozenset(_words(item["text"])) for item in (*found, {"text": new.text})}
     # A relation that says it already speaks for the text it came from.
     quoted = {episode for item in found if same_subject(item["text"]) for episode in item["episode_ids"]}
-    alike = [row for row in alike if same_subject(row["text"]) and not quoted.intersection(row["episode_ids"])]
+    alike = [
+        row for row in alike
+        if (row.get("near") or same_subject(row["text"])) and not quoted.intersection(row["episode_ids"])
+    ]
     for row in (*facts, *alike):
         words = frozenset(_words(row["text"]))
-        if is_comparable(row["text"]) and words not in said:
+        sentence = sentences.get(row["relation"])
+        if is_comparable(row["text"]) and words not in said and (sentence is None or sentence.edge_id not in taken):
             said.add(words)
-            found.append(row)
+            found.append({**row, "edge_id": sentence.edge_id} if sentence else row)
+    # A small model may call everything outdated that it is shown, so nothing is shown that has neither the
+    # thing nor any other word that matters in common with the new statement, nor means something close.
+    found = [
+        item for item in found
+        if item.get("near") or have_words_in_common(
+            new.text, " ".join(filter(None, [item["text"], item.get("subj"), item.get("obj")]))
+        )
+    ]
     found.sort(
         key=lambda item: (same_subject(item["text"]), len(_words(item["text"]) & _words(new.text))), reverse=True
     )
-    return found[: settings.supersession_max_candidates]
+    return [
+        {**item, "new_at": written["at"], "new_episode_ids": written["episodes"]}
+        for item in found[: settings.supersession_max_candidates]
+    ]
 
 
 async def _as_written(driver, agent_id: str, items: list[dict]) -> dict[str, str]:
@@ -434,6 +511,9 @@ async def retire(
     said = {item["edge_id"]: item["text"] for item in outdated if item["edge_id"]}
     for edge_id, sentence in (await whole_sentences(driver, agent_id, list(said))).items():
         said |= {part: said[edge_id] for part in sentence.current if part not in said}
+    async with driver.session() as session:
+        for row in await (await session.run(_CUT_FROM, aid=agent_id, ids=list(said))).data():
+            said.setdefault(row["id"], said[row["fact"]])
     edge_ids = list(said)
     log = ChangeLog(agent_id, new_id, RETIRE, decision)
     # One at a time: two statements cut from the same text would otherwise
@@ -454,13 +534,16 @@ async def retire(
                 )
             # Last, so that a failure above leaves the edges to be judged again.
             async with driver.session() as session:
-                for edge_id, text in said.items():
-                    await log.touch(session, "edge", [edge_id], text)
-                result = await session.run(
-                    _RETIRE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id,
-                    now=at or datetime.now(timezone.utc).isoformat(),
-                )
-                await result.consume()
+                for ref, text in said.items():
+                    # One of the two, whichever has this id.
+                    await log.touch(session, "edge", [ref], text)
+                    await log.touch(session, "node", [ref], text)
+                for cypher in (_RETIRE_EDGES, _RETIRE_FACTS):
+                    result = await session.run(
+                        cypher, ids=edge_ids, new_id=new_id, aid=agent_id,
+                        now=at or datetime.now(timezone.utc).isoformat(),
+                    )
+                    await result.consume()
         finally:
             async with driver.session() as session:
                 await log.save(session)
@@ -476,10 +559,11 @@ async def _dispute(
     edge_ids = [item["edge_id"] for item in disputed]
     author_id = author.id if author else None
     async with driver.session() as session:
-        await session.run(
-            _DISPUTE_EDGES, ids=edge_ids, new_id=new_id, aid=agent_id, author=author_id,
-            now=datetime.now(timezone.utc).isoformat(),
-        )
+        for cypher in MARK_DISPUTED:
+            await session.run(
+                cypher, ids=edge_ids, new_id=new_id, aid=agent_id, author=author_id,
+                now=datetime.now(timezone.utc).isoformat(),
+            )
     clearance = max(int(item["clearance"]) for item in disputed)
     await open_dispute(driver, agent_id, new_id, edge_ids, author, clearance, unsure=unsure)
     # Ids only: the audit log is read by people who may not read the knowledge.

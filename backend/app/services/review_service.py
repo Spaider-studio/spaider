@@ -45,7 +45,7 @@ from app.services.episode_store import EpisodeInput, EpisodeStore, Location
 from app.services.identity_service import IdentityService
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.retirement import ERASE_PROPOSAL, REMOVED, fact_label, reopen_summaries, repeats, without
-from app.services.supersession import edge_text, retire, whole_sentences
+from app.services.supersession import MARK_DISPUTED, edge_text, retire, whole_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -280,29 +280,39 @@ async def record_replacement(
     return fields["digest"][:10]
 
 
+# What stands for a statement: a relation, or the FACT if no relation was found in it.
 _EDGES = """
+CALL {
 UNWIND $ids AS edge_id
 MATCH (a:SpaiderNode {agent_id: $kb})-[r:RELATION {id: edge_id, agent_id: $kb}]->(b:SpaiderNode)
 WHERE $retired OR NOT coalesce(r.superseded, false)
   AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
 RETURN r.id AS edge_id, a.label AS subj, b.label AS obj, coalesce(r.relation, 'RELATED') AS rel,
-       // This edge stands for a fact that has no relation.
+       // Until 0.6 one of its MENTIONS stood for a fact without a relation.
        CASE WHEN r.relation = 'MENTIONS' THEN a.description END AS fact,
        coalesce(r.properties, '{}') AS props, coalesce(r.episode_ids, []) AS episode_ids,
        coalesce(r.recorded_at, r.created_at) AS recorded_at, r.author_id AS written_by
+UNION
+MATCH (f:SpaiderNode {agent_id: $kb, type: 'FACT'})
+WHERE f.id IN $ids AND ($retired OR NOT coalesce(f.superseded, false))
+RETURN f.id AS edge_id, '' AS subj, '' AS obj, 'FACT' AS rel, f.description AS fact, '{}' AS props,
+       CASE WHEN f.episode_id IS NULL THEN [] ELSE [f.episode_id] END AS episode_ids,
+       f.created_at AS recorded_at, f.author_id AS written_by
+}
+RETURN edge_id, subj, obj, rel, fact, props, episode_ids, recorded_at, written_by
 """
 
 
 # A dispute is over once either side is gone.
-_BOTH_SIDES_STAND = """
-EXISTS {
-    MATCH (a)-[r:RELATION {id: p.new_edge_id}]->() WHERE NOT coalesce(r.superseded, false)
+_STANDS = """(EXISTS {{
+    MATCH (a)-[r:RELATION {{id: {ref}}}]->() WHERE NOT coalesce(r.superseded, false)
       AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
-} AND EXISTS {
-    MATCH (a)-[r:RELATION]->() WHERE r.id IN p.old_edge_ids AND NOT coalesce(r.superseded, false)
-      AND NOT (r.relation = 'MENTIONS' AND coalesce(a.superseded, false))
-}
-"""
+}} OR EXISTS {{
+    MATCH (f:SpaiderNode {{id: {ref}, agent_id: p.agent_id}}) WHERE NOT coalesce(f.superseded, false)
+}})"""
+_BOTH_SIDES_STAND = (
+    f"{_STANDS.format(ref='p.new_edge_id')} AND any(old IN p.old_edge_ids WHERE {_STANDS.format(ref='old')})"
+)
 
 
 def _may_settle(principal: Principal, proposal: dict, mode: ReviewMode) -> bool:
@@ -566,6 +576,7 @@ class ReviewService:
             hits = await recall.recall(
                 RecallQuery(
                     proposal["agent_id"], text=sentence, limit=20, clearance=principal.clearance_level, min_relevance=0,
+                    meaning=False,
                 )
             )
             for hit in hits:
@@ -853,8 +864,8 @@ class ReviewService:
         origin = outcome.payload._origin
         result = outcome.result
         return {
-            # Without a relation, one of the others stands for the statement in a dispute.
-            "edges": edges or [edge.id for edge in outcome.payload.edges],
+            # Without a relation, the fact stands for the statement in a dispute.
+            "edges": [*edges, *facts],
             "episodes": [origin.episode_id] if origin and origin.episode_id else [],
             "cause": (edges or facts or [node.id for node in outcome.payload.nodes] or [proposal["id"]])[0],
             "counts": {
@@ -1025,18 +1036,13 @@ class ReviewService:
         return view
 
     async def _mark_disputed(self, proposal: dict, disputed: bool) -> None:
-        await _rows(
-            self._driver,
-            """
-            UNWIND $ids AS edge_id
-            MATCH ()-[r:RELATION {id: edge_id, agent_id: $kb}]->()
-            SET r.disputed_by = $new, r.disputed_by_author = $author, r.disputed_at = $now
-            """,
-            ids=list(proposal["old_edge_ids"]), kb=proposal["agent_id"],
-            new=proposal["new_edge_id"] if disputed else None,
-            author=proposal.get("created_by") if disputed else None,
-            now=_now() if disputed else None,
-        )
+        for cypher in MARK_DISPUTED:
+            await _rows(
+                self._driver, cypher, ids=list(proposal["old_edge_ids"]), aid=proposal["agent_id"],
+                new_id=proposal["new_edge_id"] if disputed else None,
+                author=proposal.get("created_by") if disputed else None,
+                now=_now() if disputed else None,
+            )
 
 
 # ── The setting ───────────────────────────────────────────────────────────

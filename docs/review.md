@@ -73,7 +73,7 @@ The check runs after a statement was stored, so writing does not get slower. It 
 
 **What it can still miss.** The model has to notice that two facts contradict each other, and small ones do not always. Then both stay current.
 
-- Two facts are compared if they name the same thing, or if the new one says that something changed and their wording is alike. "We use the other one now" names nothing, so it is not found.
+- Two facts are compared if they name the same thing, are worded alike, or mean something close. "We use the other one now" names nothing, so it is not found.
 - Of a text with several sentences, only those are compared in which the model found a relation between two things. One statement per write works best.
 - At most ten older facts are compared with a new one, those worded most alike first.
 

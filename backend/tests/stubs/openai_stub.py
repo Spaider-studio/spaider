@@ -79,11 +79,9 @@ class OpenAIStub:
         user = _content(next((m for m in reversed(messages) if m.get("role") == "user"), {}))
         everything = f"{system} {user}"
         if "superseded_ids" in user:
-            # Quick to call something outdated, but not two sentences that have nothing in common.
-            new, existing = user.split("NEW fact:")[-1].split("EXISTING facts:")
-            told = {word for word in _WORD.findall(new.lower()) if len(word) > 3}
-            listed = re.findall(r"- id=([^:\s]+): (.+)", existing)
-            return json.dumps({"superseded_ids": [id for id, text in listed if told & set(_WORD.findall(text.lower()))]})
+            # The worst small model there is: whatever it is shown is outdated.
+            existing = user.split("EXISTING facts:")[-1]
+            return json.dumps({"superseded_ids": re.findall(r"- id=([^:\s]+):", existing)})
         if "is_sufficient" in everything:
             return json.dumps({"is_sufficient": True, "confidence": 0.95, "next_search_query": None, "feedback": []})
         if "Passage:" in user:
