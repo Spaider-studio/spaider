@@ -91,7 +91,10 @@ for (const route of PAGES) {
         r.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ detail: "Invalid key" }) })
       );
 
-      await page.goto(route);
+      // The page may already be on its way to the sign-in page, which ends this call with an error.
+      await page.goto(route).catch((error: Error) => {
+        if (!error.message.includes("interrupted by another navigation")) throw error;
+      });
 
       await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
     });
