@@ -429,6 +429,9 @@ jobs:
       - name: Start without Docker, review, restart
         run: python scripts/check_native.py
 
+      - name: Start at login
+        run: scripts/check_login_start.sh
+
   sdk-tests:
     needs: changes
     if: needs.changes.outputs.sdk == 'true'

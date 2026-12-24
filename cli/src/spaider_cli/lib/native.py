@@ -1,7 +1,7 @@
 """The lite stack without Docker: Neo4j and the API as ordinary processes of the current user.
 
 Everything is below ``~/.spaider/native``: programs, settings, data and logs.
-Nothing is installed system-wide and nothing starts by itself after a reboot.
+Nothing is installed system-wide. It starts at login only if asked to, see ``autostart``.
 
 * Neo4j is the archive its vendor publishes, checked against a fixed checksum.
 * The API is installed into a virtual environment of its own, from the release
