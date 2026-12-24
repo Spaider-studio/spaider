@@ -1,10 +1,13 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const reheat = vi.fn();
 const made: { _destructor: ReturnType<typeof vi.fn> }[] = [];
 /** Every setting returns the graph again, as in the library. */
 function fakeGraph() {
-  const graph: Record<string, unknown> = { _destructor: vi.fn(), postProcessingComposer: () => null, d3Force: () => null };
+  const graph: Record<string, unknown> = {
+    _destructor: vi.fn(), postProcessingComposer: () => null, d3Force: () => null, d3ReheatSimulation: reheat,
+  };
   return new Proxy(graph, { get: (target, name) => (name in target ? target[name as string] : () => new Proxy(target, handler)) }) as never;
 }
 const handler: ProxyHandler<Record<string, unknown>> = {
@@ -28,6 +31,7 @@ const disconnect = vi.fn();
 beforeEach(() => {
   made.length = 0;
   disconnect.mockReset();
+  reheat.mockReset();
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect = disconnect; });
 });
 
@@ -52,4 +56,15 @@ describe.each([
 
     expect(made).toHaveLength(0);
   });
+});
+
+it("leaves it to the library to start the simulation, once it has the data", async () => {
+  const { rerender } = render(<GraphCanvas3D nodes={[]} edges={[]} />);
+  await waitFor(() => expect(made).toHaveLength(1));
+  await act(async () => {});
+
+  rerender(<GraphCanvas3D nodes={[{ id: "a", label: "A", type: "CONCEPT" } as never]} edges={[]} />);
+
+  // Started here, the next frame failed with "Cannot read properties of undefined (reading 'tick')".
+  expect(reheat).not.toHaveBeenCalled();
 });

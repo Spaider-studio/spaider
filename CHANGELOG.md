@@ -108,6 +108,7 @@ for their released versions. The release process is documented in
 - The synthesizer ran all three strategies whichever was chosen in the Studio, wrote OpenAI messages for ShareGPT, and
   filled only a third of the requested samples with a single strategy.
 - The 3D graph kept drawing after its page was left, once more for each visit.
+- The 3D graph could fail while loading ("Cannot read properties of undefined"), if it was drawn before its data was ready.
 - The overview limited nodes and edges independently, so most edges of a large graph were missing. The numbers beside
   each other on a page now mean the same, and say if only a part of a graph is loaded.
 - The Studio claimed "No agents yet", "Nobody has a role" or "No graph data" when access was refused, and said nothing

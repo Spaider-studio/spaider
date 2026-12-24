@@ -313,10 +313,7 @@ export default function GraphCanvas3D({
 
     graphRef.current.graphData(buildGraphData());
 
-    // Only reconfigure forces and reheat the simulation when the view MODE
-    // changes (full ↔ cluster).  Reheating on every incremental data update
-    // (e.g. fetchGraph then fetchClusters completing separately) makes the
-    // graph jump and re-layout multiple times per refresh cycle.
+    // Only reconfigure forces when the view MODE changes (full ↔ cluster).
     const isClusterView = nodes.length > 0 && nodes.every((n) => n.type === "CLUSTER");
     const modeChanged = wasClusterViewRef.current !== isClusterView;
     wasClusterViewRef.current = isClusterView;
@@ -335,7 +332,8 @@ export default function GraphCanvas3D({
         if (linkForce) {
           linkForce.distance(isClusterView ? 300 : 30);
         }
-        graphRef.current.d3ReheatSimulation();
+        // The new data starts the simulation by itself. Doing it here as well would start it before the library
+        // has taken the data over, and a frame drawn in between fails.
       } catch {
         // d3Force may not be available in all versions — silent fallback
       }
