@@ -385,3 +385,80 @@ async def test_node_delete_needs_editor_on_the_owning_kb(auth_world):
     assert allowed.status_code == 200, allowed.text
     assert allowed.json()["audit_entry"]["agent_id"] == kb["id"]
     assert allowed.json()["audit_entry"]["node_label"] == "L"
+
+
+# ── Changing an account ───────────────────────────────────────────────────
+
+
+async def _change(world, key, method, path, expect=200, **body):
+    response = await world.client.request(method, f"/api/v1/principals/{path}", json=body or None, headers=world.headers(key))
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def test_a_disabled_account_can_be_enabled_again(auth_world):
+    kb = await auth_world.create_kb()
+    user = await auth_world.identity.create_user(auth_world.org_id, "Ana")
+    await auth_world.identity.grant_role(auth_world.org_id, kb["id"], user["id"], "reader")
+    url = f"/api/v1/principals/{user['id']}"
+    await _change(auth_world, auth_world.owner_key, "POST", f"{user['id']}/enable", 409)
+    assert (await auth_world.client.delete(url, headers=auth_world.headers(auth_world.owner_key))).status_code == 200
+    listed = {item["id"]: item for item in await auth_world.identity.list_members(kb["id"])}
+    assert listed[user["id"]]["disabled"] is True and listed[user["id"]]["clearance_level"] == 1
+
+    fresh = (await _change(auth_world, auth_world.owner_key, "POST", f"{user['id']}/enable"))["api_key"]
+    # The new key works, with the role from before. The old one stays revoked.
+    body = {"agent_id": kb["id"], "query": "x"}
+    assert (await auth_world.client.post("/api/v1/recall", json=body, headers=auth_world.headers(fresh))).status_code == 200
+    assert (await auth_world.client.post("/api/v1/recall", json=body, headers=auth_world.headers(user["api_key"]))).status_code == 401
+
+
+async def test_clearance_changes_at_once(auth_world):
+    user = await auth_world.identity.create_user(auth_world.org_id, "Ana")
+    await _change(auth_world, auth_world.owner_key, "PUT", f"{user['id']}/clearance", clearance_level=3)
+    assert (await auth_world.identity.resolve_key(user["api_key"])).clearance_level == 3
+    await _change(auth_world, auth_world.owner_key, "PUT", f"{user['id']}/clearance", 422, clearance_level=6)
+    await _change(auth_world, auth_world.owner_key, "PUT", "nobody/clearance", 404, clearance_level=2)
+
+
+async def test_who_may_change_an_account(auth_world):
+    make = auth_world.identity.create_user
+    admin = await make(auth_world.org_id, "admin", org_role="admin", clearance_level=3)
+    member, secret = await make(auth_world.org_id, "member"), await make(auth_world.org_id, "secret", clearance_level=5)
+    owner = (await auth_world.identity.resolve_key(auth_world.owner_key)).id
+    for method, path, body in (("PUT", "clearance", {"clearance_level": 1}), ("DELETE", "", {}), ("POST", "enable", {})):
+        def at(principal, path=path):
+            return f"{principal}/{path}".rstrip("/")
+
+        await _change(auth_world, member["api_key"], method, at(admin["id"]), 403, **body)
+        await _change(auth_world, admin["api_key"], method, at(owner), 403, **body)
+        # Nobody locks themselves out, or lets themselves see more.
+        await _change(auth_world, admin["api_key"], method, at(admin["id"]), 409, **body)
+        await _change(auth_world, auth_world.owner_key, method, at(owner), 409, **body)
+    # Not above one's own clearance, and not someone who stands above it.
+    await _change(auth_world, admin["api_key"], "PUT", f"{member['id']}/clearance", 403, clearance_level=4)
+    await _change(auth_world, admin["api_key"], "PUT", f"{secret['id']}/clearance", 403, clearance_level=1)
+    await _change(auth_world, admin["api_key"], "PUT", f"{member['id']}/clearance", clearance_level=3)
+
+
+async def test_groups_are_listed_with_their_members_and_can_be_deleted(auth_world):
+    kb, headers = await auth_world.create_kb(), auth_world.headers(auth_world.owner_key)
+    user = await auth_world.identity.create_user(auth_world.org_id, "Ana")
+    group = (await auth_world.client.post("/api/v1/groups", json={"name": "team"}, headers=headers)).json()
+    await auth_world.client.put(f"/api/v1/groups/{group['id']}/members/{user['id']}", headers=headers)
+    await auth_world.client.put(f"/api/v1/agents/{kb['id']}/members/{group['id']}", json={"role": "reader"}, headers=headers)
+    listed = (await auth_world.client.get("/api/v1/groups", headers=headers)).json()["groups"]
+    assert listed == [{"id": group["id"], "name": "team", "members": [{"id": user["id"], "name": "Ana"}], "knowledge_bases": 1}]
+
+    async def asks():
+        body = {"agent_id": kb["id"], "query": "x"}
+        return (await auth_world.client.post("/api/v1/recall", json=body, headers=auth_world.headers(user["api_key"]))).status_code
+
+    assert await asks() == 200
+    for path, method in ((f"/groups/{group['id']}", "DELETE"), ("/groups", "GET")):
+        assert (await auth_world.client.request(method, f"/api/v1{path}", headers=auth_world.headers(user["api_key"]))).status_code == 403
+    assert (await auth_world.client.delete(f"/api/v1/groups/{group['id']}", headers=headers)).status_code == 200
+    assert await asks() == 403
+    assert (await auth_world.client.delete(f"/api/v1/groups/{group['id']}", headers=headers)).status_code == 404
+    # A person is no group.
+    assert (await auth_world.client.delete(f"/api/v1/groups/{user['id']}", headers=headers)).status_code == 404

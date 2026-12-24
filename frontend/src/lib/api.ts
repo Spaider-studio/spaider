@@ -350,6 +350,9 @@ export interface Grant {
   id: string;
   source_kb: string;
   target_kb: string;
+  /** The names, also of a knowledge base that the caller cannot open. */
+  source_name?: string;
+  target_name?: string;
   status: string;
   node_types?: string[] | null;
   relation_types?: string[] | null;
@@ -373,8 +376,9 @@ export function requestGrant(body: {
   return request<Grant>("/federation/grants", { method: "POST", body: JSON.stringify(body) });
 }
 
-export function approveGrant(id: string): Promise<Grant> {
-  return request<Grant>(`/federation/grants/${id}/approve`, { method: "POST", body: "{}" });
+/** Without `expires_at`, the end that was asked for applies. */
+export function approveGrant(id: string, decision: { expires_at?: string } = {}): Promise<Grant> {
+  return request<Grant>(`/federation/grants/${id}/approve`, { method: "POST", body: JSON.stringify(decision) });
 }
 
 export function denyGrant(id: string): Promise<Grant> {
@@ -383,6 +387,21 @@ export function denyGrant(id: string): Promise<Grant> {
 
 export function revokeGrant(id: string): Promise<Grant> {
   return request<Grant>(`/federation/grants/${id}`, { method: "DELETE" });
+}
+
+export interface Hit {
+  type: "node" | "episode";
+  id: string;
+  kind: string;
+  text: string;
+  label?: string;
+  score: number;
+}
+
+/** What is stored about this, without a language model. */
+export async function recall(agentId: string, query: string, limit = 20): Promise<Hit[]> {
+  const body = JSON.stringify({ agent_id: agentId, query, limit });
+  return (await request<{ results: Hit[] }>("/recall", { method: "POST", body })).results;
 }
 
 export interface KnowledgePR {
@@ -468,6 +487,20 @@ export async function listPrincipals(): Promise<Principal[]> {
   return res.principals;
 }
 
+/** Applies in every knowledge base, at once. */
+export function setClearance(principalId: string, level: number): Promise<unknown> {
+  return request(`/principals/${principalId}/clearance`, { method: "PUT", body: JSON.stringify({ clearance_level: level }) });
+}
+
+export function disablePrincipal(principalId: string): Promise<unknown> {
+  return request(`/principals/${principalId}`, { method: "DELETE" });
+}
+
+/** The old keys stay revoked, so the answer holds a new one. */
+export function enablePrincipal(principalId: string): Promise<{ api_key: string }> {
+  return request(`/principals/${principalId}/enable`, { method: "POST" });
+}
+
 export function createUser(body: {
   name: string;
   email?: string;
@@ -488,6 +521,9 @@ export interface Member {
   name?: string;
   role: string;
   kind?: string;
+  /** Null for a group, whose members have their own. */
+  clearance_level?: number | null;
+  disabled?: boolean;
 }
 
 export async function listMembers(agentId: string): Promise<Member[]> {

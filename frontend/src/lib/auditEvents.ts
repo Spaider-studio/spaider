@@ -8,6 +8,8 @@ const LABELS: Record<string, string> = {
   query_received: "Question received",
   query_answered: "Question answered",
   query_failed: "Question failed",
+  memory_searched: "Memory searched",
+  note_stored: "Note stored",
   fact_disputed: "Contradiction found",
   review_opened: "Statement waits for review",
   review_accepted: "Statement approved",
@@ -39,7 +41,7 @@ export type EventKind = "write" | "ask" | "decide" | "failed" | "other";
 /** What an event is about, for its icon and colour. */
 export function eventKind(type: string): EventKind {
   if (type.endsWith("_failed")) return "failed";
-  if (type.startsWith("ingest_") || type === "graph_mutation") return "write";
-  if (type.startsWith("query_")) return "ask";
+  if (type.startsWith("ingest_") || type === "graph_mutation" || type === "note_stored") return "write";
+  if (type.startsWith("query_") || type === "memory_searched") return "ask";
   return type in LABELS ? "decide" : "other";
 }

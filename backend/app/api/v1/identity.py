@@ -107,7 +107,9 @@ class SignIn(BaseModel):
 _REFUSED = {
     "unknown": (status.HTTP_401_UNAUTHORIZED, "This server does not know that key."),
     "replaced": (status.HTTP_401_UNAUTHORIZED, "That key was replaced or withdrawn. Use the new one."),
-    "disabled": (status.HTTP_403_FORBIDDEN, "This account is disabled. An administrator can enable it again."),
+    "disabled": (
+        status.HTTP_403_FORBIDDEN, "This account is disabled. An administrator can enable it again, under Members.",
+    ),
 }
 
 
@@ -218,17 +220,72 @@ async def create_user(body: UserCreate, auth: Principal = Depends(get_principal)
     )
 
 
-@router.delete("/principals/{principal_id}")
-async def disable_principal(principal_id: str, auth: Principal = Depends(get_principal)):
-    """Disable a user or service account and revoke all of its keys."""
+async def _someone_else(auth: Principal, principal_id: str) -> None:
+    """Whether the caller may change this account at all."""
     await require_org(auth, OrgAction.MANAGE_PRINCIPALS)
-    identity = get_identity_service()
-    target_role = await identity.org_role_of(auth.org_id, principal_id)
+    target_role = await get_identity_service().org_role_of(auth.org_id, principal_id)
     if target_role is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Principal not found in this organization.")
-    if target_role == OrgRole.OWNER and auth.org_role != OrgRole.OWNER and not auth.insecure:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only an owner can disable an owner.")
-    await identity.disable_principal(auth.org_id, principal_id)
+    if auth.insecure:
+        return
+    if principal_id == auth.id:
+        # Nobody locks themselves out, and an organization keeps an owner.
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Someone else has to change your own account.")
+    if target_role == OrgRole.OWNER and auth.org_role != OrgRole.OWNER:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only an owner can change the account of an owner.")
+
+
+class Clearance(BaseModel):
+    clearance_level: int = Field(ge=1, le=5)
+
+
+@router.put("/principals/{principal_id}/clearance")
+async def set_clearance(principal_id: str, body: Clearance, auth: Principal = Depends(get_principal)):
+    """How sensitive a piece of knowledge someone can see, in every knowledge base. Applies at once."""
+    await _someone_else(auth, principal_id)
+    _check_clearance(auth, body.clearance_level)
+    known = {item["id"]: item for item in await get_identity_service().list_principals(auth.org_id)}
+    _check_clearance(auth, known[principal_id]["clearance_level"])
+    try:
+        await get_identity_service().set_clearance(auth.org_id, principal_id, body.clearance_level)
+    except UnknownPrincipal as exc:
+        raise _not_found(exc) from exc
+    return {"success": True}
+
+
+@router.delete("/principals/{principal_id}")
+async def disable_principal(principal_id: str, auth: Principal = Depends(get_principal)):
+    """Disable a user or service account and revoke all of its keys. Its roles are kept, and it can be enabled again."""
+    await _someone_else(auth, principal_id)
+    await get_identity_service().disable_principal(auth.org_id, principal_id)
+    return {"success": True}
+
+
+@router.post("/principals/{principal_id}/enable")
+async def enable_principal(principal_id: str, auth: Principal = Depends(get_principal)):
+    """Let a disabled account in again, with the roles it had. Its old keys stay revoked: the new one is shown once."""
+    await _someone_else(auth, principal_id)
+    try:
+        return {"api_key": await get_identity_service().enable_principal(auth.org_id, principal_id)}
+    except UnknownPrincipal as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="This account is not disabled.") from exc
+
+
+@router.get("/groups")
+async def list_groups(auth: Principal = Depends(get_principal)):
+    """Groups with their members, and on how many knowledge bases each has a role."""
+    await require_org(auth, OrgAction.MANAGE_PRINCIPALS)
+    return {"groups": await get_identity_service().list_groups(auth.org_id)}
+
+
+@router.delete("/groups/{group_id}")
+async def delete_group(group_id: str, auth: Principal = Depends(get_principal)):
+    """Delete a group and the roles it had. Its members stay, with the roles of their own."""
+    await require_org(auth, OrgAction.MANAGE_PRINCIPALS)
+    try:
+        await get_identity_service().delete_group(auth.org_id, group_id)
+    except UnknownPrincipal as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Group not found in this organization.") from exc
     return {"success": True}
 
 

@@ -3,12 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/api", () => ({
   createServiceAccount: vi.fn(), createUser: vi.fn(), listMembers: vi.fn(), listPrincipals: vi.fn(),
+  disablePrincipal: vi.fn(), enablePrincipal: vi.fn(), setClearance: vi.fn(),
   removeMember: vi.fn(), setMemberRole: vi.fn(), getAgents: vi.fn(), whoAmI: vi.fn(),
 }));
 vi.mock("@/components/layout/DashboardShell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
+import { useMe } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
-import { getAgents, listMembers, listPrincipals, removeMember, whoAmI } from "@/lib/api";
+import {
+  disablePrincipal, enablePrincipal, getAgents, listMembers, listPrincipals, removeMember, setClearance, whoAmI,
+} from "@/lib/api";
 import MembersPage from "./page";
 
 const NOBODY = "Nobody has a role on this knowledge base yet.";
@@ -59,5 +63,54 @@ describe("Members", () => {
     render(<MembersPage />);
 
     expect(await screen.findByText(NOBODY)).toBeTruthy();
+  });
+
+  describe("accounts", () => {
+    const people = [
+      { id: "me", name: "Olga", kind: "user", org_role: "owner", clearance_level: 5, disabled: false },
+      { id: "p1", name: "Ana", kind: "user", org_role: "member", clearance_level: 1, disabled: false },
+      { id: "p2", name: "Ben", kind: "user", org_role: "member", clearance_level: 2, disabled: true },
+    ];
+    beforeEach(() => {
+      vi.mocked(whoAmI).mockResolvedValue({ id: "me", org_actions: ["org.manage_principals"] } as never);
+      useMe.getState().forget();
+      vi.mocked(listMembers).mockResolvedValue([{ id: "p1", name: "Ana", role: "reader", kind: "user", clearance_level: 1 }]);
+      vi.mocked(listPrincipals).mockResolvedValue(people);
+    });
+
+    it("shows and changes clearance, but not your own", async () => {
+      vi.mocked(setClearance).mockResolvedValue({});
+      render(<MembersPage />);
+
+      const select = (await screen.findByLabelText("Clearance for Ana")) as HTMLSelectElement;
+      expect(select.value).toBe("1");
+      fireEvent.change(select, { target: { value: "3" } });
+      await waitFor(() => expect(setClearance).toHaveBeenCalledWith("p1", 3));
+      await waitFor(() => expect((screen.getByLabelText("Clearance for Olga") as HTMLSelectElement).disabled).toBe(true));
+    });
+
+    it("asks before an account is disabled", async () => {
+      vi.mocked(disablePrincipal).mockResolvedValue({});
+      render(<MembersPage />);
+
+      await screen.findByLabelText("Clearance for Ana");
+      await waitFor(() => expect((screen.getAllByRole("button", { name: "Disable" })[0] as HTMLButtonElement).disabled).toBe(true));
+      fireEvent.click(screen.getAllByRole("button", { name: "Disable" })[1]);
+      expect((await screen.findByRole("dialog")).textContent).toContain("Disable Ana?");
+      expect(disablePrincipal).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+      await waitFor(() => expect(disablePrincipal).toHaveBeenCalledWith("p1"));
+    });
+
+    it("shows a disabled account and enables it again with a new key", async () => {
+      vi.mocked(enablePrincipal).mockResolvedValue({ api_key: "sk-fresh" });
+      render(<MembersPage />);
+
+      expect(await screen.findByText("disabled")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Enable" }));
+      await waitFor(() => expect(enablePrincipal).toHaveBeenCalledWith("p2"));
+      expect(await screen.findByText(/New key for Ben/)).toBeTruthy();
+      expect(document.body.textContent).toContain("sk-fresh");
+    });
   });
 });

@@ -28,7 +28,7 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from app.config import settings
 from app.core.clickhouse import BACKLOG_RETRY_SECONDS, WriteBuffer, log_write_failure
 from app.core.throttled_log import warn_throttled
-from app.services.audit_result import FINAL_EVENTS, AuditResult, AuditStoreUnavailable, Before, about
+from app.services.audit_result import FINAL_EVENTS, USE, AuditResult, AuditStoreUnavailable, Before, about
 
 logger = logging.getLogger(__name__)
 
@@ -515,6 +515,25 @@ class ReplayService:
         if clickhouse_failed and not workflows:
             raise AuditStoreUnavailable("ClickHouse failed and the Kafka fallback found no workflows.")
         return AuditResult(workflows, source="kafka", complete=False)
+
+    async def usage(self, agent_id: str, since: str) -> list[dict]:
+        """How often this KB was written to and asked, by day and by whom. Counts only."""
+        if self._ch_client is None:
+            raise AuditStoreUnavailable("ClickHouse is not connected")
+        sql = (
+            "SELECT toString(toDate(timestamp, 'UTC')) AS day, event_type AS type, "
+            "JSONExtractString(payload, 'actor_id') AS by, uniqExact(workflow_id) AS n "
+            "FROM spaider.workflow_events WHERE agent_id = {agent:String} AND event_type IN {types:Array(String)} "
+            "AND timestamp >= parseDateTime64BestEffort({since:String}, 6, 'UTC') GROUP BY day, type, by"
+        )
+        params = {"agent": agent_id, "types": list(USE), "since": since}
+        try:
+            result = await asyncio.get_event_loop().run_in_executor(
+                None, lambda: self._ch_client.query(sql, parameters=params)
+            )
+        except Exception as exc:
+            raise AuditStoreUnavailable(type(exc).__name__) from exc
+        return [dict(zip(result.column_names, row)) for row in result.result_rows]
 
     async def _list_workflows_clickhouse(
         self,

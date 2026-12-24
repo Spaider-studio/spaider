@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from app.services.audit_result import Before, about, quotes
+from app.services.audit_result import USE, Before, about, quotes
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +127,21 @@ class AuditStore:
                     "MATCH (e:AuditEvent {agent_id: $kb}) WHERE e.event_id IN $ids SET e.payload = '{}'",
                     kb=agent_id, ids=quoting,
                 )
+
+    async def usage(self, agent_id: str, since: str) -> list[dict]:
+        """How often this KB was written to and asked, by day and by whom. Counts only."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (e:AuditEvent {agent_id: $kb})
+                WHERE e.event_type IN $types AND e.timestamp >= $since
+                WITH substring(e.timestamp, 0, 10) AS day, e.event_type AS type,
+                     split(split(e.payload, '"actor_id": "')[1], '"')[0] AS by, e.workflow_id AS run
+                RETURN day, type, by, count(DISTINCT run) AS n
+                """,
+                kb=agent_id, types=list(USE), since=since,
+            )
+            return [dict(record) async for record in result]
 
     async def list_workflows(
         self, *, agent_ids: Optional[list[str]] = None, limit: int = 50, before: Before = None

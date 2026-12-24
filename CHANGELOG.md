@@ -48,11 +48,21 @@ for their released versions. The release process is documented in
 - **Learning** explains each step of a sleep cycle and says when the next one is. **Train** says which model answers,
   and a model that was active before can be promoted again.
 
+- **Members** shows and changes everyone's clearance, and disabled accounts, which can be enabled again with a new key
+  (`PUT /principals/{id}/clearance`, `POST /principals/{id}/enable`).
+
 ### Changed
+- **Only what somebody said is evidence.** A model describes the names it finds, and small ones add what they know from
+  elsewhere: "a fictional company in the DC Comics universe". Such a description is no longer stored if the text does
+  not say so, and none of them is used for an answer or returned by recall. The statements are. A description that you
+  or a connector gives along with an entity still counts. After the upgrade, descriptions whose text is known and does
+  not support them are removed once. Those from before 0.6 stay visible in the graph, but are not used.
+- An answer no longer completes a date. "June 28" used to become "June 28, 2023".
 - **Recall returns what fits, and nothing if nothing does.** It used to return whatever was nearest: on 25 questions
   about things that were never stored, it answered all 25, and now none, while it still finds 35 of 35 stored ones.
   `query` does not ask the language model either if nothing stored is about the question. `score` is now the share of
-  the question that a hit covers, from 0 to 1. `RECALL_MIN_RELEVANCE` and `min_relevance` change the limit.
+  the question that a hit covers, from 0 to 1. `RECALL_MIN_RELEVANCE` and `min_relevance` change the limit. If the
+  words find nothing, one request to the embedding model compares the meaning, in the API and the CLI as well.
 - Questions that agents asked, and the answers they got, no longer come back as knowledge. Ask for them with
   `kinds: ["query", "answer"]`. A statement that is stored as text and as a fact comes once, and a description that a
   model wrote about a thing only if no statement fits.
@@ -81,6 +91,12 @@ for their released versions. The release process is documented in
   without saying so. `min_confidence` (0.7 by default) and `min_path_length` have an effect now.
 
 ### Fixed
+- With **Supersede updates** on, a statement in which the model recognised no name was never compared with anything:
+  "The canteen now closes at 3 pm" left "The canteen closes at 2 pm" as it was. Statements are now compared by their
+  wording and their meaning, whether or not a name was found, and a dispute, a replacement and an undo refer to the fact
+  itself. "The app" and "app" are one thing.
+- One in 64 new Docker installations did not start, because the generated Neo4j password began with "-". `spaider init`
+  replaces such a password, and `spaider doctor` names it.
 - With **Supersede updates** on, "The portal used to run on Oracle" could replace "The portal runs on MySQL", and
   "Dana moved to Berlin" could replace "Dana works at Vexa", if the model suggested it. Now they ask.
 - With ClickHouse, times in the audit log and in the analytics were wrong if the API did not run in UTC.

@@ -65,6 +65,7 @@ import contextvars
 import json
 import logging
 import re
+import uuid
 from typing import Any, Mapping, Optional
 
 import mcp.types as mcp_types
@@ -78,6 +79,7 @@ from app.core.relevance import Question
 from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
+from app.services.ingest_pipeline import fire_replay_event
 from app.services.query_service import QueryService
 from app.services.recall_service import RecallQuery, RecallService
 from app.services.review_service import Draft, ReviewService, episodes_draft, propose, text_draft
@@ -318,6 +320,13 @@ _NOTHING_FITS = (
 )
 
 
+def _audit(agent_id: str, principal: Principal, event: str, *, run: Optional[str] = None, **details) -> str:
+    """What an agent did, never what it said or read. Returns the id of the run, for the event that ends it."""
+    run = run or f"mcp-{uuid.uuid4()}"
+    fire_replay_event(run, agent_id, event, {"actor_id": principal.id, "source": _CLIENT.get(), **details})
+    return run
+
+
 def _facts_behind(question: str, result, *, nearest: bool, limit: int = 8) -> list:
     """The facts an answer rests on: those it cites, then others that are about the question."""
     facts = [n for n in (result.subgraph.nodes if result.subgraph else []) if n.type == "FACT" and n.description]
@@ -406,6 +415,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # model needs enough context that the relevant FACT-type nodes
         # actually surface alongside the entity nodes.
         top_k = arguments.get("top_k", 15)
+        asked = _audit(agent_id, principal, "query_received", question_length=len(question))
         result = await _get_query_service().query_nl(
             question,
             agent_id,
@@ -413,6 +423,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             max_clearance=_PRINCIPAL.get().clearance_level if _PRINCIPAL.get() else None,
         )
         nodes = result.subgraph.nodes if result.subgraph else []
+        _audit(agent_id, principal, "query_answered", run=asked, nodes_in_result=len(nodes))
 
         # FACT nodes carry what was said, word for word. The subgraph also holds their
         # neighbours, so only facts that the answer cites or that are about the question are shown.
@@ -498,6 +509,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         if author.needs_review:
             return await _hold(agent_id, author, episodes_draft([episode]))
         written = await EpisodeStore(_get_graph_service()._driver).write_batch(agent_id, [episode])
+        _audit(agent_id, principal, "note_stored", source=episode.source, text_length=len(episode.content))
         return [mcp_types.TextContent(type="text", text=json.dumps(written[0]))]
 
     if name == "spaider.recall":
@@ -514,6 +526,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
                 meaning=True,
             )
         )
+        _audit(agent_id, principal, "memory_searched", question_length=len(text), hits=len(results))
         if not results:
             return [mcp_types.TextContent(type="text", text=_NOTHING_FITS)]
         return [mcp_types.TextContent(type="text", text=json.dumps(results, default=str))]

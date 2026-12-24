@@ -276,6 +276,34 @@ class IdentityService:
             )
             return [dict(record) async for record in result]
 
+    async def set_clearance(self, org_id: str, principal_id: str, level: int) -> None:
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (p:Principal {id: $pid})-[:IN_ORG]->(:Org {id: $org}) WHERE NOT p:Group
+                SET p.clearance_level = $level
+                RETURN p.id AS id
+                """,
+                pid=principal_id, org=org_id, level=level,
+            )
+            if await result.single() is None:
+                raise UnknownPrincipal(principal_id)
+
+    async def enable_principal(self, org_id: str, principal_id: str) -> str:
+        """Let a disabled account in again. Its keys were revoked for good, so it gets a new one."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (p:Principal {id: $pid})-[:IN_ORG]->(:Org {id: $org}) WHERE coalesce(p.disabled, false)
+                REMOVE p.disabled, p.disabled_at
+                RETURN p.id AS id
+                """,
+                pid=principal_id, org=org_id,
+            )
+            if await result.single() is None:
+                raise UnknownPrincipal(principal_id)
+        return await self.rotate_key(principal_id)
+
     async def disable_principal(self, org_id: str, principal_id: str) -> None:
         async with self._driver.session() as session:
             result = await session.run(
@@ -325,6 +353,32 @@ class IdentityService:
                 role=OrgRole.MEMBER.value, now=_now(),
             )
         return {"id": group_id, "name": name}
+
+    async def list_groups(self, org_id: str) -> list[dict]:
+        async with self._driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (g:Group)-[:IN_ORG]->(:Org {id: $org})
+                OPTIONAL MATCH (p:Principal)-[:IN_GROUP]->(g)
+                WITH g, p ORDER BY p.name
+                RETURN g.id AS id, g.name AS name,
+                       [m IN collect(p {.id, .name}) WHERE m.id IS NOT NULL] AS members,
+                       COUNT { (g)-[:HAS_ROLE]->(:SystemAgent) } AS knowledge_bases
+                ORDER BY name
+                """,
+                org=org_id,
+            )
+            return [dict(record) async for record in result]
+
+    async def delete_group(self, org_id: str, group_id: str) -> None:
+        """The people stay. What they could open only through the group, they cannot open any more."""
+        async with self._driver.session() as session:
+            result = await session.run(
+                "MATCH (g:Group {id: $gid})-[:IN_ORG]->(:Org {id: $org}) WITH g, g.id AS id DETACH DELETE g RETURN id",
+                gid=group_id, org=org_id,
+            )
+            if await result.single() is None:
+                raise UnknownPrincipal(group_id)
 
     async def add_to_group(self, org_id: str, group_id: str, principal_id: str) -> None:
         async with self._driver.session() as session:
@@ -426,7 +480,9 @@ class IdentityService:
                 MATCH (p:Principal)-[r:HAS_ROLE]->(:SystemAgent {agent_id: $kb})
                 RETURN p.id AS id, p.name AS name, r.role AS role,
                        CASE WHEN p:Group THEN 'group'
-                            WHEN p:ServiceAccount THEN 'service_account' ELSE 'user' END AS kind
+                            WHEN p:ServiceAccount THEN 'service_account' ELSE 'user' END AS kind,
+                       CASE WHEN NOT p:Group THEN coalesce(p.clearance_level, 1) END AS clearance_level,
+                       coalesce(p.disabled, false) AS disabled
                 ORDER BY name
                 """,
                 kb=agent_id,

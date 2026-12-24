@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -27,8 +28,14 @@ def grant_request(
     node_type: Optional[list[str]] = typer.Option(None, "--node-type"),
     relation: Optional[list[str]] = typer.Option(None, "--relation"),
     max_clearance: int = typer.Option(1, "--max-clearance"),
-    expires_at: Optional[str] = typer.Option(None, "--expires-at", help="ISO 8601."),
+    expires_at: Optional[str] = typer.Option(None, "--expires-at", help="When it ends, such as 2027-01-31."),
 ) -> None:
+    if expires_at:
+        try:
+            expires_at = datetime.fromisoformat(expires_at).astimezone().isoformat()
+        except ValueError:
+            console.print(f"[red]✗[/] {expires_at} is no date. Write it like 2027-01-31 or 2027-01-31T18:00.")
+            raise typer.Exit(code=2) from None
     body = {
         "source_kb": source, "target_kb": target, "node_types": node_type or None,
         "relation_types": relation or None, "max_clearance": max_clearance, "expires_at": expires_at,

@@ -11,6 +11,13 @@ Before = Optional[tuple[str, str]]
 FINAL_EVENTS = ("ingest_completed", "ingest_failed", "query_answered", "query_failed")
 
 
+# What counts as use, by the event that begins it.
+USE = {
+    "ingest_received": "written", "ingest_queued": "written", "note_stored": "written",
+    "query_received": "asked", "memory_searched": "asked",
+}
+
+
 def _field(payload: Any, name: str) -> Optional[str]:
     try:
         found = json.loads(payload) if isinstance(payload, str) else payload

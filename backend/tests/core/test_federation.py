@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from app.core.authz import INSECURE_PRINCIPAL
 from app.core.jobs import drain_background
+from app.services.evidence import written_by_a_model
 from app.services.federation import FederationService, policy_predicate
 from app.services.knowledge_pr import KnowledgePRService
 from app.services.query_service import QueryService
@@ -139,7 +140,9 @@ async def test_a_kb_cannot_grant_to_itself(auth_world, kbs):
 
 
 async def test_an_expired_grant_stops_working(auth_world, kbs):
-    await _grant(auth_world, kbs, expires_at=_iso(-1))
+    grant = await _grant(auth_world, kbs, expires_at=_iso(+1))
+    async with auth_world.driver.session() as session:
+        await session.run("MATCH (g:FederationGrant {id: $id}) SET g.expires_at = $end", id=grant["id"], end=_iso(-1))
     sources = await FederationService(auth_world.driver).sources_for(kbs.target["id"], 5)
     assert len(sources) == 1
 
@@ -273,6 +276,43 @@ async def _snapshot(world, kb_id):
     nodes = await _rows(world, "MATCH (n:SpaiderNode {agent_id: $kb}) RETURN n.id AS id, properties(n) AS p ORDER BY id", kb=kb_id)
     edges = await _rows(world, "MATCH ()-[r:RELATION {agent_id: $kb}]->() RETURN r.id AS id, properties(r) AS p ORDER BY id", kb=kb_id)
     return nodes, edges
+
+
+async def test_a_grant_has_to_end_on_a_date_in_the_future(auth_world, kbs):
+    """Any text was accepted. "tomorrow" is later than every date when compared as text, so it never ended."""
+    body = {"source_kb": kbs.source["id"], "target_kb": kbs.target["id"]}
+    for end in ("tomorrow", "2099-01-01T00:00:00", _iso(-1)):
+        assert (await _post(auth_world, "/grants", auth_world.owner_key, {**body, "expires_at": end})).status_code == 422, end
+    created = await _post(auth_world, "/grants", auth_world.owner_key, {**body, "expires_at": "2099-01-01T02:00:00+02:00"})
+    assert created.json()["expires_at"] == "2099-01-01T00:00:00+00:00"
+
+    # One from before does not mean "never", either.
+    await _post(auth_world, f"/grants/{created.json()['id']}/approve", auth_world.owner_key)
+    service = FederationService(auth_world.driver)
+    assert len(await service.sources_for(kbs.target["id"], 5)) == 2
+    async with auth_world.driver.session() as session:
+        await session.run("MATCH (g:FederationGrant) SET g.expires_at = 'tomorrow'")
+    assert len(await service.sources_for(kbs.target["id"], 5)) == 1
+
+
+async def test_the_list_names_both_sides_for_who_can_see_only_one(auth_world, kbs):
+    await _grant(auth_world, kbs)
+    reader = await auth_world.member(kbs.target["id"], "reader")
+    [grant] = (await auth_world.client.get("/api/v1/federation/grants", headers=auth_world.headers(reader["api_key"]))).json()
+    assert (grant["source_name"], grant["target_name"]) == ("source", "target")
+
+
+async def test_what_a_model_wrote_does_not_become_evidence_by_being_copied(auth_world, kbs):
+    await _node(auth_world, kbs.source["id"], "said", type="FACT", description="Acme pays late.")
+    await _node(auth_world, kbs.source["id"], "acme", type="ORGANIZATION", description="A company from a cartoon")
+    await _node(auth_world, kbs.source["id"], "room", type="ROOM", description="Has forty seats")
+    await _edge(auth_world, kbs.source["id"], "said", "acme", "m", relation="MENTIONS")
+    await _apply(auth_world, await _kpr(auth_world, kbs, ["acme", "room"]))
+    assert await written_by_a_model(auth_world.driver, ["acme"]) == {"acme"}
+    async with auth_world.driver.session() as session:
+        rows = await (await session.run("MATCH (n:SpaiderNode {agent_id: $kb}) RETURN n.id AS id, n.description_from AS origin", kb=kbs.target["id"])).data()
+    origins = {row["id"]: row["origin"] for row in rows}
+    assert origins["acme"].startswith("kpr:") and origins["room"] == "given"
 
 
 async def _kpr(world, kbs, node_ids, key=None, title="merge"):

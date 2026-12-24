@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.core.authz import Principal, accessible_kbs, get_principal
 from app.services.federation import FederationService
@@ -28,7 +28,7 @@ class GrantRequest(BaseModel):
     node_types: Optional[list[str]] = None
     relation_types: Optional[list[str]] = None
     max_clearance: int = Field(default=1, ge=1, le=5)
-    expires_at: Optional[str] = None
+    expires_at: Optional[AwareDatetime] = Field(default=None, description="When it ends by itself. Never, if left out.")
     reason: Optional[str] = None
 
 
@@ -36,7 +36,7 @@ class GrantDecision(BaseModel):
     node_types: Optional[list[str]] = None
     relation_types: Optional[list[str]] = None
     max_clearance: Optional[int] = Field(default=None, ge=1, le=5)
-    expires_at: Optional[str] = None
+    expires_at: Optional[AwareDatetime] = None
 
 
 class KPRCreate(BaseModel):
@@ -53,6 +53,7 @@ async def request_grant(body: GrantRequest, auth: Principal = Depends(get_princi
 
 @router.get("/grants")
 async def list_grants(auth: Principal = Depends(get_principal)):
+    """Grants from and to every knowledge base the caller can read, with the names of both sides."""
     return await _grants().list_for(await accessible_kbs(auth))
 
 

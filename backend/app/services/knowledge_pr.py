@@ -27,6 +27,7 @@ from app.core.authz import Action, Principal, authorize
 from app.core.kv import bump_cache_generation
 from app.services import text_origin
 from app.services.audit_store import AuditStore
+from app.services.evidence import WRITTEN_BY_A_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -113,15 +114,16 @@ class KnowledgePRService:
 
     async def _diff(self, tx, source_kb: str, target_kb: str, node_ids: list[str], clearance: int) -> dict:
         result = await tx.run(
-            """
-            MATCH (n:SpaiderNode {agent_id: $source})
+            f"""
+            MATCH (n:SpaiderNode {{agent_id: $source}})
             WHERE n.id IN $ids AND coalesce(n.clearance_level, 1) <= $clearance AND NOT n:SystemAgent
               AND NOT coalesce(n.superseded, false)
-            OPTIONAL MATCH (byId:SpaiderNode {id: n.id, agent_id: $target})
-            OPTIONAL MATCH (byName:SpaiderNode {agent_id: $target, label: n.label, type: n.type})
+            OPTIONAL MATCH (byId:SpaiderNode {{id: n.id, agent_id: $target}})
+            OPTIONAL MATCH (byName:SpaiderNode {{agent_id: $target, label: n.label, type: n.type}})
             WITH n, byId, head(collect(byName)) AS byName
             WITH n, coalesce(byId, byName) AS existing
-            RETURN properties(n) AS source, properties(existing) AS existing
+            RETURN properties(n) AS source, properties(existing) AS existing,
+                   {WRITTEN_BY_A_MODEL.format(n='n')} AS described
             """,
             source=source_kb,
             target=target_kb,
@@ -158,6 +160,8 @@ class KnowledgePRService:
                     "clearance": source_clearance,
                     "label": source.get("label"),
                     "changes": changes,
+                    # Its description is a model's account of something said over there.
+                    "described": row["described"],
                 }
             )
         result = await tx.run(
@@ -312,9 +316,15 @@ class KnowledgePRService:
             for field, change in fields.items():
                 if existing is not None and existing.get(field) != change["before"]:
                     raise HTTPException(status.HTTP_409_CONFLICT, detail="The target changed since this diff was made.")
+            # Their episodes are in the other knowledge base. Whether a model wrote the description still counts.
+            origins = {name: None for name in text_origin.FIELDS if name.removesuffix("_from") in fields}
+            if "description" in fields and "described" in item:
+                origins["description_from"] = f"kpr:{kpr['id']}" if item["described"] else text_origin.GIVEN
+            fields |= {
+                name: {"before": (existing or {}).get(name), "after": origin} for name, origin in origins.items()
+                if (existing or {}).get(name) != origin
+            }
             values = {field: change["after"] for field, change in fields.items()}
-            # Their episodes are in the other knowledge base.
-            values |= {name: None for name in text_origin.FIELDS if name.removesuffix("_from") in values}
             if item["action"] == "add":
                 await tx.run(
                     """

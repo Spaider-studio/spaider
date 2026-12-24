@@ -8,15 +8,18 @@ import { Button, Empty, ErrorNote, reason } from "@/components/shared/ui";
 import {
   createServiceAccount,
   createUser,
+  disablePrincipal,
+  enablePrincipal,
   listMembers,
   listPrincipals,
   removeMember,
+  setClearance,
   setMemberRole,
   type Member,
   type Principal,
 } from "@/lib/api";
 import { CLEARANCE_LEVELS, ROLES, roleLabel } from "@/lib/access";
-import { useKbMay, useOrgMay } from "@/hooks/useAccess";
+import { useKbMay, useMe, useOrgMay } from "@/hooks/useAccess";
 
 const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
 
@@ -184,8 +187,115 @@ function AddMember({
   );
 }
 
+const KINDS: Record<string, string> = { service_account: "app or agent key", group: "group", user: "person" };
+const clearanceLabel = (level: number) => CLEARANCE_LEVELS.find((item) => item.level === level)?.label ?? `Level ${level}`;
+
+/** Everyone in the organization. Clearance and access to SpAIder itself do not depend on a knowledge base. */
+function Accounts({ onChanged }: { onChanged: () => void }) {
+  const me = useMe((state) => state.me);
+  const [people, setPeople] = useState<Principal[] | null>(null);
+  const [error, setError] = useState("");
+  const [disabling, setDisabling] = useState<Principal | null>(null);
+  const [secret, setSecret] = useState<{ title: string; value: string } | null>(null);
+
+  const load = useCallback(() => {
+    listPrincipals()
+      .then((all) => setPeople(all.filter((item) => item.kind !== "group")))
+      .catch((e) => setError(reason(e)));
+  }, []);
+  useEffect(load, [load]);
+
+  async function act(action: Promise<unknown>) {
+    setError("");
+    try {
+      await action;
+      load();
+      onChanged();
+    } catch (e) {
+      setError(reason(e));
+    }
+  }
+
+  const label = (person: Principal) => person.name || person.email || person.id;
+  return (
+    <section className="mt-8">
+      <h2 className="mb-1 text-sm font-medium">Accounts in your organization</h2>
+      <p className="mb-2 text-xs text-zinc-400">
+        Clearance caps how sensitive a piece of knowledge someone can see, in every knowledge base. Disabling an account
+        ends its keys and its sessions at once, and keeps its roles.
+      </p>
+      {secret && <SecretOnce title={secret.title} value={secret.value} onClose={() => setSecret(null)} />}
+      <ErrorNote message={error} />
+      <ul className="divide-y divide-white/10">
+        {people?.map((person) => {
+          const own = person.id === me?.id;
+          const why = own ? "Someone else has to change your own account." : undefined;
+          return (
+            <li key={person.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+              <span className="min-w-0 truncate">
+                {label(person)}{" "}
+                <span className="text-xs text-zinc-400">
+                  {KINDS[person.kind] ?? person.kind}
+                  {own && ", you"}
+                </span>
+                {person.disabled && <span className="ml-2 rounded bg-amber-500/15 px-1.5 text-xs text-amber-300">disabled</span>}
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <select
+                  aria-label={`Clearance for ${label(person)}`}
+                  value={person.clearance_level}
+                  disabled={own}
+                  title={why}
+                  onChange={(event) => act(setClearance(person.id, Number(event.target.value)))}
+                  className={FIELD}
+                >
+                  {CLEARANCE_LEVELS.map((item) => (
+                    <option key={item.level} value={item.level}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                {person.disabled ? (
+                  <Button
+                    onClick={() =>
+                      act(
+                        enablePrincipal(person.id).then((created) =>
+                          setSecret({ title: `New key for ${label(person)}. The old one stays invalid.`, value: created.api_key })
+                        )
+                      )
+                    }
+                  >
+                    Enable
+                  </Button>
+                ) : (
+                  <Button onClick={() => setDisabling(person)} disabled={own} title={why}>
+                    Disable
+                  </Button>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <ConfirmDialog
+        open={disabling !== null}
+        onOpenChange={(open) => !open && setDisabling(null)}
+        title={`Disable ${disabling ? label(disabling) : "this account"}?`}
+        description="Every key and session of this account ends at once, in all knowledge bases. You can enable it again here, with a new key."
+        confirmLabel="Disable"
+        variant="destructive"
+        onConfirm={() => {
+          if (disabling) void act(disablePrincipal(disabling.id));
+          setDisabling(null);
+        }}
+      />
+    </section>
+  );
+}
+
 function Members({ agentId }: { agentId: string }) {
   const maySee = useKbMay("kb.manage", agentId);
+  const mayManagePeople = useOrgMay("org.manage_principals");
   const [removing, setRemoving] = useState<Member | null>(null);
   // null until the list is there: "nobody" would be wrong while it loads or is refused.
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -235,7 +345,9 @@ function Members({ agentId }: { agentId: string }) {
             <span className="min-w-0 truncate">
               {member.name || member.id}{" "}
               <span className="text-xs text-zinc-400">
-                {member.kind === "service_account" ? "app or agent key" : "person"}
+                {KINDS[member.kind ?? "user"] ?? "person"}
+                {member.clearance_level ? `, sees up to ${clearanceLabel(member.clearance_level)}` : ""}
+                {member.disabled ? ", disabled" : ""}
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-2">
@@ -273,6 +385,7 @@ function Members({ agentId }: { agentId: string }) {
           setRemoving(null);
         }}
       />
+      {mayManagePeople && <Accounts onChanged={load} />}
     </>
   );
 }

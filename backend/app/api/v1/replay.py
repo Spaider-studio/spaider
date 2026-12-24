@@ -170,6 +170,22 @@ async def _from_every_store(read: Callable[[Any], Awaitable[list]]) -> AuditResu
     return AuditResult([*streamed, *local], source=source, complete=complete)
 
 
+async def usage_from_every_store(agent_id: str, since: str) -> tuple[list[dict], bool]:
+    """Counts of use from the same places as the log itself, and whether all of them answered."""
+    from app.services.audit_store import AuditStore
+
+    service = await _get_replay_service()
+    if isinstance(service, AuditStore):
+        return await service.usage(agent_id, since), True
+    local = await _local_store().usage(agent_id, since)
+    try:
+        if service is None:
+            raise AuditStoreUnavailable("no connection")
+        return [*await service.usage(agent_id, since), *local], True
+    except AuditStoreUnavailable:
+        return local, False
+
+
 def _moment(value: str) -> datetime:
     moment = datetime.fromisoformat(value)
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)

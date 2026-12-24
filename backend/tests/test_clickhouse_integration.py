@@ -322,3 +322,28 @@ async def test_usage_is_counted_at_the_right_time(clickhouse_test, machine_in):
     service = await _recorded_analytics("kb")
     rows = await service._query("SELECT dateDiff('second', timestamp, now()) AS age FROM spaider.ingest_events")
     assert [abs(row["age"]) < 60 for row in rows] == [True]
+
+
+@pytest.mark.asyncio
+async def test_usage_counts_what_clickhouse_and_neo4j_hold(auth_world, clickhouse_test, monkeypatch):
+    from app.api.v1 import replay
+
+    kb = await auth_world.create_kb("usage")
+    service = await _started_service()
+    monkeypatch.setattr(replay, "_replay_service", service)
+    for event in ("query_received", "query_answered"):
+        await service._insert_event_clickhouse({
+            "event_id": event, "workflow_id": "run", "agent_id": kb["id"], "event_type": event,
+            "payload": {"actor_id": "someone"}, "graph_state_hash": "", "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
+    response = await auth_world.client.get(
+        "/api/v1/analytics/usage", params={"agent_id": kb["id"], "days": 2},
+        headers=auth_world.headers(auth_world.owner_key),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["complete"] is True and response.json()["days"][-1]["asked"] == 1
+    assert response.json()["people"][0]["id"] == "someone"
+    # Counts of other organizations stay out of the ranking.
+    analytics = await _recorded_analytics(kb["id"])
+    assert await analytics.get_top_agents(10, ["another"]) == []
+    assert [row["agent_id"] for row in await analytics.get_top_agents(10, [kb["id"]])] == [kb["id"]]
