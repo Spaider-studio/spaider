@@ -394,7 +394,8 @@ def test_without_a_copy_there_is_no_update(archive, monkeypatch, trouble):
     with pytest.raises(native.NativeError, match="Nothing was changed"):
         native.install(None, lambda line: None)
     assert "1.0.0" in (native.home() / "installed.json").read_text()
-    assert not (native.home() / "copies" / "unfinished").exists() and native.copies() == []
+    folder = native.home() / "copies"
+    assert not folder.exists() or list(folder.iterdir()) == []
 
 
 def test_an_update_that_was_interrupted_does_not_push_out_the_good_copies(archive, monkeypatch):
@@ -408,3 +409,20 @@ def test_an_update_that_was_interrupted_does_not_push_out_the_good_copies(archiv
     monkeypatch.setattr(native, "_install_python", works)
     native.install(None, lambda line: None)
     assert len(native.copies()) == 1
+    # The next update has a copy of its own again.
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.2.0")
+    monkeypatch.setattr(native.time, "strftime", lambda _: "2020-01-01T000000")
+    native.install(None, lambda line: None)
+    assert "2020-01-01T000000-1.1.0" in [path.name for path in native.copies()]
+
+
+def test_data_on_another_disk_is_copied_and_not_the_link_to_it(archive, monkeypatch, tmp_path):
+    _installed("1.0.0", monkeypatch)
+    data = native.home() / "data" / "neo4j"
+    data.rename(tmp_path / "big disk")
+    data.symlink_to(tmp_path / "big disk")
+    monkeypatch.setattr(native, "SERVER_VERSION", "1.1.0")
+    native.install(None, lambda line: None)
+    (data / "databases/store").write_text("new")
+    [copy] = native.copies()
+    assert (copy / "data/neo4j/databases/store").read_text() == "old" and not (copy / "data/neo4j").is_symlink()
