@@ -67,7 +67,8 @@ include = ["app*"]
 exclude = ["tests*", "scripts*"]
 
 [tool.setuptools.package-data]
-app = ["prompts/*.txt"]
+# The Studio is there if scripts/build_studio.py ran before the package was built.
+app = ["prompts/*.txt", "studio/**/*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

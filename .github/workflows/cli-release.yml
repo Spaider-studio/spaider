@@ -57,12 +57,13 @@ jobs:
       - name: Twine check
         run: twine check cli/dist/*
 
-      - name: The server that `spaider init --native` installs must be released
+      - name: The server that `spaider init` installs must be released
         if: ${{ inputs.dry_run != 'true' }}
         run: |
           version=$(sed -n 's/^SERVER_VERSION = "\(.*\)"$/\1/p' cli/src/spaider_cli/lib/native.py)
-          git ls-remote --exit-code --tags origin "refs/tags/v${version}" \
-            || { echo "Publish the release v${version} first, then run this again."; exit 1; }
+          curl --fail --silent --show-error --location --head --output /dev/null \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${version}/spaider_backend-${version}-py3-none-any.whl" \
+            || { echo "Publish the release v${version} with its server package first, then run this again."; exit 1; }
 
       - name: Publish to PyPI
         if: ${{ inputs.dry_run != 'true' }}

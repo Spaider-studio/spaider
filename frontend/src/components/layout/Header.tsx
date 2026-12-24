@@ -8,6 +8,7 @@ import CommandPalette from "./CommandPalette";
 import { useCommandShortcut } from "./useCommandShortcut";
 
 const PAGE_LABELS: Record<string, string> = {
+  "/start": "First steps",
   "/studio": "Neural Studio",
   "/multiverse": "Multiverse",
   "/agents": "Agents",

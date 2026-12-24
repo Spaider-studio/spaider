@@ -1,34 +1,83 @@
-// The key lives in sessionStorage so it ends with the tab and is never in a URL.
-const STORAGE_KEY = "spaider.apiKey";
+/**
+ * Being signed in is a cookie that the API sets and scripts cannot read, so a new tab is signed in as well.
+ * The API key itself is sent once, when signing in, and kept nowhere in the browser.
+ */
+const API = "/api/v1";
+// The API accepts the cookie only together with this header, which no other website can send.
+const STUDIO = { "X-Spaider-Studio": "1" };
 
-export function getApiKey(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.sessionStorage.getItem(STORAGE_KEY);
-}
-
-export function setApiKey(key: string): void {
-  window.sessionStorage.setItem(STORAGE_KEY, key);
-}
-
-export function clearApiKey(): void {
-  window.sessionStorage.removeItem(STORAGE_KEY);
-}
-
-/** fetch with the signed-in key. A 401 means the key is no longer good: go to login. */
-export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  const key = getApiKey();
-  if (key) headers.set("X-Api-Key", key);
-  const response = await fetch(input, { ...init, headers });
-  if (response.status === 401 && typeof window !== "undefined" && window.location.pathname !== "/login") {
-    clearApiKey();
-    window.location.assign("/login");
+/** Why someone could not be signed in: refused with a reason, or the server is not there. */
+export class SignInError extends Error {
+  constructor(readonly why: "refused" | "unreachable", message: string) {
+    super(message);
+    this.name = "SignInError";
   }
+}
+
+async function detailOf(response: Response): Promise<string | undefined> {
+  const body = (await response.json().catch(() => null)) as { detail?: unknown; error?: unknown } | null;
+  const said = body?.detail ?? body?.error;
+  return typeof said === "string" ? said : undefined;
+}
+
+/** Signs this browser in with an API key, or with the code from `spaider studio`. */
+export async function signIn(proof: { api_key: string } | { code: string }): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${API}/auth/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...STUDIO },
+      body: JSON.stringify(proof),
+    });
+  } catch {
+    throw new SignInError("unreachable", "The server cannot be reached.");
+  }
+  if (response.ok) return;
+  const detail = await detailOf(response);
+  // Without an answer from the API, whatever stands in front of it says 5xx.
+  if (response.status >= 500 || !detail) throw new SignInError("unreachable", "The server does not answer.");
+  throw new SignInError("refused", detail);
+}
+
+/** Ends the session on the server and in this browser, in every tab. */
+export async function signOut(): Promise<void> {
+  await fetch(`${API}/auth/session`, { method: "DELETE", headers: STUDIO }).catch(() => undefined);
+  leaveFor("/login");
+}
+
+/** A real navigation, not the router's: nothing of the person who was signed in stays in memory. */
+function leaveFor(page: string): void {
+  window.location.assign(page);
+}
+
+/** Where to go after signing in: the page that was asked for, never another website. */
+export function nextPage(search: string): string {
+  const next = new URLSearchParams(search).get("next") ?? "/";
+  return /^\/(?![/\\])/.test(next) ? next : "/";
+}
+
+function toSignIn(): void {
+  const { pathname, search } = window.location;
+  if (pathname.startsWith("/login")) return;
+  const from = pathname === "/" ? "" : `?${new URLSearchParams({ next: pathname + search })}`;
+  leaveFor(`/login${from}`);
+}
+
+/** fetch as the signed-in person. A 401 means that the session is over: go to the sign-in page. */
+export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers({ ...STUDIO });
+  new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+  if (typeof window !== "undefined" && new URL(input, window.location.origin).origin !== window.location.origin) {
+    // The cookie belongs to this address. A ticket stands for it, once, at the API's own.
+    headers.set("X-Spaider-Ticket", await connectionTicket());
+  }
+  const response = await fetch(input, { ...init, headers });
+  if (response.status === 401 && typeof window !== "undefined") toSignIn();
   return response;
 }
 
 /** A single-use ticket for a WebSocket or EventSource URL, which cannot carry headers. */
-export async function connectionTicket(baseUrl = "/api/v1"): Promise<string> {
+export async function connectionTicket(baseUrl = API): Promise<string> {
   const response = await authFetch(`${baseUrl}/auth/ticket`, { method: "POST" });
   if (!response.ok) throw new Error(`Ticket request failed: ${response.status}`);
   return ((await response.json()) as { ticket: string }).ticket;

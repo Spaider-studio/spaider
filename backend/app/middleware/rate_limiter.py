@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp
 
 from app.config import settings
+from app.core.authz import SESSION_COOKIE
 from app.core.kv import get_kv
 from app.core.security import hash_api_key
 
@@ -131,6 +132,7 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
         api_key = (
             request.headers.get("X-API-Key")
             or request.headers.get("Authorization", "").replace("Bearer ", "")
+            or request.cookies.get(SESSION_COOKIE)
             or (request.client.host if request.client else "anonymous")
         )
 

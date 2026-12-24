@@ -75,13 +75,13 @@ class ComposeResult:
     returncode: int
 
 
-def compose_up(repo_root: Path) -> ComposeResult:
-    """Build the checkout and start every service in the ``.env`` profile.
+def compose_up(repo_root: Path, build: bool = True) -> ComposeResult:
+    """Start every service in the ``.env`` profile, from a checkout or from released images.
 
-    Building matters: ``up`` alone pulls ``:latest``, which can be an older
-    release than the code that was cloned.
+    Building a checkout matters: ``up`` alone pulls ``:latest``, which can be an
+    older release than the code that was cloned.
     """
-    cmd = ["docker", "compose", "up", "-d", "--build"]
+    cmd = ["docker", "compose", "up", "-d", *(["--build"] if build else ["--no-build"])]
     result = subprocess.run(
         cmd, cwd=repo_root, capture_output=True, text=True, timeout=COMPOSE_UP_TIMEOUT,
     )

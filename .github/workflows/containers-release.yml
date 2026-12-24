@@ -1,13 +1,14 @@
 name: Release / Containers
 
 # Build + push the backend, worker, and frontend images to GitHub Container
-# Registry (GHCR) when a tagged release is pushed. Tags must match v*
+# Registry (GHCR) when a tagged release is pushed, and attach the server's Python
+# package, which carries the Studio, to the release. `spaider init` installs it. Tags must match v*
 # (e.g. v0.1.0). Run manually with workflow_dispatch + dry_run=true to build
 # the images without pushing — useful to validate the build before tagging.
 #
 # Images published (lowercase namespace, derived from the repo owner so this
 # survives the move into the Spaider-studio org without edits):
-#   ghcr.io/<owner>/spaider-backend   ← ./backend  (Dockerfile)
+#   ghcr.io/<owner>/spaider-backend   ← ./backend  (Dockerfile), with the Studio from ./frontend
 #   ghcr.io/<owner>/spaider-worker    ← ./backend  (Dockerfile.worker)
 #   ghcr.io/<owner>/spaider-frontend  ← ./frontend (Dockerfile)
 #
@@ -48,6 +49,8 @@ jobs:
           - image: spaider-backend
             context: ./backend
             dockerfile: ./backend/Dockerfile
+            # The API serves the Studio.
+            contexts: frontend=./frontend
           - image: spaider-worker
             context: ./backend
             dockerfile: ./backend/Dockerfile.worker
@@ -98,6 +101,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
+          build-contexts: ${{ matrix.contexts }}
           # Native amd64 + emulated arm64, so the published manifest is a
           # multi-arch list that resolves on both x86 servers and Apple Silicon.
           # The arm64 leg builds under QEMU emulation (slower, one-time CI cost).
@@ -107,3 +111,37 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  server-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # attach the file to the release
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build the Studio into the package
+        run: |
+          python scripts/build_studio.py --force
+          pip install build
+          python -m build --wheel backend
+          python scripts/check_server_package.py backend/dist/*.whl
+
+      - name: Attach it to the release
+        if: ${{ github.ref_type == 'tag' && github.event.inputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A tag that was pushed from a terminal has no release page yet.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" backend/dist/*.whl --clobber

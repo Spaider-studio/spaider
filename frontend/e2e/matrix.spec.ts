@@ -116,7 +116,6 @@ for (const role of ["reader", "contributor", "editor", "steward", "auditor"]) {
 
 /**
  * A page offers only what the role may use, so opening it never asks for something that is refused.
- * The audit log is the exception: only the server knows whose log someone may read, and says so.
  */
 for (const role of ["reader", "contributor", "editor", "steward"]) {
   test(`a ${role} opens every page without a refusal`, async ({ page }) => {
@@ -127,7 +126,7 @@ for (const role of ["reader", "contributor", "editor", "steward"]) {
     await login(page, role);
     await expect(page.getByText("The graph could not be loaded")).toHaveCount(0);
 
-    for (const route of PAGES.filter((one) => one !== "/audit")) {
+    for (const route of PAGES) {
       await page.goto(route);
       await page.waitForLoadState("networkidle");
     }

@@ -15,6 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import studio_files
 from app.api.router import api_router
 from app.config import settings
 from app.logging_config import configure_logging
@@ -580,6 +581,8 @@ async def _connect_kafka() -> None:
     logger.info("Kafka producer started")
 
 
+# The second address is for the Studio when the API serves it.
+@app.get("/api/health", include_in_schema=False)
 @app.get("/health", tags=["health"], summary="Service health check")
 async def health() -> dict[str, Any]:
     """
@@ -592,6 +595,8 @@ async def health() -> dict[str, Any]:
         "environment": settings.environment,
         # How the API runs: in a container, or directly on the machine (`spaider start` without Docker).
         "runtime": "container" if any(map(os.path.exists, ("/.dockerenv", "/run/.containerenv"))) else "native",
+        # Whether the Studio is served on this address.
+        "studio": studio_files.included(),
         "services": {},
     }
 
@@ -757,3 +762,6 @@ async def generic_error_handler(request: Request, exc: Exception) -> JSONRespons
         status_code=500,
         content={"detail": "An internal server error occurred.", "type": type(exc).__name__},
     )
+
+
+studio_files.mount(app)

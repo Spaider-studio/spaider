@@ -43,11 +43,12 @@ def _who(review: dict, field: str) -> str:
     return review.get(f"{field}_name") or review.get(field) or "unknown"
 
 
-def _resolve(prefix: str) -> str:
+def _resolve(prefix: str, agent: Optional[str]) -> str:
+    """The full id. Short ones are looked up in one knowledge base."""
     prefix = prefix.strip().lower()
     if len(prefix) >= _FULL_ID:
         return prefix
-    params = {"agent_id": client.agent_or_exit(None), "status": "all", "limit": 500}
+    params = {"agent_id": client.agent_or_exit(agent), "status": "all", "limit": 500}
     reviews = client.request("GET", "/reviews", params=params)["reviews"]
     matches = [item["id"] for item in reviews if item["id"].startswith(prefix)]
     if len(matches) != 1:
@@ -106,9 +107,9 @@ def list_reviews(
 
 
 @app.command("show")
-def show(proposal: str = _ID, raw: bool = _JSON) -> None:
+def show(proposal: str = _ID, agent: Optional[str] = _AGENT, raw: bool = _JSON) -> None:
     """Show one proposal in full, and what the memory says about it now."""
-    item = client.request("GET", f"/reviews/{_resolve(proposal)}")
+    item = client.request("GET", f"/reviews/{_resolve(proposal, agent)}")
     if raw:
         console.print_json(json.dumps(item))
         return
@@ -177,8 +178,8 @@ def _report(item: dict) -> None:
         _bullets(result["left_as_is"])
 
 
-def _decide(proposal: str, verb: str, **body) -> None:
-    _report(client.request("POST", f"/reviews/{_resolve(proposal)}/{verb}", json=body, timeout=_TIMEOUT))
+def _decide(proposal: str, agent: Optional[str], verb: str, **body) -> None:
+    _report(client.request("POST", f"/reviews/{_resolve(proposal, agent)}/{verb}", json=body, timeout=_TIMEOUT))
 
 
 @app.command("accept")
@@ -188,35 +189,38 @@ def accept(
         None, "--replaces", "-r",
         help="A statement that is no longer true with this one: its code from 'show', or the sentence. Repeatable.",
     ),
+    agent: Optional[str] = _AGENT,
 ) -> None:
     """Let the memory believe it."""
-    _decide(proposal, "accept", replaces=replaces or [], via="cli")
+    _decide(proposal, agent, "accept", replaces=replaces or [], via="cli")
 
 
 @app.command("reject")
 def reject(
-    proposal: str = _ID, reason: Optional[str] = typer.Option(None, "--reason", help="Shown to whoever proposed it.")
+    proposal: str = _ID,
+    reason: Optional[str] = typer.Option(None, "--reason", help="Shown to whoever proposed it."),
+    agent: Optional[str] = _AGENT,
 ) -> None:
     """Keep it out. In a dispute, the old statement stays."""
-    _decide(proposal, "reject", reason=reason, via="cli")
+    _decide(proposal, agent, "reject", reason=reason, via="cli")
 
 
 @app.command("keep-both")
-def keep_both(proposal: str = _ID) -> None:
+def keep_both(proposal: str = _ID, agent: Optional[str] = _AGENT) -> None:
     """Close a dispute: the two statements do not contradict each other."""
-    _decide(proposal, "keep-both", via="cli")
+    _decide(proposal, agent, "keep-both", via="cli")
 
 
 @app.command("undo")
-def undo(proposal: str = _ID) -> None:
+def undo(proposal: str = _ID, agent: Optional[str] = _AGENT) -> None:
     """Take a decision back, or an automatic replacement, with everything it changed."""
-    _decide(proposal, "revert", via="cli")
+    _decide(proposal, agent, "revert", via="cli")
 
 
 @app.command("forget")
-def forget(proposal: str = _ID) -> None:
+def forget(proposal: str = _ID, agent: Optional[str] = _AGENT) -> None:
     """Delete the text of a decided proposal. The decision stays on record."""
-    client.request("DELETE", f"/reviews/{_resolve(proposal)}/text")
+    client.request("DELETE", f"/reviews/{_resolve(proposal, agent)}/text")
     console.print("[green]✓[/] Text deleted.")
 
 

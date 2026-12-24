@@ -78,7 +78,7 @@ test("nothing keeps drawing after the graph pages are left", async ({ page }) =>
     await expect(page.locator("canvas").first()).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     await menu.getByRole("link", { name: "Settings" }).click();
-    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page).toHaveURL(/\/settings\/?$/);
   }
 
   expect(await framesInTwoSeconds()).toBeLessThan(10);

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 DEFAULT_API_BASE = "http://localhost:8000/api/v1"
 
@@ -39,8 +40,16 @@ def save(**values: Any) -> Path:
     return path
 
 
+def with_path(address: str) -> str:
+    """The API's address, also if only the server was given: http://localhost:8000."""
+    address = address.strip().rstrip("/")
+    if "://" not in address:
+        address = "http://" + address
+    return address if urlsplit(address).path else address + "/api/v1"
+
+
 def api_base() -> str:
-    return (os.environ.get("SPAIDER_API_BASE") or load().get("api_base") or DEFAULT_API_BASE).rstrip("/")
+    return with_path(os.environ.get("SPAIDER_API_BASE") or load().get("api_base") or DEFAULT_API_BASE)
 
 
 def api_key() -> str | None:

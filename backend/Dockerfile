@@ -1,3 +1,14 @@
+# The Studio as plain files. The API serves them on its own address. The build needs a second context:
+#   docker build --build-context frontend=./frontend ./backend
+FROM node:24-alpine AS studio
+WORKDIR /studio
+COPY --from=frontend package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY --from=frontend next.config.mjs tsconfig.json postcss.config.js tailwind.config.ts ./
+COPY --from=frontend src ./src
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build:static
+
 FROM python:3.13-slim-bookworm
 
 WORKDIR /app
@@ -32,6 +43,8 @@ RUN uv pip install --system --no-cache \
     --extra-index-url https://download.pytorch.org/whl/cpu \
     --index-strategy unsafe-best-match \
     ".[dev]"
+
+COPY --from=studio /studio/out ./app/studio
 
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin spaider \
     && mkdir -p /data /app/data && chown -R 10001:10001 /data /app/data

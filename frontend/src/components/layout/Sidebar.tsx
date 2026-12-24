@@ -13,8 +13,9 @@ import {
   Wifi,
   WifiOff,
   Globe2,
-  History, UserCog, Share2, Moon, GraduationCap, ClipboardCheck } from "lucide-react";
-import { useOrgMay } from "@/hooks/useAccess";
+  History, UserCog, Share2, Moon, GraduationCap, ClipboardCheck, LogOut } from "lucide-react";
+import { useMe, useOrgMay } from "@/hooks/useAccess";
+import { signOut } from "@/lib/auth";
 import { useKeepCounting } from "@/hooks/useWaitingReviews";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,30 @@ const NAV_ITEMS = [
   { href: "/audit", label: "Audit Log", icon: History, color: "#F59E0B" },
   { href: "/settings", label: "Settings", icon: Settings, color: "#A1A1AA" },
 ];
+
+/** Who is signed in, and the way out. */
+function Account({ expanded }: { expanded: boolean }) {
+  const me = useMe((state) => state.me);
+  if (!me) return null;
+  const name = me.name || (me.kind === "service_account" ? "An app's key" : "Signed in");
+  return (
+    <div className={cn("border-t border-white/10 px-3 py-2 flex items-center gap-2", !expanded && "justify-center px-0")}>
+      {expanded && (
+        <span className="min-w-0 flex-1 truncate text-xs text-[#A1A1AA]" title={name}>
+          {name}
+        </span>
+      )}
+      <button
+        onClick={() => void signOut()}
+        aria-label={`Sign out ${name}`}
+        title="Sign out"
+        className="rounded p-1.5 text-[#8B93A3] hover:bg-white/5 hover:text-[#E4E4E7]"
+      >
+        <LogOut className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
 
 const NARROW = "(max-width: 767px)";
 
@@ -160,6 +185,8 @@ export default function Sidebar() {
           );
         })}
       </nav>
+
+      <Account expanded={expanded} />
 
       {/* Connection status */}
       <div

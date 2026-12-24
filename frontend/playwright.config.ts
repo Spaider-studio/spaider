@@ -13,7 +13,7 @@ export default defineConfig({
   timeout: 60_000,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:13000",
+    baseURL: process.env.RIG_STUDIO ?? "http://localhost:13000",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",

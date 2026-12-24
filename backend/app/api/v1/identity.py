@@ -1,30 +1,41 @@
 """
 Identity API: bootstrap, callers, keys, members, service accounts and groups.
 
-``/auth/bootstrap`` is the only unauthenticated write in the API. It works once,
-and only with the operator's ``SPAIDER_BOOTSTRAP_TOKEN``.
+Two routes need no key: ``/auth/bootstrap`` works once, and only with the operator's
+``SPAIDER_BOOTSTRAP_TOKEN``. ``/auth/session`` exchanges a key or a login code for a browser's session.
 """
 from __future__ import annotations
 
 import hmac
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.core.authz import (
+    SESSION_COOKIE,
     Action,
     KBRole,
     OrgAction,
     OrgRole,
     Principal,
+    accessible_kbs,
     authorize,
     get_principal,
+    has_org_wide_access,
     org_actions,
     require_org,
+    resolve_token,
+    session_of,
 )
-from app.core.tickets import TICKET_TTL_SECONDS, issue_ticket
+from app.core.tickets import (
+    LOGIN_CODE_TTL_SECONDS,
+    TICKET_TTL_SECONDS,
+    issue_login_code,
+    issue_ticket,
+    redeem_login_code,
+)
 from app.services.identity_service import (
     AlreadyBootstrapped,
     UnknownPrincipal,
@@ -86,8 +97,77 @@ async def bootstrap(
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
+class SignIn(BaseModel):
+    """One of the two: an API key, or the code from ``spaider studio``."""
+
+    api_key: Optional[str] = Field(default=None, max_length=200)
+    code: Optional[str] = Field(default=None, max_length=200)
+
+
+_REFUSED = {
+    "unknown": (status.HTTP_401_UNAUTHORIZED, "This server does not know that key."),
+    "replaced": (status.HTTP_401_UNAUTHORIZED, "That key was replaced or withdrawn. Use the new one."),
+    "disabled": (status.HTTP_403_FORBIDDEN, "This account is disabled. An administrator can enable it again."),
+}
+
+
+def _cookie_options(request: Request) -> dict:
+    # Behind a proxy the API itself is reached without TLS.
+    secure = "https" in (request.url.scheme, request.headers.get("x-forwarded-proto", ""))
+    return {"path": "/api", "httponly": True, "samesite": "strict", "secure": secure}
+
+
+@public_router.post("/auth/session", status_code=201)
+async def sign_in(body: SignIn, request: Request, response: Response):
+    """Sign a browser in to the Studio.
+
+    The answer sets a cookie that scripts cannot read. It ends after `STUDIO_SESSION_DAYS`, when the person
+    signs out, and when their keys are replaced or their account is disabled.
+    """
+    service = get_identity_service()
+    if body.code:
+        principal = await redeem_login_code(body.code)
+        if principal is None:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                detail="This link was used already or is too old. Run `spaider studio` again.",
+            )
+    else:
+        key = (body.api_key or "").strip()
+        principal = await resolve_token(key)
+        if principal is None:
+            code, reason = _REFUSED[await service.why_refused(key)]
+            raise HTTPException(code, detail=reason)
+    if not principal.insecure:
+        days = settings.studio_session_days
+        token = await service.start_session(principal.id, days)
+        response.set_cookie(SESSION_COOKIE, token, max_age=days * 86400, **_cookie_options(request))
+    return _about(principal)
+
+
+@public_router.delete("/auth/session", status_code=204)
+async def sign_out(request: Request, response: Response):
+    """End this browser's session."""
+    token = session_of(request)
+    if token:
+        await get_identity_service().end_session(token)
+    response.delete_cookie(SESSION_COOKIE, **_cookie_options(request))
+
+
+@router.post("/auth/login-code", status_code=201)
+async def create_login_code(auth: Principal = Depends(get_principal)):
+    """A code that signs one browser in, once, within a minute. `spaider studio` puts it into the address it opens."""
+    return {"code": await issue_login_code(auth), "expires_in": LOGIN_CODE_TTL_SECONDS}
+
+
 @router.get("/auth/whoami")
 async def whoami(auth: Principal = Depends(get_principal)):
+    """Who is calling, and what they may do in the organization."""
+    audits = has_org_wide_access(auth, Action.AUDIT) or auth.insecure or bool(await accessible_kbs(auth, Action.AUDIT))
+    return {**_about(auth), "may_audit": audits}
+
+
+def _about(auth: Principal) -> dict:
     return {
         "id": auth.id,
         "kind": auth.kind,

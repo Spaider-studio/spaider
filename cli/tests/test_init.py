@@ -78,9 +78,9 @@ def test_init_full_happy_path(tmp_path: Path, monkeypatch):
     assert "LLM_API_KEY=sk-input-key" in env_body
     assert "SPAIDER_BOOTSTRAP_TOKEN=" in env_body
     assert "CONNECTOR_SECRET_KEY=" in env_body
-    # Final summary references the agent + key
     assert "dev-tester" in result.output
-    assert "sk-init-key" in result.output
+    # A key on the screen helps nobody: the Studio is opened with a command, and each client has its own.
+    assert "sk-init-key" not in result.output and "spaider studio" in result.output
     # The editor gets a key that may only contribute, not the agent's own.
     assert install_mcp.call_args.kwargs["api_key"] == "sk-client-key"
     assert "Restart Claude Code" in result.output

@@ -1,4 +1,6 @@
 node_modules
 .next
-.env*
-*.test.ts
+out
+test-results
+playwright-report
+e2e

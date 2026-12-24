@@ -24,7 +24,7 @@ class Server:
 
 
 @pytest.fixture
-def server(monkeypatch):
+def server(monkeypatch, tmp_path):
     server = Server()
 
     def call(method, path, *, key=None, **options):
@@ -52,7 +52,7 @@ def server(monkeypatch):
     monkeypatch.setattr(native, "supported", lambda: None)
     monkeypatch.setattr(native, "start", lambda checkout, log: None)
     monkeypatch.setattr("spaider_cli.commands.init._configure_providers", lambda **options: {})
-    monkeypatch.setattr(stack, "locate", lambda directory: "somewhere")
+    monkeypatch.setattr(stack, "locate", lambda directory: tmp_path / "somewhere")
     monkeypatch.setattr(stack, "compose", lambda *a, **k: type("Result", (), {"returncode": 0})())
     return server
 
@@ -128,4 +128,4 @@ def test_a_variable_that_would_win_is_named(server, monkeypatch, name, value):
 
 def test_help_says_what_happens_to_an_existing_install():
     output = " ".join(runner.invoke(app, ["init", "--help"]).output.replace("│", " ").split())
-    assert "Starts empty" in output and "keeps its own data" in output
+    assert "starts empty" in output and "keeps its own data" in output

@@ -47,17 +47,18 @@ never silently point at different code.
    `.github/release.yml`).
 3. Skim, edit the headline if you like, **Publish release**. Publishing
    creates the tag, which fires **Release / Containers**: three images pushed
-   to GHCR tagged `X.Y.Z`, `X.Y`, and the commit SHA.
+   to GHCR tagged `X.Y.Z`, `X.Y`, and the commit SHA, and the server's Python
+   package with the Studio in it, attached to the release.
 
 Tagging from the terminal works identically (`git tag v0.2.0 <sha> && git
 push origin v0.2.0`); you just won't get the notes page until you draft one.
 
 ## Order when the CLI needs a new server
 
-`spaider init --native` installs the server from the tag `v<SERVER_VERSION>` (`cli/src/spaider_cli/lib/native.py`),
-which must always be the version in `backend/pyproject.toml`. So when both change: merge the server version first,
-publish the product release, and only then merge the bump of `cli/pyproject.toml`. The CLI release refuses to
-publish while the tag does not exist.
+`spaider init` installs the server package that is attached to the release `v<SERVER_VERSION>`
+(`cli/src/spaider_cli/lib/native.py`), which must always be the version in `backend/pyproject.toml`. So when both
+change: merge the server version first, publish the product release, wait for **Release / Containers**, and only then
+merge the bump of `cli/pyproject.toml`. The CLI release refuses to publish while the package is not there.
 
 ## Rehearsing
 

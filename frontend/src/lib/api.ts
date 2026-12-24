@@ -445,6 +445,8 @@ export interface WhoAmI {
   default_kb?: string | null;
   /** What the person may do in the organization. */
   org_actions?: string[];
+  /** Whether there is any audit log the person may read. */
+  may_audit?: boolean;
 }
 
 export function whoAmI(): Promise<WhoAmI> {
@@ -690,6 +692,7 @@ type WorkflowSummaryResponse = {
   event_count: number;
   last_type?: string | null;
   source?: string | null;
+  by_name?: string | null;
 };
 
 type WorkflowListResponse = {
@@ -707,6 +710,7 @@ type WorkflowEventResponse = {
   event_type: string;
   payload?: Record<string, unknown>;
   timestamp: string;
+  by_name?: string | null;
 };
 
 type WorkflowEventsResponse = {
@@ -741,6 +745,7 @@ export async function getWorkflowRuns(agentId?: string, before?: string): Promis
       event_count: run.event_count,
       last_type: run.last_type,
       source: run.source,
+      by_name: run.by_name,
     })),
     complete: res.complete !== false,
     next: res.next ?? null,
@@ -761,6 +766,7 @@ export async function getReplayEvents(runId: string): Promise<ReplayEventList> {
       type: ev.event_type,
       agent_id: ev.agent_id,
       metadata: ev.payload ?? {},
+      by_name: ev.by_name,
     })),
     complete: res.complete !== false,
   };

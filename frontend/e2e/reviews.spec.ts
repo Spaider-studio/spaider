@@ -46,7 +46,7 @@ async function world(mode: "off" | "contributors", supersede = false, agentName 
 /** Everyone here sees one knowledge base, so it is the one that opens. */
 async function reviewsFor(page: Page, key: string) {
   await loginWithKey(page, key);
-  await page.locator('a[href="/reviews"]').click();
+  await counter(page).click();
   await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
 }
 
@@ -60,7 +60,8 @@ const waiting = (key: string, count: number) =>
 
 const entry = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
 const openEntry = (page: Page, text: string) => entry(page, text).getByRole("button", { name: text }).first().click();
-const counter = (page: Page) => page.locator('a[href="/reviews"]');
+// In the menu. The first steps link there as well.
+const counter = (page: Page) => page.locator('nav a[href="/reviews"]');
 
 test("an agent proposes, a person accepts and names what it replaces, and takes it back", async ({ page }) => {
   const { keys, say, memorySays } = await world("contributors");

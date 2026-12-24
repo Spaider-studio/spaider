@@ -68,12 +68,17 @@ jobs:
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
+              - 'sdk/python/contract/**'
+              - 'scripts/build_studio.py'
               - '.github/workflows/ci.yml'
             cli:
               - 'cli/**'
               - '.github/workflows/ci.yml'
             native:
               - 'cli/src/spaider_cli/lib/native.py'
+              - 'cli/src/spaider_cli/commands/studio.py'
+              - 'backend/app/studio_files.py'
+              - 'scripts/build_studio.py'
               - 'cli/pyproject.toml'
               - 'backend/pyproject.toml'
               - 'scripts/check_native.py'
@@ -166,6 +171,20 @@ jobs:
           SPAIDER_TEST_CLICKHOUSE_URL: http://localhost:18123
         run: .venv/bin/python -m pytest tests/ -q --ignore=tests/eval -p no:cacheprovider --deselect tests/test_e2e_spaider.py
 
+      # ClickHouse returns times without a zone, which only shows where the server's own zone is not UTC.
+      - name: Audit and analytics outside UTC
+        working-directory: backend
+        env:
+          TZ: Europe/Berlin
+          SPAIDER_REQUIRE_INTEGRATION: "1"
+          SPAIDER_TEST_NEO4J_URI: bolt://localhost:17687
+          SPAIDER_TEST_NEO4J_PASSWORD: testpassword123
+          SPAIDER_TEST_REDIS_URL: redis://localhost:16379/0
+          SPAIDER_TEST_CLICKHOUSE_URL: http://localhost:18123
+        run: >-
+          .venv/bin/python -m pytest -q -p no:cacheprovider
+          tests/test_clickhouse_integration.py tests/test_replay_service.py tests/core/test_lite_fallbacks.py
+
       - name: Database logs on failure
         if: failure()
         working-directory: backend
@@ -256,6 +275,9 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+      # The same pages as files, for the API to serve. A page that needs a Node server fails here.
+      - name: Build the Studio that comes with the API
+        run: python3 scripts/build_studio.py
 
   cli-tests:
     needs: changes
@@ -301,6 +323,11 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+
+      # From a checkout, the Studio is built on the spot.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
 
       - name: Install spaider-cli
         run: pip install -e ./cli

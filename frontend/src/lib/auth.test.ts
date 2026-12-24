@@ -1,55 +1,89 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { authFetch, clearApiKey, connectionTicket, getApiKey, setApiKey } from "./auth";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { authFetch, connectionTicket, nextPage, signIn, signOut } from "./auth";
 
-beforeEach(() => {
-  clearApiKey();
-  vi.restoreAllMocks();
-});
+afterEach(() => vi.unstubAllGlobals());
 
-function stubFetch(status: number, body: unknown = {}) {
-  const mock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
+function stubFetch(...answers: (Response | Error)[]) {
+  const mock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => {
+    const answer = answers.length > 1 ? answers.shift()! : answers[0];
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
   vi.stubGlobal("fetch", mock);
   return mock;
 }
+const json = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
+const headersOf = (mock: ReturnType<typeof stubFetch>, call = 0) => new Headers(mock.mock.calls[call][1]?.headers);
 
-describe("auth", () => {
-  it("keeps the key for the session only", () => {
-    setApiKey("sk-1");
-    expect(window.sessionStorage.getItem("spaider.apiKey")).toBe("sk-1");
-    expect(window.localStorage.getItem("spaider.apiKey")).toBeNull();
+function at(pathname: string, search = "") {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { origin: "http://studio", pathname, search, assign });
+  return assign;
+}
+
+describe("signing in", () => {
+  it("sends the key once and keeps it nowhere", async () => {
+    const mock = stubFetch(json(201));
+    await signIn({ api_key: "sk-1" });
+
+    expect(mock.mock.calls[0][0]).toBe("/api/v1/auth/session");
+    expect(mock.mock.calls[0][1]?.body).toBe('{"api_key":"sk-1"}');
+    expect(JSON.stringify([{ ...sessionStorage }, { ...localStorage }, document.cookie])).not.toContain("sk-1");
   });
 
-  it("sends the key as a header", async () => {
-    setApiKey("sk-1");
-    const mock = stubFetch(200);
-    await authFetch("/api/v1/x", { headers: { "Content-Type": "application/json" } });
-    const init = (mock.mock.calls[0] as unknown as [string, RequestInit])[1];
-    const headers = new Headers(init.headers);
-    expect(headers.get("X-Api-Key")).toBe("sk-1");
-    expect(headers.get("Content-Type")).toBe("application/json");
+  it("tells a refused key from a server that is not there", async () => {
+    stubFetch(json(403, { detail: "This account is disabled." }));
+    await expect(signIn({ api_key: "x" })).rejects.toMatchObject({ why: "refused", message: "This account is disabled." });
+
+    for (const gone of [new TypeError("Failed to fetch"), new Response("Internal Server Error", { status: 500 }), json(502, { detail: "x" })]) {
+      stubFetch(gone);
+      await expect(signIn({ api_key: "x" })).rejects.toMatchObject({ why: "unreachable" });
+    }
   });
 
-  it("sends no header without a key", async () => {
-    const mock = stubFetch(200);
-    await authFetch("/api/v1/x");
-    const init = (mock.mock.calls[0] as unknown as [string, RequestInit])[1];
-    expect(new Headers(init.headers).has("X-Api-Key")).toBe(false);
-  });
-
-  it("forgets a rejected key", async () => {
-    setApiKey("sk-old");
-    stubFetch(401);
-    const assign = vi.fn();
-    vi.stubGlobal("location", { pathname: "/studio", assign });
-    await authFetch("/api/v1/x");
-    expect(getApiKey()).toBeNull();
+  it("leaves nothing behind when signing out, also if the server is gone", async () => {
+    const assign = at("/studio");
+    const mock = stubFetch(new TypeError("Failed to fetch"));
+    await signOut();
+    expect(mock.mock.calls[0][1]?.method).toBe("DELETE");
     expect(assign).toHaveBeenCalledWith("/login");
   });
+});
 
-  it("does not put the key in a ticket URL", async () => {
-    setApiKey("sk-1");
-    const mock = stubFetch(201, { ticket: "tk-abc" });
+describe("calls", () => {
+  it("say that a page of the Studio asks, which other websites cannot", async () => {
+    const mock = stubFetch(json(200));
+    await authFetch("/api/v1/x", { headers: { "Content-Type": "application/json" } });
+    expect(headersOf(mock).get("X-Spaider-Studio")).toBe("1");
+    expect(headersOf(mock).get("Content-Type")).toBe("application/json");
+  });
+
+  it("carry a ticket to the API's own address, where the cookie does not go", async () => {
+    at("/studio");
+    const mock = stubFetch(json(201, { ticket: "tk-1" }), json(200));
+    await authFetch("http://studio:8000/api/v1/ingest/file", { method: "POST" });
+    expect(mock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/auth/ticket", "http://studio:8000/api/v1/ingest/file"]);
+    expect(headersOf(mock, 1).get("X-Spaider-Ticket")).toBe("tk-1");
+    expect(headersOf(mock, 0).has("X-Spaider-Ticket")).toBe(false);
+  });
+
+  it("lead to the sign-in page when the session is over, and back afterwards", async () => {
+    const assign = at("/reviews", "?a=1");
+    stubFetch(json(401));
+    await authFetch("/api/v1/x");
+    expect(assign).toHaveBeenCalledWith("/login?next=%2Freviews%3Fa%3D1");
+    expect(nextPage("?next=%2Freviews%3Fa%3D1")).toBe("/reviews?a=1");
+  });
+
+  it("never lead to another website", () => {
+    for (const evil of ["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)"]) {
+      expect(nextPage(`?next=${encodeURIComponent(evil)}`)).toBe("/");
+    }
+  });
+
+  it("get a ticket without the session in its address", async () => {
+    const mock = stubFetch(json(201, { ticket: "tk-abc" }));
     await expect(connectionTicket()).resolves.toBe("tk-abc");
-    expect((mock.mock.calls[0] as unknown as [string])[0]).toBe("/api/v1/auth/ticket");
+    expect(mock.mock.calls[0][0]).toBe("/api/v1/auth/ticket");
   });
 });

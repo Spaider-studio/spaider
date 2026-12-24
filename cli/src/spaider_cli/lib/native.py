@@ -31,7 +31,10 @@ from spaider_cli.lib import env as env_lib
 
 # The release of the API this command installs. Kept equal to backend/pyproject.toml by a test.
 SERVER_VERSION = "0.6.0"
-_SERVER_SOURCE = "https://github.com/Spaider-studio/spaider/archive/refs/tags/v{version}.tar.gz"
+# The package of a release carries the Studio.
+_SERVER_PACKAGE = (
+    "https://github.com/Spaider-studio/spaider/releases/download/v{version}/spaider_backend-{version}-py3-none-any.whl"
+)
 NEO4J_VERSION = "5.23.0"
 NEO4J_URL = f"https://dist.neo4j.org/neo4j-community-{NEO4J_VERSION}-unix.tar.gz"
 # The checksum the vendor's own Docker image for this version verifies.
@@ -120,8 +123,7 @@ def _server_source(checkout: Optional[Path]) -> tuple[list[str], str]:
     """What to install, and a name for it that changes when it has to be installed again."""
     if checkout is not None:
         return ["-e", str(checkout / "backend")], f"checkout:{checkout}"
-    url = _SERVER_SOURCE.format(version=SERVER_VERSION)
-    return [f"spaider-backend @ {url}#subdirectory=backend"], f"release:{SERVER_VERSION}"
+    return [f"spaider-backend @ {_SERVER_PACKAGE.format(version=SERVER_VERSION)}"], f"release:{SERVER_VERSION}"
 
 
 def find_checkout(directory: Optional[Path]) -> Optional[Path]:
@@ -311,16 +313,35 @@ def _healthy() -> bool:
         return False
 
 
-def _settings_digest() -> str:
-    return hashlib.sha256(env_file().read_bytes()).hexdigest()
+def _studio_of(checkout: Path) -> Path:
+    return checkout / "backend" / "app" / "studio" / "index.html"
 
 
-def _start_api(log: Log) -> None:
+def _build_studio(checkout: Path, log: Log) -> None:
+    """A release carries the Studio. A checkout builds it, if Node is there; without it, only the pages are missing."""
+    if not shutil.which("npm"):
+        if not _studio_of(checkout).exists():
+            log("Without the Studio: building it from a checkout needs Node (https://nodejs.org)")
+        return
+    if not _studio_of(checkout).exists():
+        log("Building the Studio (a few minutes the first time)")
+    _run([sys.executable, str(checkout / "scripts" / "build_studio.py")], "Building the Studio")
+
+
+def _state(checkout: Optional[Path]) -> str:
+    """Changes when a running API has to be started again to see new settings or a new Studio."""
+    digest = hashlib.sha256(env_file().read_bytes())
+    if checkout is not None and _studio_of(checkout).exists():
+        digest.update(_studio_of(checkout).read_bytes())
+    return digest.hexdigest()
+
+
+def _start_api(log: Log, checkout: Optional[Path] = None) -> None:
     started_with = home() / "run" / "api.settings"
     if _api_pid():
-        if started_with.exists() and started_with.read_text() == _settings_digest():
+        if started_with.exists() and started_with.read_text() == _state(checkout):
             return
-        log("The settings changed")
+        log("The settings or the Studio changed")
         _stop_api(log)
     if _listening(API_PORT):
         raise NativeError(f"Port {API_PORT} is in use. Is the Docker stack running?")
@@ -344,7 +365,7 @@ def _start_api(log: Log) -> None:
             start_new_session=True,
         )
     (root / "run" / "api.pid").write_text(str(process.pid))
-    started_with.write_text(_settings_digest())
+    started_with.write_text(_state(checkout))
     _wait(_healthy, _api_pid, 120, "api")
 
 
@@ -353,8 +374,10 @@ def start(checkout: Optional[Path], log: Log) -> None:
     if not env_file().exists():
         write_settings()
     install(checkout, log)
+    if checkout is not None:
+        _build_studio(checkout, log)
     _start_neo4j(log)
-    _start_api(log)
+    _start_api(log, checkout)
 
 
 def _stop_api(log: Log) -> None:

@@ -342,3 +342,17 @@ def test_github_errors_are_readable_and_keep_the_token_out(world, monkeypatch):
 def test_the_fence_is_longer_than_any_in_the_text():
     assert github_review.fenced(["a ```` b"]).startswith("`````text\n")
     assert json.loads(json.dumps(github_review.commands_in("/spaider approve ABCD1234"))) == [["accept", "abcd1234", ""]]
+
+
+@pytest.mark.parametrize("command", [["show"], ["accept"], ["reject"], ["keep-both"], ["undo"], ["forget"]])
+def test_every_command_takes_the_knowledge_base(world, command):
+    """A short id is looked up in one knowledge base, so it can be named like in `review list`."""
+    world.reviews["3f2a91c0de"] = _review(kind="dispute", against=["old"])
+    result = runner.invoke(app, ["review", *command, "3f2a", "--agent", "kb-other"])
+    assert "No such option" not in result.output and result.exit_code != 2, result.output
+    assert world.lists[0]["agent_id"] == "kb-other"
+
+
+def test_it_says_who_proposed_something_and_with_which_client(world):
+    world.reviews["3f2a91c0de"] = _review(created_by_name="mcp-opencode", source="opencode")
+    assert "Proposed by mcp-opencode from opencode" in runner.invoke(app, ["review", "show", "3f2a91c0de"]).output

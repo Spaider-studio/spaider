@@ -109,7 +109,11 @@ export default function SettingsPage() {
                 <ConfigRow
                   label="API Endpoint"
                   value={backendUrl()}
-                  hint="Set NEXT_PUBLIC_BACKEND_URL when the Studio is built to change it"
+                  hint={
+                    backendUrl().startsWith("/")
+                      ? "The API serves this Studio on its own address"
+                      : "Set NEXT_PUBLIC_BACKEND_URL when the Studio is built to change it"
+                  }
                 />
               </div>
               <a

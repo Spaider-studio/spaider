@@ -1,6 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { approveGrant, decideKpr, deleteSwarmLink, listMembers, listSwarmLinks } from "./api";
-import { clearApiKey, setApiKey } from "./auth";
 
 function stubFetch(body: unknown) {
   const mock = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
@@ -10,11 +9,6 @@ function stubFetch(body: unknown) {
 
 const lastCall = (mock: ReturnType<typeof stubFetch>) =>
   mock.mock.calls.at(-1) as unknown as [string, RequestInit];
-
-beforeEach(() => {
-  clearApiKey();
-  setApiKey("sk-1");
-});
 
 describe("members", () => {
   it("unwraps the server's response", async () => {

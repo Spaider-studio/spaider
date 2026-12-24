@@ -2,18 +2,21 @@
 """Start SpAIder without Docker, take one statement through review, and stop it again.
 
 Uses a home folder of its own, the real downloads, this checkout's API and a
-stand-in for the language model. Needs the CLI installed and ports 7474, 7687
-and 8000 free. Usage: python scripts/check_native.py [command that runs spaider]
+stand-in for the language model. Needs the CLI installed, Node for the Studio, and
+ports 7474, 7687 and 8000 free. Usage: python scripts/check_native.py [command that runs spaider]
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND = sys.argv[1:] or ["spaider"]
@@ -46,6 +49,19 @@ def check(condition: bool, what: str) -> None:
     print(f"ok: {what}", flush=True)
 
 
+def studio_opens_signed_in() -> None:
+    """What a browser does with the address from `spaider studio`."""
+    link = re.search(r"http://localhost:8000/login#code=\S+", spaider("studio", "--print"))
+    check(link is not None, "the Studio is served without Docker")
+    browser = httpx.Client(base_url="http://localhost:8000", headers={"X-Spaider-Studio": "1"}, follow_redirects=True)
+    page = browser.get(link[0])
+    check(page.status_code == 200 and "/_next/static/" in page.text, "the sign-in page loads")
+    code = {"code": link[0].partition("#code=")[2]}
+    check(browser.post("/api/v1/auth/session", json=code).status_code == 201, "the code signs in")
+    check(browser.get("/api/v1/agents").status_code == 200, "the browser is signed in")
+    check(browser.post("/api/v1/auth/session", json=code).status_code == 401, "the code works once")
+
+
 def main() -> None:
     os.environ["HOME"] = tempfile.mkdtemp(prefix="spaider-native-")
     os.environ["COLUMNS"] = "200"
@@ -64,8 +80,9 @@ def main() -> None:
         # Most people who try this have a SpAIder in Docker, and its key.
         config.save(api_key="sk-from-docker", agent_id="kb-from-docker")
         setup = ("init", "--native", "--provider", "ollama", "--llm-base-url", MODEL, "--skip-mcp")
-        check("settings changed" in spaider(*setup, "--review", "everyone"), "new settings restart the API")
+        check("The settings or the Studio changed" in spaider(*setup, "--review", "everyone"), "new settings restart the API")
         check(client.accepts(config.load()["api_key"]), "the new owner's key is in use")
+        studio_opens_signed_in()
         kept = [json.loads(path.read_text())["api_key"] for path in config.config_path().parent.glob("*.backup-*")]
         check(kept == ["sk-from-docker"], "the earlier key is kept")
         spaider(*setup)

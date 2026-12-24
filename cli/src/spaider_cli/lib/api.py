@@ -14,6 +14,7 @@ import httpx
 
 from spaider_cli.lib import config
 from spaider_cli.lib.client import headers as client_headers
+from spaider_cli.lib.client import reason
 
 DEFAULT_API_BASE = "http://localhost:8000/api/v1"
 
@@ -47,6 +48,11 @@ class Agent:
             tenant_id=data.get("tenant_id", "default"),
             clearance_level=int(data.get("clearance_level", 1)),
         )
+
+
+def _check(response: httpx.Response) -> None:
+    if response.status_code >= 400:
+        raise SpaiderApiError(f"{response.status_code}: {reason(response)}")
 
 
 def _client(timeout: float = 10.0) -> httpx.Client:
@@ -117,7 +123,7 @@ def list_agents() -> list[Agent]:
     try:
         with _client() as c:
             resp = c.get("/agents")
-            resp.raise_for_status()
+            _check(resp)
             payload = resp.json()
     except httpx.HTTPError as exc:
         raise SpaiderApiError(f"list_agents failed: {exc}") from exc
@@ -151,7 +157,7 @@ def create_agent(
     try:
         with _client() as c:
             resp = c.post("/agents", json=body)
-            resp.raise_for_status()
+            _check(resp)
             payload = resp.json()
     except httpx.HTTPError as exc:
         raise SpaiderApiError(f"create_agent({name!r}) failed: {exc}") from exc
@@ -167,7 +173,7 @@ def rotate_key(agent_id: str) -> str:
     try:
         with _client() as c:
             resp = c.post(f"/agents/{agent_id}/rotate-key")
-            resp.raise_for_status()
+            _check(resp)
             payload = resp.json()
     except httpx.HTTPError as exc:
         raise SpaiderApiError(f"rotate_key({agent_id}) failed: {exc}") from exc
@@ -182,6 +188,6 @@ def delete_agent(agent_id: str) -> None:
     try:
         with _client() as c:
             resp = c.delete(f"/agents/{agent_id}")
-            resp.raise_for_status()
+            _check(resp)
     except httpx.HTTPError as exc:
         raise SpaiderApiError(f"delete_agent({agent_id}) failed: {exc}") from exc

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useOrgMay } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
 import GraphCanvas3D from "@/components/studio/GraphCanvas3D";
@@ -373,7 +374,10 @@ export default function StudioPage() {
                   <p className="text-white/55 text-xs">
                     {agentId === null
                       ? "Switch to an agent to ingest knowledge"
-                      : "Ingest text in the left panel to build your knowledge graph"}
+                      : "Add a text in the left panel, or let an agent write."}{" "}
+                    <Link href="/start" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+                      First steps
+                    </Link>
                   </p>
                 )}
               </div>

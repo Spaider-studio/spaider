@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:static": "STUDIO_BUILD=static next build",
     "start": "next start",
-    "lint": "eslint . --max-warnings 77",
+    "lint": "eslint . --max-warnings 75",
     "test": "vitest run"
   },
   "dependencies": {

@@ -104,12 +104,14 @@ def test_it_installs_once_and_again_for_another_source(archive, tmp_path):
     native.write_settings()
     native.install(None, lambda line: None)
     native.install(None, lambda line: None)
-    assert len(INSTALLED) == 1 and f"v{native.SERVER_VERSION}.tar.gz" in INSTALLED[0][0]
+    version = native.SERVER_VERSION
+    assert len(INSTALLED) == 1 and INSTALLED[0][0].endswith(f"/v{version}/spaider_backend-{version}-py3-none-any.whl")
     (tmp_path / "src/backend").mkdir(parents=True)
     (tmp_path / "src/backend/pyproject.toml").touch()
     (tmp_path / "src/docker-compose.yml").touch()
     native.install(native.find_checkout(tmp_path / "src"), lambda line: None)
     assert INSTALLED[1] == ["-e", str(tmp_path / "src/backend")]
+    # It can build the Studio, so a release and a checkout differ in where it comes from, not in having one.
     with pytest.raises(native.NativeError, match="not a checkout"):
         native.find_checkout(tmp_path / "empty")
 
@@ -202,7 +204,7 @@ def test_the_password_is_not_in_the_arguments_of_a_process(monkeypatch):
 def test_changed_settings_restart_the_api_and_nothing_else(monkeypatch):
     native.write_settings({"LLM_MODEL": "one"})
     (native.home() / "run").mkdir()
-    (native.home() / "run/api.settings").write_text(native._settings_digest())
+    (native.home() / "run/api.settings").write_text(native._state(None))
     monkeypatch.setattr(native, "_api_pid", lambda: os.getpid())
     stopped = []
 

@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 
-const RIG_STUDIO = "http://localhost:13000";
+// The Studio of the rig in its own server, or as plain files that the rig's API serves.
+const RIG_STUDIOS = ["http://localhost:13000", "http://localhost:18000"];
+const STUDIO = process.env.RIG_STUDIO ?? RIG_STUDIOS[0];
 const KEYS_FILE = path.resolve(__dirname, "../../backend/tests/rig/.rig-keys.json");
 
 export type Rig = {
@@ -48,17 +50,17 @@ export async function login(page: Page, who: string): Promise<void> {
 
 /** The same for a person a test created itself. */
 export async function loginWithKey(page: Page, key: string): Promise<void> {
-  const base = process.env.RIG_STUDIO ?? RIG_STUDIO;
-  if (base !== RIG_STUDIO) throw new Error(`refusing to drive ${base}: it is not the test rig`);
+  if (!RIG_STUDIOS.includes(STUDIO)) throw new Error(`refusing to drive ${STUDIO}: it is not the test rig`);
   await page.goto("/login");
   await page.getByLabel("API key").fill(key);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/studio/);
+  // The graph, or the first steps for someone whose memory is empty.
+  await expect(page).toHaveURL(/\/(studio|start)\/?$/);
 }
 
 /** Calls the rig's API directly, to set up what a test is about. */
 export async function api<T>(method: string, path: string, key: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${RIG_STUDIO}/api/v1${path}`, {
+  const response = await fetch(`${STUDIO}/api/v1${path}`, {
     method,
     headers: { "X-Api-Key": key, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
