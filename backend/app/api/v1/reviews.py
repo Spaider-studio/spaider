@@ -100,7 +100,7 @@ async def list_reviews(
 
 
 class Statement(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
+    text: str = Field(min_length=1, description="At most 20,000 characters.")
     source: Optional[str] = Field(default=None, max_length=300, description="Where it is from, e.g. a file and a date.")
 
 

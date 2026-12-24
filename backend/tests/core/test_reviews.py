@@ -724,6 +724,11 @@ async def test_what_somebody_brings_along_waits_although_nothing_is_reviewed(rev
     assert (first["status"], key["status"], third["status"]) == ("waiting", "refused", "waiting")
     assert "sk-" not in key["reason"]
     assert await reviewed.snapshot() == empty
+    # However it stands in the text, and one that is too long stops nobody else.
+    others = [f"Deploy:\n{secret[11:]}", f'password = "{secret[14:]}"', f"Schlüssel: {secret[14:]}", f"```\t{secret[11:]}\n```"]
+    answers = await propose(statements=[{"text": text} for text in [*others, "x " * 15_000, "The shop sells kites."]])
+    assert [item["status"] for item in answers] == ["refused"] * 5 + ["waiting"]
+    assert await _rows(reviewed.world, "MATCH (p:Proposal) WHERE p.content CONTAINS 'uynch5e' RETURN p.id AS id") == []
     [view] = [item for item in await reviewed.open() if item["id"] == first["id"]]
     assert view["source"] == "CLAUDE.md (2026-01-02)"
 

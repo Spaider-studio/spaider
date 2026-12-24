@@ -15,7 +15,6 @@ _IN_PROJECT = (
     "CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md", ".cursorrules", ".cursor/rules/*.mdc",
     ".github/copilot-instructions.md",
 )
-_MIN_CHARS = 25
 _MAX_WHOLE = 1500
 _FRONT = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
@@ -32,6 +31,8 @@ class Note:
 def find(project: Path) -> list[Path]:
     """The notes of this project, and what Claude Code has written down about it."""
     found = [path for pattern in _IN_PROJECT for path in sorted(project.glob(pattern)) if path.is_file()]
+    # A link that leads out of the project was not put there as a note about it. It can still be named.
+    found = [path for path in found if path.resolve().is_relative_to(project.resolve())]
     # Often one is a link to the other.
     unique = list({path.resolve(): path for path in reversed(found)}.values())[::-1]
     return [*unique, *_of_claude_code(project)]
@@ -56,39 +57,54 @@ def _changed(path: Path) -> str:
 
 
 def _pieces(text: str) -> list[str]:
-    """One per bullet and per paragraph, each under the headings it stood below."""
+    """One per bullet and per paragraph, each with the headings and the line that announced it."""
     pieces: list[str] = []
     headings: list[tuple[int, str]] = []
     block: list[str] = []
     fence = False
-    announced = ""
+    announced = ""  # "Never do any of these:" belongs to every bullet below it
+    here = 0  # how many pieces there were when the current section began
 
     def close() -> None:
         nonlocal announced
         body = "\n".join(block).strip()
         block.clear()
         words = _BULLET.sub("", body)
-        if _FENCE.match(words) and announced:
-            words = f"{announced}\n{words}"
-        # A line that only announces says nothing without what follows, and a command nothing without a word on it.
-        announced = words if words.endswith(":") and "\n" not in words else ""
-        if len(words) < _MIN_CHARS or _FENCE.match(words) or announced:
+        if not words:
             return
+        bullet = words != body
+        code = bool(_FENCE.match(words))
+        if code and not announced and len(pieces) > here:
+            pieces[-1] += f"\n{words}"
+            return
+        if not bullet and not code:
+            announced = words if words.endswith(":") else ""
+            if announced:
+                return
+        if announced:
+            words = f"{announced}{chr(10) if code else ' '}{words}"
         above = " / ".join(title for _, title in headings)
-        pieces.append(f"{above}: {words}" if above else words)
+        if len(words.split()) > 1:
+            pieces.append(f"{above}: {words}" if above else words)
 
-    for line in text.splitlines():
-        if _FENCE.match(line):
-            if not fence and block and block[-1] == "" and not line[0].isspace():
+    lines = text.splitlines()
+    # One that is opened and never closed would swallow the rest.
+    last_fence = max((number for number, line in enumerate(lines) if _FENCE.match(line)), default=-1)
+    for number, line in enumerate(lines):
+        if _FENCE.match(line) and (fence or number < last_fence):
+            if not fence and block and not line[0].isspace():
                 close()
             fence = not fence
             block.append(line)
+            if not fence and not line[0].isspace():
+                close()
         elif fence:
             block.append(line)
         elif heading := _HEADING.match(line):
             close()
             level = len(heading[1])
             headings[:] = [*(item for item in headings if item[0] < level), (level, heading[2])]
+            announced, here = "", len(pieces)
         elif not line.strip():
             # What is indented below a bullet still belongs to it.
             block.append("") if block and _BULLET.match(block[0]) else close()
@@ -103,6 +119,8 @@ def _pieces(text: str) -> list[str]:
 
 def read(path: Path, project: Path) -> list[Note]:
     text = path.read_text(encoding="utf-8", errors="replace")
+    if "\0" in text:
+        return []  # not a text
     front = _FRONT.match(text)
     body = text[front.end():] if front else text
     name = path.relative_to(project) if path.is_relative_to(project) else path.name
@@ -112,7 +130,8 @@ def read(path: Path, project: Path) -> list[Note]:
         about = re.search(r"^description:\s*(.+)$", front[1], re.M)
         whole = "\n\n".join(part for part in (about[1].strip("\"' ") if about else "", body.strip()) if part)
         if len(whole) <= _MAX_WHOLE:
-            return [Note(whole, source)] if len(whole) >= _MIN_CHARS else []
+            return [Note(whole, source)] if whole else []
         title = re.search(r"^name:\s*(.+)$", front[1], re.M)
-        body = f"# {title[1].strip() if title else path.stem}\n\n{body}"
+        first = f"{about[1]}\n\n" if about else ""
+        body = f"# {title[1].strip() if title else path.stem}\n\n{first}{body}"
     return [Note(piece, source) for piece in dict.fromkeys(_pieces(body))]

@@ -39,7 +39,7 @@ from app.core.hashing import hash_embed
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
 from app.core.review_mode import ReviewMode, get_review_mode
-from app.core.secret_guard import refuse_secrets
+from app.core.secret_guard import refuse_secrets_in
 from app.models.schemas import GraphPayload
 from app.services.audit_store import AuditStore
 from app.services.changes import undo
@@ -67,6 +67,7 @@ _UNDOABLE_DISPUTE = (ACCEPTED, REJECTED, KEPT_BOTH, AUTOMATIC)
 
 MAX_CONTENT_CHARS = 5_000_000
 MAX_OPEN_PER_AUTHOR = 500
+MAX_STATEMENT_CHARS = 20_000
 # An approval interrupted by a restart can be made again after this long.
 _CLAIM_EXPIRES = timedelta(minutes=10)
 _CLAIM_RENEWED_EVERY = 60.0
@@ -282,8 +283,11 @@ async def propose_each(driver, agent_id: str, author: Author, drafts: list[Draft
         if digest in known:
             answers.append({"status": "known", "id": known[digest]})
             continue
+        if len(draft.content.get("text", "")) > MAX_STATEMENT_CHARS:
+            reason = f"Longer than {MAX_STATEMENT_CHARS} characters. Split it up."
+            answers.append({"status": "refused", "reason": reason})
+            continue
         try:
-            refuse_secrets(draft.source)
             [held] = await propose(driver, agent_id, author, [draft])
         except HTTPException as exc:
             answers.append({"status": "refused", "reason": str(exc.detail)})
@@ -304,7 +308,7 @@ async def propose(driver, agent_id: str, author: Author, drafts: list[Draft]) ->
     held = []
     for draft in drafts:
         content = json.dumps(draft.content, default=str)
-        refuse_secrets(content)
+        refuse_secrets_in([draft.content, draft.source])
         if len(content) > MAX_CONTENT_CHARS:
             raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Too large to review. Split it up.")
         digest = _digest(draft)
@@ -314,7 +318,7 @@ async def propose(driver, agent_id: str, author: Author, drafts: list[Draft]) ->
         if len(known) >= MAX_OPEN_PER_AUTHOR:
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"{MAX_OPEN_PER_AUTHOR} of your proposals are already waiting for review.",
+                detail=f"{MAX_OPEN_PER_AUTHOR} of your proposals are already waiting for review. Decide some first.",
             )
         fields = {
             "agent_id": agent_id, "kind": draft.kind, "status": OPEN, "content": content, "digest": digest,

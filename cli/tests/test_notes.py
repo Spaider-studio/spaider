@@ -26,7 +26,7 @@ Always keep to these:
 
   Start it with `make db`.
 - Never deploy on a Friday.
-- ok
+- Use Go.
 
 ```bash
 # not a heading
@@ -77,12 +77,31 @@ def test_one_statement_per_bullet_and_paragraph_with_its_headings(project):
     texts = [note.text for note in notes.read(project / "CLAUDE.md", project)]
     assert texts == [
         "Zephyr: Zephyr is a small shop for kites, written in Go.",
-        "Zephyr / Rules: Run the tests with `make test` before every commit.\n  They need the database on port 6000.\n\n"
+        "Zephyr / Rules: Always keep to these: Run the tests with `make test` before every commit.\n  They need the database on port 6000.\n\n"
         "  Start it with `make db`.",
-        "Zephyr / Rules: Never deploy on a Friday.",
+        "Zephyr / Rules: Always keep to these: Never deploy on a Friday.",
+        "Zephyr / Rules: Always keep to these: Use Go.",
+        "Zephyr / Rules: Always keep to these:\n```bash\n# not a heading\nmake everything\n```",
         "Zephyr / Rules: To see it run:\n```bash\nmake kites\n```",
         "Zephyr / Rules / Release: Tag the version, and wait for the build.",
     ]
+
+
+def test_nothing_gets_lost_or_turns_into_its_opposite():
+    pieces = notes._pieces("# Rules\nNever do any of these:\n- Push to main\n- Deploy at night\n\nBuild it first.\n\n```\nmake\n```\n\nUse pnpm.")
+    assert pieces == [
+        "Rules: Never do any of these: Push to main", "Rules: Never do any of these: Deploy at night",
+        "Rules: Build it first.\n```\nmake\n```", "Rules: Use pnpm.",
+    ]
+    assert notes._pieces("One fact.\n\n```\n\nAnother fact.\n\nA third.")[-2:] == ["Another fact.", "A third."]
+
+
+def test_a_link_out_of_the_project_and_what_is_no_text_are_left_alone(project, tmp_path):
+    (tmp_path / "secrets.md").write_text("Something about another project.")
+    (project / "AGENTS.md").symlink_to(tmp_path / "secrets.md")
+    assert [path.name for path in notes.find(project)] == ["CLAUDE.md"]
+    (project / "photo.md").write_bytes(b"\x89PNG\x00\x01 and more words")
+    assert notes.read(project / "photo.md", project) == []
 
 
 def test_the_source_is_the_file_and_when_it_last_changed(project):
@@ -102,7 +121,7 @@ def test_everything_that_tools_read_is_found_once(project, tmp_path):
     assert [path.name for path in found] == ["CLAUDE.md", "style.mdc", "long.md", "ports.md"]
     assert [note.text for note in notes.read(found[1], project)] == ["Keep every function below fifty lines."]
     assert [note.text for note in notes.read(found[3], project)] == ["which ports are taken\n\nThe API listens on port 9000."]
-    assert notes.read(found[2], project)[0].text == "history: It took a week to find out."
+    assert [note.text for note in notes.read(found[2], project)][:2] == ["history: all of it", "history: It took a week to find out."]
 
 
 def test_nothing_is_sent_without_a_yes(project, server):
@@ -115,9 +134,9 @@ def test_nothing_is_sent_without_a_yes(project, server):
 def test_it_says_what_waits_and_what_was_refused(project, server):
     result = runner.invoke(app, ["import-notes", "--yes"])
     assert result.exit_code == 0, result.output
-    assert "4 waiting" in result.output and "1 refused from CLAUDE.md" in result.output
+    assert "6 waiting" in result.output and "1 refused from CLAUDE.md" in result.output
     [(method, path, body)] = server
-    assert (method, path, body["agent_id"]) == ("POST", "/reviews", "kb") and len(body["statements"]) == 5
+    assert (method, path, body["agent_id"]) == ("POST", "/reviews", "kb") and len(body["statements"]) == 7
 
 
 def test_a_project_without_notes(project, server):

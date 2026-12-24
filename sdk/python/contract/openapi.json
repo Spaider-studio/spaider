@@ -2762,7 +2762,7 @@
             "title": "Source"
           },
           "text": {
-            "maxLength": 20000,
+            "description": "At most 20,000 characters.",
             "minLength": 1,
             "title": "Text",
             "type": "string"
