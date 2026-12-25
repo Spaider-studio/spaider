@@ -14,6 +14,7 @@ vi.mock("@/lib/api", () => ({ countReviews: vi.fn(), whoAmI: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ signOut: vi.fn() }));
 
 import { useWaitingReviews } from "@/hooks/useWaitingReviews";
+import { useGraph } from "@/hooks/useGraph";
 import { useMe } from "@/hooks/useAccess";
 import { countReviews, whoAmI } from "@/lib/api";
 import { signOut } from "@/lib/auth";
@@ -73,13 +74,26 @@ describe("Sidebar and roles", () => {
   it("offers the overview of everything only to administrators", async () => {
     const { unmount } = render(<Sidebar />);
     await waitFor(() => expect(whoAmI).toHaveBeenCalled());
-    expect(screen.queryByText("Multiverse")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.queryByText("All knowledge bases")).toBeNull();
     unmount();
 
     useMe.getState().forget();
     vi.mocked(whoAmI).mockResolvedValue({ org_actions: ["org.admin"] } as never);
     render(<Sidebar />);
-    expect(await screen.findByText("Multiverse")).toBeTruthy();
+    expect(await screen.findByText("All knowledge bases")).toBeTruthy();
+  });
+});
+
+describe("Sidebar and the audit log", () => {
+  it.each([
+    [["kb.read"], "/learning"],
+    [["kb.read", "kb.audit"], "/audit"],
+  ])("leads someone with %j to a page they may see", async (actions, page) => {
+    useGraph.setState({ agentId: "kb-1", agents: [{ id: "kb-1", name: "Alpha", actions }] as never, agentsLoaded: true });
+    vi.mocked(whoAmI).mockResolvedValue({ org_actions: [] } as never);
+    render(<Sidebar />);
+    await waitFor(() => expect(screen.getByRole("link", { name: "Activity" }).getAttribute("href")).toBe(page));
   });
 });
 

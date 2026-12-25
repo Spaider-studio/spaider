@@ -25,7 +25,7 @@ it("sends what was chosen, and offers the path length only where it matters", as
   expect(screen.queryByLabelText(/Min Path Length/)).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /Reasoning Chains/ }));
-  fireEvent.change(screen.getByLabelText(/^Agent/), { target: { value: "kb-1" } });
+  fireEvent.change(screen.getByLabelText(/^Knowledge base/), { target: { value: "kb-1" } });
   fireEvent.change(screen.getByLabelText("Output Format"), { target: { value: "sharegpt" } });
   fireEvent.change(screen.getByLabelText(/Min Path Length/), { target: { value: "3" } });
   fireEvent.click(screen.getByRole("button", { name: "Generate Dataset" }));

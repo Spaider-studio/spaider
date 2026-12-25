@@ -97,7 +97,7 @@ describe("Reviews", () => {
     render(<Reviews agentId="kb-1" />);
 
     expect(await screen.findByText(/What you proposed, and what became of it/)).toBeTruthy();
-    expect(screen.queryByText("Supersede updates")).toBeNull();
+    expect(screen.queryByText("When a fact changes")).toBeNull();
   });
 
   it("points to other knowledge bases where something waits", async () => {

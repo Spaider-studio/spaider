@@ -166,7 +166,7 @@ export default function LivePheromoneStream() {
         <div className="flex items-center gap-1.5">
           <Terminal className="w-3 h-3 text-[#39FF14]/70" />
           <span className="text-[10px] font-semibold uppercase tracking-widest text-[#39FF14]/70">
-            Pheromone Stream
+            What happens now
           </span>
         </div>
         <div
@@ -203,7 +203,7 @@ export default function LivePheromoneStream() {
         {events.length === 0 ? (
           <div className="flex items-center justify-center h-full">
             <span className="text-white/55 text-[10px]">
-              {connected ? "Awaiting swarm events…" : "Connecting…"}
+              {connected ? "Nothing yet" : "Connecting…"}
             </span>
           </div>
         ) : (

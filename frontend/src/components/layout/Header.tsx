@@ -1,28 +1,39 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Search, ChevronRight, Command } from "lucide-react";
 import { useGraph } from "@/hooks/useGraph";
+import { cn } from "@/lib/utils";
 import ModelNotice from "./ModelNotice";
 import CommandPalette from "./CommandPalette";
+import { type Page, whereIs } from "./places";
 import { useCommandShortcut } from "./useCommandShortcut";
 
-const PAGE_LABELS: Record<string, string> = {
-  "/start": "First steps",
-  "/studio": "Neural Studio",
-  "/multiverse": "Multiverse",
-  "/agents": "Agents",
-  "/reviews": "Reviews",
-  "/synthesizer": "Synthesizer",
-  "/members": "Members",
-  "/sharing": "Sharing",
-  "/learning": "Learning",
-  "/train": "Train",
-  "/usage": "Usage",
-  "/audit": "Audit Log",
-  "/settings": "Settings",
-};
+/** The pages that belong together, one click apart. */
+function Tabs({ pages, pathname }: { pages: Page[]; pathname: string }) {
+  return (
+    <nav aria-label="Pages" className="flex flex-shrink-0 gap-1 overflow-x-auto border-b border-[#2A2A35] bg-[#12121A] px-3">
+      {pages.map((page) => {
+        const here = pathname.startsWith(page.href);
+        return (
+          <Link
+            key={page.href}
+            href={page.href}
+            aria-current={here ? "page" : undefined}
+            className={cn(
+              "whitespace-nowrap border-b-2 px-3 py-2.5 text-sm",
+              here ? "border-[#3B82F6] text-[#E4E4E7]" : "border-transparent text-[#A1A1AA] hover:text-[#E4E4E7]"
+            )}
+          >
+            {page.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 export default function Header() {
   const pathname = usePathname();
@@ -32,9 +43,7 @@ export default function Header() {
   const loadAgents = useGraph((s) => s.loadAgents);
   const [cmdOpen, setCmdOpen] = useState(false);
 
-  const page =
-    Object.entries(PAGE_LABELS).find(([k]) => pathname.startsWith(k))?.[1] ??
-    "Home";
+  const { place } = whereIs(pathname);
 
   useEffect(() => {
     void loadAgents();
@@ -44,12 +53,12 @@ export default function Header() {
 
   return (
     <>
-      <header className="h-12 border-b border-[#2A2A35] bg-[#12121A] flex items-center px-4 gap-4 flex-shrink-0 z-10">
+      <header className="h-12 border-b border-[#2A2A35] bg-[#12121A] flex items-center px-4 gap-2 sm:gap-4 flex-shrink-0 z-10">
         {/* Breadcrumb */}
         <div className="flex items-center gap-1.5 text-sm text-[#8B93A3]">
-          <span className="text-[#A1A1AA]">SpAIder</span>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <span className="text-[#E4E4E7] font-medium">{page}</span>
+          <span className="hidden text-[#A1A1AA] sm:inline">SpAIder</span>
+          <ChevronRight className="hidden w-3.5 h-3.5 sm:block" />
+          <span className="whitespace-nowrap text-[#E4E4E7] font-medium">{place?.label ?? "First steps"}</span>
         </div>
 
         <div className="flex-1" />
@@ -62,7 +71,7 @@ export default function Header() {
               aria-label="Knowledge base"
               value={agentId ?? ""}
               onChange={(e) => setAgentId(e.target.value || null)}
-              className="bg-[#1A1A25] border border-[#2A2A35] text-[#E4E4E7] text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#3B82F6]/50"
+              className="max-w-32 truncate bg-[#1A1A25] border border-[#2A2A35] text-[#E4E4E7] text-xs sm:max-w-64 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#3B82F6]/50"
             >
               <option value="">All knowledge bases</option>
               {agents.map((a) => (
@@ -92,6 +101,7 @@ export default function Header() {
           </div>
         </button>
       </header>
+      {place && place.pages.length > 1 && <Tabs pages={place.pages} pathname={pathname} />}
       <ModelNotice />
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />

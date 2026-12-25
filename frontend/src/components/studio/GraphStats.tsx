@@ -28,22 +28,22 @@ export default function GraphStats() {
   return (
     <div className="flex flex-col gap-3">
       <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-        Graph Stats
+        In numbers
       </h3>
 
       <div className="grid grid-cols-2 gap-2">
         <div className="bg-[#12121A] border border-[#2A2A35] rounded-lg p-3 text-center">
           <div className="text-2xl font-bold text-accent-blue">{formatNumber(nodeCount)}</div>
-          <div className="text-xs text-gray-400 mt-0.5">Nodes</div>
+          <div className="text-xs text-gray-400 mt-0.5">Things</div>
         </div>
         <div className="bg-[#12121A] border border-[#2A2A35] rounded-lg p-3 text-center">
           <div className="text-2xl font-bold text-accent-green">{formatNumber(edgeCount)}</div>
-          <div className="text-xs text-gray-400 mt-0.5">Edges</div>
+          <div className="text-xs text-gray-400 mt-0.5">Connections</div>
         </div>
       </div>
 
       {isTruncated && !stats && topTypes.length > 0 && (
-        <p className="text-xs text-gray-400">Types of the nodes that are loaded:</p>
+        <p className="text-xs text-gray-400">Types of the things that are loaded:</p>
       )}
       {topTypes.length > 0 && (
         <div className="flex flex-col gap-1.5">

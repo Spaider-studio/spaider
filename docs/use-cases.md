@@ -94,7 +94,7 @@ Current again:
   - We deploy the shop with Heroku.
 ```
 
-Name what a statement replaces whenever you know it. That is what SpAIder promises: the one you name is gone. With **Supersede updates** switched on, it also looks for contradictions itself. It then replaces only what the wording settles, as in "with Fly.io instead of Heroku", and asks about the rest. A language model does the looking, so it can miss some. See [Reviews](review.md#disputes).
+Name what a statement replaces whenever you know it. That is what SpAIder promises: the one you name is gone. With **When a fact changes** set to **Replace**, it also looks for contradictions itself. It then replaces only what the wording settles, as in "with Fly.io instead of Heroku", and asks about the rest. A language model does the looking, so it can miss some. See [Reviews](review.md#disputes).
 
 ## 3. Separate areas
 
@@ -123,7 +123,7 @@ spaider agent list
 spaider recall "exam" --agent ID_OF_STUDIES
 ```
 
-In the Studio, choose the knowledge base at the top. **Members** shows who can open the chosen one, people and agents, and what each of them may do. A key that is not in the list opens nothing here.
+In the Studio, choose the knowledge base at the top. **Members**, under **Advanced → People and sharing**, shows who can open the chosen one, people and agents, and what each of them may do. A key that is not in the list opens nothing here.
 
 ![Members of the knowledge base "work": three people and the keys of two agents, each with a role.](images/members.webp)
 

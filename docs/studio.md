@@ -1,6 +1,6 @@
 # The Studio
 
-The Studio is SpAIder in the browser: decide what agents may remember, look at the graph, manage people and sharing. It runs with and without Docker.
+The Studio is SpAIder in the browser: decide what agents may remember, ask what is known, manage people and sharing. It runs with and without Docker.
 
 ## Open it
 
@@ -42,28 +42,47 @@ If it does not work, the page says which of these it is:
 
 Serve the Studio over HTTPS if anyone but you uses it. The cookie is then only sent over HTTPS.
 
-## The graph
+## The memory
 
-![Neural Studio with the graph of a webshop. People, products and places carry their names, and a line at the bottom explains the colors.](images/graph.webp)
+![The Memory page with the knowledge of a webshop. On the left the question, on the right the picture. People, products and places carry their names, and a line at the bottom explains the colors.](images/graph.webp)
 
-**Neural Studio** shows the knowledge base you choose, in 3D or 2D. The names of up to 60 things are written next to them, the largest first, and the colors are explained at the bottom. A fact is a whole sentence, so it shows when you point at it or click it. Everything stays in view until you move the graph yourself, and is fitted again when you choose another knowledge base or filter.
+**Memory** is where you ask, add and look around in the knowledge base you choose. The picture is in 3D or 2D, and the panel beside it folds away. On a phone, the button at the top changes between the two. With several knowledge bases, you choose whether a question goes to this one or to all that you can open. The names of up to 60 things are written next to them, the largest first, and the colors are explained at the bottom. A fact is a whole sentence, so it shows when you point at it or click it. Everything stays in view until you move the picture yourself, and is fitted again when you choose another knowledge base or filter.
 
 ## The first time
 
 An empty memory shows three steps: connect an agent, tell it one thing worth remembering, decide whether it is true. The page follows along and ticks each one off.
 
-## The other pages
+## The menu
 
-What your role does not allow is switched off on a page, and says who could do it.
+The Studio opens on **Reviews** when something waits for you, on the first steps while the memory is empty, and on **Memory** otherwise. What your role does not allow is switched off on a page, and says who could do it.
 
-- **Multiverse** shows all knowledge bases together. Only administrators have it.
-- **Agents** lists the knowledge bases, makes new ones, and holds the settings of each: how it remembers, when it sleeps, export and offline snapshot, its key.
 - **Reviews** is where people decide what agents may remember. It has [a page of its own](review.md).
-- **Synthesizer** makes training data from the graph. See [Training-data export](finetuning-export.md).
-- **Members** says who may open the knowledge base, and with which role. Administrators also see all accounts and groups there.
-- **Sharing** lets one knowledge base read another, or proposes single facts to it. Both need the approval of the other side. Reading can end on a date.
-- **Learning** shows what the last sleep cycle merged, forgot and learned, and starts one.
-- **Train** turns the use of a knowledge base into a model of its own, compares it with the usual one, and goes back to that.
-- **Usage** counts how often a knowledge base was written to and asked, by day and by person.
-- **Audit Log** says who did what and when. The knowledge itself is not in it.
-- **Settings** shows what the server runs with, and replaces your key.
+- **Memory**: see [above](#the-memory).
+- **Knowledge bases** lists them, makes new ones, and holds the settings of each: whether it learns from use, when it tidies up, export, a copy for offline use, its key. **Links** shows which of them may read each other.
+- **Activity** has three pages. The **Audit log** says who did what and when, without the knowledge itself. **Learning** shows what the last sleep cycle merged, forgot and learned, and starts one. **Usage** counts how often a knowledge base was written to and asked, by day and by person. The first and the last are for stewards and auditors.
+- **Settings** shows what the server runs with, replaces your key, and erases data.
+
+Under **Advanced**:
+
+- **People and sharing.** **Members** says who may open the knowledge base, and with which role. Administrators also see all accounts and groups there. **Sharing** lets one knowledge base read another, or proposes single facts to it. Both need the approval of the other side. Reading can end on a date.
+- **Training.** **Training data** makes examples from what is known, see [Training-data export](finetuning-export.md). **Training** turns the use of a knowledge base into a model of its own, compares it with the usual one, and goes back to that.
+- **All knowledge bases** shows everything in one picture. Only administrators have it.
+
+## Words that changed in 0.9
+
+| Before | Now |
+|---|---|
+| Neural Studio | Memory |
+| Multiverse | All knowledge bases |
+| Agents (as a page) | Knowledge bases |
+| Swarm Intelligence | Ask all knowledge bases |
+| Synaptic Memory | Learn from use |
+| Supersede updates: Archive or Working | When a fact changes: Keep both or Replace |
+| Hibernation, Consolidate | Tidying up |
+| Synaptic bridges | Links |
+| Export Brain, Import Brain | Export, Import |
+| Offline snapshot | Export for offline use |
+| Nodes and edges | Things and connections |
+| Synthesizer, Train | Training data, Training |
+
+The API, the commands and the addresses of the pages keep their names.

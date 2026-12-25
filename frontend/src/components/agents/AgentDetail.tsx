@@ -197,13 +197,13 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
       }
 
       toast(
-        `Import complete — ${formatCount(result.nodes_restored)} nodes, ` +
-          `${formatCount(result.edges_restored)} edges restored.`,
+        `Imported: ${formatCount(result.nodes_restored)} things, ` +
+          `${formatCount(result.edges_restored)} connections.`,
         "success"
       );
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Import failed — check file format.",
+        err instanceof Error ? err.message : "The import failed. Is it a file that was exported here?",
         "error"
       );
     } finally {
@@ -229,7 +229,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
           <div className="flex items-center gap-1.5 text-[#8B93A3]">
             <BrainCircuit className="w-3.5 h-3.5" />
             <span className="text-[11px] font-medium tracking-wide uppercase">
-              Hibernation
+              Tidying up
             </span>
           </div>
 
@@ -272,7 +272,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
                 </div>
               </div>
               <span className="text-[11px] text-[#8B93A3] group-hover:text-[#A1A1AA] transition-colors">
-                Include embeddings
+                With search data
               </span>
             </label>
 
@@ -285,10 +285,10 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
                 hover:text-[#E4E4E7] hover:border-[#3A3A45]
                 disabled:opacity-40 disabled:cursor-not-allowed
                 transition-all"
-              title={`Download ${agent.name}'s knowledge graph as NDJSON`}
+              title={`Download ${agent.name}'s knowledge as a file`}
             >
               <Download className="w-3 h-3" />
-              Export Brain
+              Export
             </button>
               </>
             )}
@@ -305,7 +305,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               title="The facts you can see, as a small file for a device without a connection. It cannot be imported again."
             >
               <Download className="w-3 h-3" />
-              Offline snapshot
+              Export for offline use
             </button>
 
             {/* Import Brain button */}
@@ -318,14 +318,14 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
                 hover:text-[#E4E4E7] hover:border-[#3A3A45]
                 disabled:opacity-40 disabled:cursor-not-allowed
                 transition-all"
-              title="Restore knowledge graph from a .ndjson export file"
+              title="Bring in a file that was exported before"
             >
               {importing ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
               ) : (
                 <Upload className="w-3 h-3" />
               )}
-              {importing ? "Importing…" : "Import Brain"}
+              {importing ? "Importing…" : "Import"}
             </button>
             )}
 

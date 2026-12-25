@@ -51,7 +51,7 @@ function Learning({ agentId }: { agentId: string }) {
     <>
       <p className="mb-3 max-w-2xl text-sm text-zinc-400">
         While it sleeps, a knowledge base turns notes into facts, merges duplicates and lets go of what nobody uses.
-        {schedule && ` ${scheduleText(schedule)}`} Editors choose how often under Agents.
+        {schedule && ` ${scheduleText(schedule)}`} Editors choose how often under Knowledge bases.
       </p>
       <div className="mb-3">
         <Controls allowed={steward} right="kb.manage" note="Only stewards of this knowledge base can start it by hand.">

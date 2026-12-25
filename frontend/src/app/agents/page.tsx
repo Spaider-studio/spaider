@@ -49,7 +49,7 @@ export default function AgentsPage() {
       toast(`Agent "${deleteTarget.name}" deleted`, "success");
       await loadAgents(true);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Failed to delete agent", "error");
+      toast(e instanceof Error ? e.message : "It could not be deleted", "error");
     } finally {
       setDeleteTarget(null);
     }
@@ -91,20 +91,20 @@ export default function AgentsPage() {
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-5xl mx-auto">
             {/* Page header */}
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
               <div>
                 <h1 className="text-2xl font-bold text-[#E4E4E7] mb-1">
-                  Agents
+                  Knowledge bases
                 </h1>
                 <p className="text-sm text-[#A1A1AA]">
-                  Manage isolated AI agents with independent knowledge graphs
+                  Each one is a memory of its own, with its own keys and members
                 </p>
               </div>
               <div className="flex items-center gap-3">
                 <button
                   onClick={load}
                   disabled={loading}
-                  aria-label="Refresh the agent list"
+                  aria-label="Refresh the list"
                   className="flex items-center gap-2 px-3 py-2 bg-[#1A1A25] border border-[#2A2A35] rounded-lg text-xs text-[#A1A1AA] hover:text-[#E4E4E7] transition-colors disabled:opacity-50"
                 >
                   <RefreshCw
@@ -118,7 +118,7 @@ export default function AgentsPage() {
                   className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-40"
                 >
                   <Plus className="w-4 h-4" />
-                  New Agent
+                  New knowledge base
                 </button>
               </div>
             </div>
@@ -134,7 +134,7 @@ export default function AgentsPage() {
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
-                Agents ({agents.length})
+                All ({agents.length})
               </button>
               <button
                 onClick={() => setActiveTab("swarm")}
@@ -145,7 +145,7 @@ export default function AgentsPage() {
                 }`}
               >
                 <Network className="w-3.5 h-3.5" />
-                Swarm
+                Links
               </button>
             </div>
 
@@ -165,7 +165,7 @@ export default function AgentsPage() {
                   </div>
                 ) : agentsError ? (
                   <p role="alert" className="text-sm text-red-400">
-                    Could not load the agents: {agentsError}
+                    Could not load the knowledge bases: {agentsError}
                   </p>
                 ) : agents.length === 0 ? (
                   <div className="text-center py-20">
@@ -173,10 +173,10 @@ export default function AgentsPage() {
                       <Users className="w-7 h-7 text-[#8B93A3]" />
                     </div>
                     <p className="text-[#A1A1AA] text-sm mb-1">
-                      No agents registered
+                      No knowledge bases yet
                     </p>
                     <p className="text-[#8B93A3] text-xs">
-                      {mayCreate ? "Create your first agent to get started" : WHY_NOT["org.create_kb"]}
+                      {mayCreate ? "Create the first one" : WHY_NOT["org.create_kb"]}
                     </p>
                   </div>
                 ) : (
@@ -216,8 +216,8 @@ export default function AgentsPage() {
           if (!open) setDeleteTarget(null);
         }}
         title={`Delete "${deleteTarget?.name}"?`}
-        description="This will permanently delete the agent and all its associated knowledge graph data. This action cannot be undone."
-        confirmLabel="Delete Agent"
+        description="The knowledge base and everything in it is deleted. This cannot be undone."
+        confirmLabel="Delete"
         onConfirm={handleDelete}
         destructive
       />
@@ -227,9 +227,9 @@ export default function AgentsPage() {
         onOpenChange={(open) => {
           if (!open && !rotating) setRotateTarget(null);
         }}
-        title={`Rotate API key for "${rotateTarget?.name}"?`}
-        description="This invalidates the current API key immediately. The agent's knowledge graph is preserved — only the credential changes. Any client still using the old key will stop working."
-        confirmLabel="Rotate Key"
+        title={`Replace the key of "${rotateTarget?.name}"?`}
+        description="This invalidates the current API key immediately. What it knows stays, only the key changes. Any client still using the old key will stop working."
+        confirmLabel="Replace the key"
         onConfirm={handleRotate}
         variant="warning"
         loading={rotating}

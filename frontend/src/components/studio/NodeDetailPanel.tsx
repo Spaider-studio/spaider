@@ -97,7 +97,7 @@ export default function NodeDetailPanel({ node }: Props) {
           <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
             {node.agent_id && (
               <>
-                <span className="text-[#8B93A3]">Agent</span>
+                <span className="text-[#8B93A3]">Knowledge base</span>
                 <span className="text-[#A1A1AA] font-mono truncate">{node.agent_id}</span>
               </>
             )}

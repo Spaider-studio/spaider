@@ -100,7 +100,7 @@ test("someone without edit rights is told that it waits, and later why it was re
   await reviewsFor(page, keys.writer);
   await page.locator('a[href="/studio"]').first().click();
   await page.getByPlaceholder("Paste text, articles, conversation logs…").fill(text);
-  await page.getByRole("button", { name: /ingest/i }).first().click();
+  await page.getByRole("button", { name: "Add", exact: true }).first().click();
   await expect(page.getByText("Waiting for review.")).toBeVisible();
   await page.getByRole("link", { name: "Open reviews" }).click();
 

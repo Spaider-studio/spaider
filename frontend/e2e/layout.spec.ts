@@ -75,3 +75,21 @@ for (const width of [1440, 375]) {
     }
   });
 }
+
+test("on a phone the memory page asks first, and shows the picture on request", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  await login(page, "owner");
+  await page.goto("/studio");
+  await expect(page.getByPlaceholder("What do you want to know?")).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Picture" }).click();
+  await expect(page.getByPlaceholder("What do you want to know?")).toBeHidden();
+  const canvas = await page.locator("canvas").first().boundingBox();
+  expect(canvas!.width).toBeGreaterThan(290);
+  const legend = await page.getByLabel("What the colors mean").boundingBox();
+  expect(legend!.x + legend!.width).toBeLessThanOrEqual(376);
+  expect(legend!.width).toBeGreaterThan(200);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/p-picture.png` });
+  await page.getByRole("button", { name: "Ask and add" }).click();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/p-ask.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+});

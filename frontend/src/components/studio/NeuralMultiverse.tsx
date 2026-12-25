@@ -52,7 +52,7 @@ export default function NeuralMultiverse() {
       setNodes(payload.nodes as GraphNode[]);
       setEdges(payload.edges as GraphEdge[]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load graph");
+      setError(e instanceof Error ? e.message : "It could not be loaded");
     } finally {
       setLoading(false);
       setLastRefresh(new Date());
@@ -186,7 +186,7 @@ export default function NeuralMultiverse() {
           <div className="absolute inset-0 flex items-center justify-center bg-[#050508]/80 backdrop-blur-sm z-10">
             <div className="flex flex-col items-center gap-3">
               <div className="w-10 h-10 rounded-full border-2 border-violet-500/30 border-t-violet-500 animate-spin" />
-              <p className="text-white/50 text-sm">Loading neural multiverse…</p>
+              <p className="text-white/50 text-sm">Loading all knowledge bases…</p>
             </div>
           </div>
         )}
@@ -204,7 +204,7 @@ export default function NeuralMultiverse() {
             onClick={fetchData}
             disabled={loading}
             className="flex items-center gap-1.5 bg-black/60 hover:bg-black/80 border border-white/10 text-white/60 hover:text-white/90 text-xs px-3 py-1.5 rounded-lg backdrop-blur-sm transition-colors disabled:opacity-40"
-            title="Refresh graph"
+            title="Refresh"
           >
             <RefreshCw className={cn("w-3 h-3", loading && "animate-spin")} />
             Refresh
@@ -286,7 +286,7 @@ export default function NeuralMultiverse() {
                   {swarmTargetCluster.name}
                 </p>
               </div>
-              <p className="text-cyan-400/50 text-[10px] ml-1">Swarm Focus</p>
+              <p className="text-cyan-400/50 text-[10px] ml-1">Shared connection</p>
               <button
                 onClick={() => handleSelectSwarm(null)}
                 className="ml-1 p-0.5 rounded hover:bg-white/10 text-white/55 hover:text-white/70 transition-colors"
@@ -336,7 +336,7 @@ export default function NeuralMultiverse() {
 
         {/* Bottom-left: status */}
         <div className="absolute bottom-3 left-3 z-10 text-white/55 text-[10px] font-mono pointer-events-none">
-          Neural Multiverse · {partOf(drawn.nodes, all.nodes)} nodes · {partOf(drawn.edges, all.edges)} edges · refreshed{" "}
+          All knowledge bases · {partOf(drawn.nodes, all.nodes)} things · {partOf(drawn.edges, all.edges)} connections · refreshed{" "}
           {lastRefresh.toLocaleTimeString("en-US")}
         </div>
       </div>

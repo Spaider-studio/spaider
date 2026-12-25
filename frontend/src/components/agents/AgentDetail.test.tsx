@@ -31,27 +31,27 @@ beforeEach(() => {
 describe("what a role may do with an agent", () => {
   it("offers export to stewards and import to administrators", async () => {
     const { unmount } = render(<AgentDetail agent={agent} onDelete={vi.fn()} onRotate={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Export Brain" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
     await waitFor(() => expect(whoAmI).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: "Import Brain" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
     unmount();
 
     signedIn(["kb.read"], ["org.admin"]);
     render(<AgentDetail agent={agent} onDelete={vi.fn()} onRotate={vi.fn()} />);
-    expect(await screen.findByRole("button", { name: "Import Brain" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Export Brain" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Import" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
   });
 });
 
-describe("Export Brain", () => {
+describe("Export", () => {
   it("says why nothing was downloaded", async () => {
     vi.mocked(authFetch).mockResolvedValue({ ok: false, status: 403, json: async () => ({ detail: "Not permitted on this knowledge base." }) } as never);
     render(<AgentDetail agent={agent} onDelete={vi.fn()} onRotate={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Export Brain" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Export failed: Not permitted on this knowledge base.", "error"));
 
     vi.mocked(authFetch).mockRejectedValue(new TypeError("Failed to fetch"));
-    fireEvent.click(screen.getByRole("button", { name: "Export Brain" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await waitFor(() => expect(toast).toHaveBeenLastCalledWith("Export failed: the API could not be reached.", "error"));
   });
 });

@@ -11,7 +11,7 @@ it("says why the switch did not move", async () => {
   vi.mocked(setReflectionEnabled).mockRejectedValue(new Error("Not permitted in this organization."));
   render(<SystemSettingsToggle />);
 
-  fireEvent.click(await screen.findByRole("switch", { name: "Autonomous Reflection Engine" }));
+  fireEvent.click(await screen.findByRole("switch", { name: "Tidy up by itself" }));
 
   expect((await screen.findByRole("alert")).textContent).toBe("Not changed: Not permitted in this organization.");
   expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");

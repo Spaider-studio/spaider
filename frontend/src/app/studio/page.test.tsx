@@ -6,7 +6,7 @@ vi.mock("@/components/studio/GraphCanvas3D", () => ({ default: ({ nodes }: { nod
 vi.mock("@/components/studio/GraphCanvas2D", () => ({ default: () => null }));
 vi.mock("@/components/studio/IngestPanel", () => ({ default: () => null }));
 vi.mock("@/components/studio/QueryPanel", () => ({ default: () => null }));
-vi.mock("@/components/studio/SwarmDashboard", () => ({ default: () => null }));
+vi.mock("@/components/studio/SwarmDashboard", () => ({ default: () => <p>asks everywhere</p> }));
 vi.mock("@/components/studio/LivePheromoneStream", () => ({ default: () => null }));
 vi.mock("@/components/studio/NodeDetailPanel", () => ({ default: () => null }));
 vi.mock("@/components/layout/Sidebar", () => ({ default: () => null }));
@@ -44,9 +44,9 @@ it("speaks of a part only where a part is shown", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Full" }));
 
   expect(await screen.findByText("canvas with 4")).toBeTruthy();
-  expect(screen.getByText(/^4 of 5,000 nodes are loaded\./).textContent).toContain("The cluster view covers all of them.");
-  fireEvent.change(screen.getByLabelText("Search nodes"), { target: { value: "fact 2" } });
-  expect(screen.getByText(/^4 of 5,000 nodes are loaded\./).textContent).toContain("Search and filters cover only those.");
+  expect(screen.getByText(/^4 of 5,000 things are loaded\./).textContent).toContain("The cluster view covers all of them.");
+  fireEvent.change(screen.getByLabelText("Find by name"), { target: { value: "fact 2" } });
+  expect(screen.getByText(/^4 of 5,000 things are loaded\./).textContent).toContain("Search and filters cover only those.");
 });
 
 it("does not recommend the cluster view for all knowledge bases together", async () => {
@@ -54,7 +54,7 @@ it("does not recommend the cluster view for all knowledge bases together", async
   await screen.findByText("canvas with 1");
   await act(async () => useGraph.getState().setAgentId(null));
 
-  expect((await screen.findByText(/^4 of 5,000 nodes are loaded\./)).textContent).toContain("Choose a knowledge base to see more of it.");
+  expect((await screen.findByText(/^4 of 5,000 things are loaded\./)).textContent).toContain("Choose a knowledge base to see more of it.");
   expect(screen.queryByRole("button", { name: "Cluster" })).toBeNull();
 });
 
@@ -68,5 +68,17 @@ it("starts with the first knowledge base for someone who may not see all of them
   expect(useGraph.getState().agentId).toBe("kb-1");
   // They used to land on a refusal.
   expect(getMultiverseGraph).not.toHaveBeenCalled();
-  expect(screen.queryByText(/Multiverse/)).toBeNull();
+  expect(screen.queryByText(/^All knowledge bases/)).toBeNull();
+});
+
+it("lets someone who is no administrator ask all knowledge bases they can open", async () => {
+  vi.mocked(whoAmI).mockResolvedValue({ org_actions: [] } as never);
+  vi.mocked(getAgents).mockResolvedValue([{ id: "kb-1", name: "Alpha" }, { id: "kb-2", name: "Beta" }] as never);
+  render(<StudioPage />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "All I can open" }));
+  expect(screen.getByText("asks everywhere")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "This one" }));
+  expect(screen.queryByText("asks everywhere")).toBeNull();
 });

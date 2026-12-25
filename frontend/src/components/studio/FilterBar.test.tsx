@@ -22,9 +22,9 @@ describe("FilterBar", () => {
   it("finds facts and types nobody listed in advance", () => {
     render(<Harness />);
 
-    fireEvent.change(screen.getByLabelText("Search nodes"), { target: { value: "fact: ana" } });
+    fireEvent.change(screen.getByLabelText("Find by name"), { target: { value: "fact: ana" } });
     expect(shown()).toBe("fact: Ana leads Zephyr");
-    fireEvent.change(screen.getByLabelText("Search nodes"), { target: { value: "ROVER" } });
+    fireEvent.change(screen.getByLabelText("Find by name"), { target: { value: "ROVER" } });
     expect(shown()).toBe("Rover 7");
   });
 

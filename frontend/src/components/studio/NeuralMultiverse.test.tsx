@@ -24,5 +24,5 @@ it("lists what each knowledge base holds, and says that only a part is drawn", a
   expect(await screen.findByText("65n · 172e")).toBeTruthy();
   expect(screen.getByText("5,125n · 1,000e")).toBeTruthy();
   expect(screen.getByText("5,190")).toBeTruthy();
-  expect(screen.getByText(/^Neural Multiverse · \d/).textContent).toContain("2 of 5,190 nodes · 0 of 1,172 edges");
+  expect(screen.getByText(/^All knowledge bases · \d/).textContent).toContain("2 of 5,190 things · 0 of 1,172 connections");
 });

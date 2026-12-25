@@ -128,11 +128,11 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
 
   return (
     <div className="bg-[#12121A] border border-[#2A2A35] rounded-xl p-5 hover:border-[#3A3A45] transition-colors group">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
 
         {/* ── Left: icon + content ─────────────────────────────────────── */}
         <div className="flex items-center gap-4 min-w-0 flex-1">
-          <div className="w-10 h-10 rounded-xl bg-[#1A1A25] border border-[#2A2A35] flex items-center justify-center flex-shrink-0">
+          <div className="hidden w-10 h-10 rounded-xl bg-[#1A1A25] border border-[#2A2A35] sm:flex items-center justify-center flex-shrink-0">
             <Bot className="w-5 h-5 text-[#3B82F6]" />
           </div>
           <div className="min-w-0 flex-1">
@@ -161,11 +161,11 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <Key className="w-3 h-3 text-[#8B93A3]" />
-                <code className="text-[11px] text-[#8B93A3] font-mono">{agent.id}</code>
+                <code className="truncate text-[11px] text-[#8B93A3] font-mono">{agent.id}</code>
                 <button
                   onClick={copyId}
                   className="text-[#8B93A3] hover:text-[#A1A1AA] transition-colors"
-                  title="Copy agent ID"
+                  title="Copy the ID"
                 >
                   {copiedId ? (
                     <CheckCircle2 className="w-3 h-3 text-[#10B981]" />
@@ -213,7 +213,7 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
         </div>
 
         {/* ── Right: clearance badge + date + delete ───────────────────── */}
-        <div className="flex flex-col items-end gap-2 flex-shrink-0">
+        <div className="flex items-center justify-between gap-2 flex-shrink-0 sm:flex-col sm:items-end">
           {/* Clearance badge — top-right anchor */}
           <ClearanceBadge level={clearanceLevel} />
 
@@ -224,14 +224,14 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
             <button
               onClick={onRotate}
               className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 text-[#8B93A3] hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-all"
-              title="Rotate API key"
+              title="Replace the key"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={onDelete}
               className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 text-[#8B93A3] hover:text-[#EF4444] hover:bg-[#EF4444]/10 rounded-lg transition-all"
-              title="Delete agent"
+              title="Delete"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

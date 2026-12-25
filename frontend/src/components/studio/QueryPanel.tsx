@@ -193,7 +193,7 @@ export default function QueryPanel() {
   return (
     <div className="flex flex-col gap-3">
       <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-        Query Graph
+        Ask
       </h3>
 
       {/* Adaptive-memory banner (agent memory_mode = on) */}
@@ -202,10 +202,10 @@ export default function QueryPanel() {
           <Brain className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
           <div className="flex flex-col min-w-0 leading-tight">
             <span className="text-xs text-purple-300 font-medium">
-              Synaptic Memory · On
+              Learns from use
             </span>
             <span className="text-[10px] text-purple-400/60">
-              Reinforces on use, decays on disuse
+              What helps comes first, what nobody uses fades
             </span>
           </div>
         </div>
@@ -214,7 +214,7 @@ export default function QueryPanel() {
       <div className="flex gap-2">
         <input
           className="flex-1 min-w-0 bg-[#12121A] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-accent-blue transition-colors"
-          placeholder="Ask anything about the graph..."
+          placeholder="What do you want to know?"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -232,7 +232,7 @@ export default function QueryPanel() {
           <button
             onClick={handleQuery}
             disabled={!question.trim()}
-            aria-label="Ask the knowledge graph"
+            aria-label="Ask"
             className="flex items-center justify-center bg-[#1A1A25] hover:bg-[#2A2A35] border border-[#2A2A35] disabled:opacity-40 text-gray-300 rounded-lg px-3 py-2 transition-colors"
           >
             <Search className="w-4 h-4" />
@@ -243,15 +243,15 @@ export default function QueryPanel() {
       {/* Retrieval depth slider */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] text-gray-400 uppercase tracking-wider">Retrieval depth</span>
+          <span className="text-[10px] text-gray-400 uppercase tracking-wider">How much to read</span>
           <span className="text-[10px] text-gray-400 font-mono">
             {TOP_K_STEPS[topKIndex].label}
-            <span className="text-gray-600 ml-1">· top_k={TOP_K_STEPS[topKIndex].value}</span>
+            <span className="text-gray-600 ml-1">· {TOP_K_STEPS[topKIndex].value} sources</span>
           </span>
         </div>
         <input
           type="range"
-          aria-label="Retrieval depth"
+          aria-label="How much to read"
           aria-valuetext={TOP_K_STEPS[topKIndex].label}
           min={0}
           max={TOP_K_STEPS.length - 1}
@@ -282,7 +282,7 @@ export default function QueryPanel() {
       {highlightedIds.size > 0 && (
         <div className="flex items-center gap-2 text-xs text-gray-400">
           <div className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse" />
-          <span>{highlightedIds.size} nodes highlighted</span>
+          <span>{highlightedIds.size} things highlighted</span>
           <button
             onClick={clearHighlights}
             className="ml-auto flex items-center gap-1 text-gray-400 hover:text-gray-300 transition-colors"
@@ -303,7 +303,7 @@ export default function QueryPanel() {
         <div className="flex flex-col gap-2">
           {fromCache && (
             <div className="flex items-center gap-1 text-xs text-yellow-400/70">
-              <Zap className="w-3 h-3" /> Cached response
+              <Zap className="w-3 h-3" /> Answered from an earlier question
             </div>
           )}
 
@@ -344,7 +344,7 @@ export default function QueryPanel() {
             </div>
           )}
 
-          {/* ── V2 Synapse Strength Panel ── */}
+          {/* ── How much each fact counts ── */}
           {isV2 && !loading && topNodes.length > 0 && (
             <div className="flex flex-col gap-2 rounded-lg border border-purple-500/25 bg-[#0d0820] p-3 shadow-[0_0_15px_rgba(139,92,246,0.07)]">
 
@@ -353,11 +353,11 @@ export default function QueryPanel() {
                 <div className="flex items-center gap-1.5">
                   <div className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />
                   <span className="text-[10px] font-semibold text-purple-400 uppercase tracking-wider">
-                    Synapse Strength
+                    How much each fact counts
                   </span>
                 </div>
                 <span className="text-[10px] text-purple-400/50">
-                  {v2Result?.nodes.length} nodes · threshold 0.3
+                  {v2Result?.nodes.length} things
                 </span>
               </div>
 
@@ -394,7 +394,7 @@ export default function QueryPanel() {
 
               {/* Hebbian feedback */}
               <div className="flex items-center gap-2 pt-1.5 border-t border-purple-500/15">
-                <span className="text-[10px] text-purple-400/50">Hebbian update:</span>
+                <span className="text-[10px] text-purple-400/50">Was this right?</span>
                 {feedbackSent ? (
                   <span
                     className={`text-[10px] font-medium ${
@@ -402,8 +402,8 @@ export default function QueryPanel() {
                     }`}
                   >
                     {feedback === "up"
-                      ? "↑ Synapses reinforced (+0.1)"
-                      : "↓ Synapses weakened (−0.1)"}
+                      ? "Saved. It comes up more easily now."
+                      : "Saved. It comes up less easily now."}
                   </span>
                 ) : (
                   <div className="flex gap-1.5 ml-auto">
@@ -411,13 +411,13 @@ export default function QueryPanel() {
                       onClick={() => submitFeedback(true)}
                       className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-green-500/10 hover:bg-green-500/20 border border-green-500/20 text-green-400 transition-colors"
                     >
-                      <ThumbsUp className="w-2.5 h-2.5" /> Good
+                      <ThumbsUp className="w-2.5 h-2.5" /> Yes
                     </button>
                     <button
                       onClick={() => submitFeedback(false)}
                       className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 transition-colors"
                     >
-                      <ThumbsDown className="w-2.5 h-2.5" /> Bad
+                      <ThumbsDown className="w-2.5 h-2.5" /> No
                     </button>
                   </div>
                 )}

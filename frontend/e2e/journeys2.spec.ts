@@ -55,18 +55,18 @@ test("J9: per-knowledge-base settings are still there after a reload", async ({ 
   const name = `J9 ${Date.now()}`;
   await login(page, "owner");
   await page.goto("/agents");
-  await page.getByRole("button", { name: "New Agent" }).click();
-  await page.getByPlaceholder("e.g. research-agent-01").fill(name);
-  await page.getByRole("button", { name: "Create Agent" }).click();
+  await page.getByRole("button", { name: "New knowledge base" }).click();
+  await page.getByPlaceholder("for example, shop-website").fill(name);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
 
   const card = () =>
-    page.locator("div", { hasText: name }).filter({ has: page.getByRole("button", { name: "Export Brain" }) }).last();
-  await expect(card().getByRole("button", { name: "Export Brain" })).toBeVisible();
+    page.locator("div", { hasText: name }).filter({ has: page.getByRole("button", { name: "Export", exact: true }) }).last();
+  await expect(card().getByRole("button", { name: "Export", exact: true })).toBeVisible();
 
   // Turn each switch to the other side and wait for the server to confirm it.
   const memory = card().getByRole("button", { name: "Off", exact: true });
-  const supersede = card().getByRole("button", { name: "Working", exact: true });
-  const cadence = card().getByRole("combobox", { name: "How often this agent consolidates" });
+  const supersede = card().getByRole("button", { name: "Replace", exact: true });
+  const cadence = card().getByRole("combobox", { name: "How often this knowledge base is tidied up" });
 
   const memorySaved = page.waitForResponse((r) => /memory-mode|memory_mode/.test(r.url()) && r.request().method() !== "GET");
   await memory.click();
@@ -88,10 +88,10 @@ test("J9: per-knowledge-base settings are still there after a reload", async ({ 
       await page.goto(route);
       await page.goto("/agents");
     }
-    await expect(card().getByRole("button", { name: "Export Brain" })).toBeVisible();
+    await expect(card().getByRole("button", { name: "Export", exact: true })).toBeVisible();
     await expect(card().getByRole("button", { name: "Off", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(card().getByRole("button", { name: "Working", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(card().getByRole("combobox", { name: "How often this agent consolidates" })).toHaveValue("24");
+    await expect(card().getByRole("button", { name: "Replace", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(card().getByRole("combobox", { name: "How often this knowledge base is tidied up" })).toHaveValue("24");
   }
 
   expect(seen.failedRequests, "failed API calls").toEqual([]);
@@ -108,12 +108,12 @@ test("J10: keyboard, back and forward, deep links and reloads on every page", as
   // The shortcut is attached with the menu, which then asks who is signed in.
   await expect(page.getByRole("button", { name: /^Sign out/ })).toBeVisible();
   await page.keyboard.press("Control+k");
-  const search = page.getByPlaceholder("Search pages, nodes, actions...");
+  const search = page.getByPlaceholder("Search pages and what is known");
   await expect(search).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(search).toBeHidden();
   await page.keyboard.press("Control+k");
-  await search.fill("Agents");
+  await search.fill("Knowledge bases");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/agents\/?$/);
   await expect(search).toBeHidden();

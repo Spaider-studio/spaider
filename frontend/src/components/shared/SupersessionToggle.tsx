@@ -57,14 +57,14 @@ export default function SupersessionToggle({
   return (
     <div
       className="flex items-center gap-2"
-      title="On (working memory): an update supersedes the prior fact, so retrieval returns the current value. Off (archive): keep the full history."
+      title="Replace: a newer fact takes the place of the old one, and answers use only the new one. Keep both: the full history stays."
     >
       {on ? (
         <Zap className="w-3.5 h-3.5 flex-shrink-0 text-amber-400" />
       ) : (
         <History className="w-3.5 h-3.5 flex-shrink-0 text-[#8B93A3]" />
       )}
-      <span className="text-[11px] text-[#A1A1AA]">Supersede updates</span>
+      <span className="text-[11px] text-[#A1A1AA]">When a fact changes</span>
 
       <div
         className={`flex items-center gap-0.5 rounded-lg border p-0.5 transition-all duration-300 ${
@@ -83,7 +83,7 @@ export default function SupersessionToggle({
               : "text-[#8B93A3] hover:text-[#A1A1AA]"
           }`}
         >
-          Archive
+          Keep both
         </button>
         <button
           onClick={() => toggle(true)}
@@ -96,7 +96,7 @@ export default function SupersessionToggle({
           }`}
         >
           {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-          Working
+          Replace
         </button>
       </div>
     </div>

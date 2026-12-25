@@ -124,7 +124,7 @@ export default function IngestPanel({ agentId }: Props) {
   // ── Handlers ───────────────────────────────────────────────────────────────
 
   async function handleTextIngest() {
-    if (!text.trim() || locked) return;
+    if (!text.trim()) return;
     await ingestText(text, source || undefined);
     setText("");
     setSource("");
@@ -146,13 +146,13 @@ export default function IngestPanel({ agentId }: Props) {
   }
 
   async function handleFilesIngest() {
-    if (!stagedFiles.length || locked) return;
+    if (!stagedFiles.length) return;
     await ingestFiles(stagedFiles);
     setStagedFiles([]);
   }
 
   async function handleUrlIngest() {
-    if (!urlInput.trim() || locked) return;
+    if (!urlInput.trim()) return;
     await ingestUrl(urlInput);
     setUrlInput("");
   }
@@ -173,7 +173,7 @@ export default function IngestPanel({ agentId }: Props) {
   }
 
   async function handleImageIngest() {
-    if (!stagedImage || locked) return;
+    if (!stagedImage) return;
     await ingestImage(stagedImage);
     setStagedImage(null);
     setImagePreview(null);
@@ -191,8 +191,8 @@ export default function IngestPanel({ agentId }: Props) {
           </div>
           {(nodesAdded > 0 || edgesAdded > 0) && (
             <div className="flex items-center gap-3 pl-5 text-xs text-white/55">
-              <span><span className="text-blue-400 font-mono">{nodesAdded}</span> nodes</span>
-              <span><span className="text-emerald-400 font-mono">{edgesAdded}</span> edges</span>
+              <span><span className="text-blue-400 font-mono">{nodesAdded}</span> things</span>
+              <span><span className="text-emerald-400 font-mono">{edgesAdded}</span> connections</span>
             </div>
           )}
         </div>
@@ -221,7 +221,7 @@ export default function IngestPanel({ agentId }: Props) {
       {result && !error && status === "done" && result.nodes_created + result.edges_created > 0 && (
         <div className="flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3 text-xs text-emerald-300">
           <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-          <span><strong>{result.nodes_created}</strong> nodes · <strong>{result.edges_created}</strong> edges added</span>
+          <span><strong>{result.nodes_created}</strong> things · <strong>{result.edges_created}</strong> connections added</span>
         </div>
       )}
     </>
@@ -229,30 +229,23 @@ export default function IngestPanel({ agentId }: Props) {
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
+  if (locked) {
+    return (
+      <div className="flex flex-col gap-3">
+        <h3 className="text-xs font-semibold text-white/55 uppercase tracking-wider">Add</h3>
+        <p role="note" className="text-xs text-white/55">
+          {isMultiverse ? "Choose one knowledge base at the top to add something to it." : WHY_NOT["kb.write"]}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-xs font-semibold text-white/55 uppercase tracking-wider">
-        Ingest Knowledge
-      </h3>
-
-      {/* Multiverse warning */}
-      {isMultiverse && (
-        <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/25 rounded-lg p-3 text-xs text-amber-300">
-          <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-          Select a specific agent to ingest knowledge. You cannot write into the Multiverse.
-        </div>
-      )}
-      {!isMultiverse && mayWrite === false && (
-        <p role="note" className="text-xs text-white/55">
-          {WHY_NOT["kb.write"]}
-        </p>
-      )}
+      <h3 className="text-xs font-semibold text-white/55 uppercase tracking-wider">Add</h3>
 
       {/* ── Tab bar ── */}
-      <div className={cn(
-        "flex rounded-lg bg-white/5 border border-white/8 p-0.5 gap-0.5",
-        locked && "opacity-40 pointer-events-none",
-      )}>
+      <div className="flex rounded-lg bg-white/5 border border-white/8 p-0.5 gap-0.5">
         {(["text", "files", "image", "url"] as Tab[]).map((t) => (
           <button
             key={t}
@@ -275,7 +268,7 @@ export default function IngestPanel({ agentId }: Props) {
 
       {/* ── Text tab ── */}
       {tab === "text" && (
-        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
+        <div className="flex flex-col gap-2">
           <div
             className={cn(
               "relative rounded-lg border transition-colors border-white/10"
@@ -286,7 +279,7 @@ export default function IngestPanel({ agentId }: Props) {
               placeholder="Paste text, articles, conversation logs…"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              disabled={loading || locked}
+              disabled={loading}
             />
           </div>
           <input
@@ -294,22 +287,22 @@ export default function IngestPanel({ agentId }: Props) {
             placeholder="Source label (optional)"
             value={source}
             onChange={(e) => setSource(e.target.value)}
-            disabled={loading || locked}
+            disabled={loading}
           />
           <button
             onClick={handleTextIngest}
-            disabled={loading || !text.trim() || locked}
+            disabled={loading || !text.trim()}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            Ingest
+            Add
           </button>
         </div>
       )}
 
       {/* ── Files tab ── */}
       {tab === "files" && (
-        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
+        <div className="flex flex-col gap-2">
           {/* Drop zone */}
           <div
             className={cn(
@@ -365,7 +358,7 @@ export default function IngestPanel({ agentId }: Props) {
 
           <button
             onClick={handleFilesIngest}
-            disabled={loading || !stagedFiles.length || locked}
+            disabled={loading || !stagedFiles.length}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading
@@ -380,7 +373,7 @@ export default function IngestPanel({ agentId }: Props) {
 
       {/* ── Image tab ── */}
       {tab === "image" && (
-        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
+        <div className="flex flex-col gap-2">
           <div
             className={cn(
               "relative rounded-lg border-2 border-dashed transition-all cursor-pointer overflow-hidden",
@@ -403,7 +396,7 @@ export default function IngestPanel({ agentId }: Props) {
                   {imageDragOver ? "Drop image here" : "Drop an image or click to browse"}
                 </p>
                 <p className="text-[10px] text-white/55">
-                  A vision model reads it into the graph · diagrams, screenshots, photos
+                  The model describes what it sees · diagrams, screenshots, photos
                 </p>
               </div>
             )}
@@ -432,35 +425,35 @@ export default function IngestPanel({ agentId }: Props) {
 
           <button
             onClick={handleImageIngest}
-            disabled={loading || !stagedImage || locked}
+            disabled={loading || !stagedImage}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
-            Ingest Image
+            Add the picture
           </button>
         </div>
       )}
 
       {/* ── URL tab ── */}
       {tab === "url" && (
-        <div className={cn("flex flex-col gap-2", locked && "opacity-40 pointer-events-none")}>
+        <div className="flex flex-col gap-2">
           <textarea
             className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/70 placeholder-white/20 focus:outline-none focus:border-violet-500/50 resize-none font-mono min-h-[80px] transition-colors"
             placeholder={"https://example.com/article\nhttps://docs.site.com/page"}
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
-            disabled={loading || locked}
+            disabled={loading}
           />
           <p className="text-[10px] text-white/55 -mt-1">
             One URL per line · incremental sync via ETag
           </p>
           <button
             onClick={handleUrlIngest}
-            disabled={loading || !urlInput.trim() || locked}
+            disabled={loading || !urlInput.trim()}
             className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link className="w-4 h-4" />}
-            Fetch &amp; Ingest
+            Read and add
           </button>
         </div>
       )}
@@ -469,7 +462,7 @@ export default function IngestPanel({ agentId }: Props) {
       {statusSection}
 
       {/* ── Connector observability ── */}
-      {!isMultiverse && Object.keys(connStatuses).length > 0 && (
+      {Object.keys(connStatuses).length > 0 && (
         <div className="border-t border-white/5 pt-3 flex flex-col gap-1.5">
           <div className="flex items-center gap-1.5 text-[10px] text-white/55 uppercase tracking-wider mb-0.5">
             <Activity className="w-3 h-3" />

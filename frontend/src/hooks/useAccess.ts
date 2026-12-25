@@ -53,3 +53,14 @@ export function useKbMay(right: KbRight, agentId: string | null): boolean | unde
   // The list has every knowledge base the person can read.
   return loaded ? false : undefined;
 }
+
+/** Whether there is an audit log the person may read: of the chosen knowledge base, or of any while all are chosen. */
+export function useMayAudit(): boolean {
+  const org = useOrgMay("org.audit");
+  return useGraph(
+    ({ agents, agentsLoaded, agentId }) =>
+      org === true ||
+      !agentsLoaded ||
+      agents.some((one) => (agentId === null || one.id === agentId) && (one.actions?.includes("kb.audit") ?? true))
+  );
+}
