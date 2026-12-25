@@ -40,6 +40,7 @@ from typing import Any, Iterator, Optional
 import litellm
 
 from app.config import settings
+from app.lib import model_rules
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,18 @@ def _extract_retry_after_seconds(exc: Exception) -> Optional[float]:
     return None
 
 
+async def _complete(call: dict[str, Any]) -> Any:
+    """One answer. A setting that the model turns out to refuse is left out, which takes at most two more calls."""
+    for _ in range(2):
+        fitted = model_rules.fit(call)
+        try:
+            return await litellm.acompletion(**fitted)
+        except litellm.BadRequestError as exc:
+            if not model_rules.learn_from(exc, fitted):
+                raise
+    return await litellm.acompletion(**model_rules.fit(call))
+
+
 async def acompletion_with_retry(
     *,
     max_attempts: Optional[int] = None,
@@ -167,7 +180,7 @@ async def acompletion_with_retry(
         Initial backoff delay in seconds. Doubles each retry plus
         ±50% jitter. Defaults to ``settings.litellm_retry_base_delay``.
     **call_kwargs:
-        Forwarded verbatim to ``litellm.acompletion``.
+        Forwarded to ``litellm.acompletion``, without what the model refuses (see ``model_rules``).
 
     Returns
     -------
@@ -191,7 +204,7 @@ async def acompletion_with_retry(
     last_exc: Exception | None = None
     for attempt in range(max_attempts):
         try:
-            response = await litellm.acompletion(**call_kwargs)
+            response = await _complete(call_kwargs)
             _record_usage(response)
             return response
         except _RETRYABLE_EXCEPTIONS as exc:

@@ -1,0 +1,94 @@
+"""`spaider model`, and what `spaider doctor` says about a model that ends."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from typer.testing import CliRunner
+
+from spaider_cli.commands import doctor
+from spaider_cli.commands import model as model_cmd
+from spaider_cli.lib import env, llm, native, stack
+from spaider_cli.main import app
+
+ENDS = {"model": "gpt-4o", "on": "2999-01-14", "use": "gpt-6-luna"}
+SETTINGS = "LLM_PROVIDER=openai\nLLM_MODEL=gpt-4o\nLLM_API_KEY=sk-secret\nLLM_BASE_URL=\nNEO4J_PASSWORD=p\n"
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """Installed without Docker, running, and the provider knows every model."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    native.home().mkdir(parents=True)
+    native.env_file().write_text(SETTINGS)
+    restarts: list[str] = []
+    monkeypatch.setattr(native, "installed", lambda: True)
+    monkeypatch.setattr(native, "running", lambda: True)
+    monkeypatch.setattr(native, "restart_api", lambda log: restarts.append("api"))
+    monkeypatch.setattr(llm, "knows_model", lambda *a: True)
+    monkeypatch.setattr(model_cmd.api, "health_report", lambda: {"model_ends": ENDS})
+    return SimpleNamespace(restarts=restarts, settings=native.settings, path=tmp_path)
+
+
+def _run(*arguments):
+    result = CliRunner().invoke(app, ["model", *arguments])
+    assert "sk-secret" not in result.output
+    return result
+
+
+def test_it_shows_the_model_and_that_it_ends(world):
+    output = _run().output
+    assert "gpt-4o" in output and "2999-01-14" in output and "spaider model gpt-6-luna" in output
+
+
+def test_it_changes_the_model_and_nothing_else(world):
+    before = world.settings()
+    assert _run("gpt-6-luna").exit_code == 0
+    after = world.settings()
+    assert after.pop("LLM_MODEL") == "gpt-6-luna" and before.pop("LLM_MODEL") == "gpt-4o"
+    assert {name: after[name] for name in before} == before
+    assert world.restarts == ["api"]
+
+
+def test_a_name_that_the_provider_does_not_know_changes_nothing(world, monkeypatch):
+    monkeypatch.setattr(llm, "knows_model", lambda *a: False)
+    result = _run("gpt-6-lunar")
+    assert result.exit_code == 1 and world.settings()["LLM_MODEL"] == "gpt-4o" and world.restarts == []
+    assert _run("gpt-6-lunar", "--force").exit_code == 0
+    assert world.settings()["LLM_MODEL"] == "gpt-6-lunar"
+
+
+def test_it_does_not_start_what_was_stopped(world, monkeypatch):
+    monkeypatch.setattr(native, "running", lambda: False)
+    result = _run("gpt-6-luna")
+    assert result.exit_code == 0 and world.restarts == [] and "spaider up --native" in result.output
+
+
+def test_in_docker_only_what_runs_is_started_again(world, monkeypatch):
+    monkeypatch.setattr(native, "installed", lambda: False)
+    (world.path / "docker-compose.yml").write_text("services: {}\n")
+    (world.path / ".env").write_text(SETTINGS)
+    calls = []
+
+    def compose(root, *arguments, **options):
+        calls.append(arguments)
+        return SimpleNamespace(returncode=0, stdout="backend-lite\nneo4j\n")
+
+    monkeypatch.setattr(stack, "compose", compose)
+    assert _run("gpt-6-luna").exit_code == 0
+    assert env.parse_env_text((world.path / ".env").read_text())["LLM_MODEL"] == "gpt-6-luna"
+    assert calls[-1][0] == "up" and calls[-1][-2:] == ("backend-lite", "neo4j")
+
+
+@pytest.mark.parametrize(("day", "status"), [("2999-01-14", "warn"), ("2020-01-14", "fail")])
+def test_the_doctor_names_the_day_and_the_command(monkeypatch, day, status):
+    monkeypatch.setattr(doctor.api_client, "health_report", lambda: {"model_ends": {**ENDS, "on": day}})
+    result = doctor.check_model()
+    assert result.status == status and day in result.detail and "spaider model gpt-6-luna" in result.detail
+
+
+@pytest.mark.parametrize("report", [None, {}, {"model_ends": None}])
+def test_the_doctor_is_silent_for_a_model_that_stays_and_for_older_servers(monkeypatch, report):
+    monkeypatch.setattr(doctor.api_client, "health_report", lambda: report)
+    assert doctor.check_model() is None

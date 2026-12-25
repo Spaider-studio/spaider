@@ -22,14 +22,9 @@ import Evaluate, { Metrics } from "./Evaluate";
 const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
 
 // Provider catalogs change often, so this suggests a start and links to the real list.
-const PROVIDERS: Record<string, { label: string; example: string; docs?: string }> = {
-  openai: {
-    label: "OpenAI",
-    example: "gpt-4o-mini-2024-07-18",
-    docs: "https://platform.openai.com/docs/guides/model-optimization",
-  },
-  together: { label: "Together", example: "", docs: "https://docs.together.ai/docs/fine-tuning/supported-models" },
-  tinker: { label: "Tinker", example: "" },
+const PROVIDERS: Record<string, { label: string; docs?: string }> = {
+  together: { label: "Together", docs: "https://docs.together.ai/docs/fine-tuning/supported-models" },
+  tinker: { label: "Tinker" },
 };
 
 const passed = (version: ModelVersion) => !!version.eval_result && !!JSON.parse(version.eval_result).passed;
@@ -40,7 +35,7 @@ function Train({ agentId }: { agentId: string }) {
   const [goingBack, setGoingBack] = useState(false);
   const [cancelling, setCancelling] = useState<ModelVersion | null>(null);
   const steward = useKbMay("kb.manage", agentId);
-  const [provider, setProvider] = useState("openai");
+  const [provider, setProvider] = useState("together");
   const [providers, setProviders] = useState<FineTuneProvider[]>([]);
   const [baseModel, setBaseModel] = useState("");
   const [error, setError] = useState("");
@@ -130,13 +125,10 @@ function Train({ agentId }: { agentId: string }) {
         <label className="flex min-w-72 flex-col gap-1 text-xs text-zinc-400">
           Model to start from (the provider&apos;s exact model ID)
           <input
-            list="base-models"
             value={baseModel}
             onChange={(event) => setBaseModel(event.target.value)}
-            placeholder={meta.example}
             className={FIELD}
           />
-          <datalist id="base-models">{meta.example && <option value={meta.example} />}</datalist>
         </label>
         <Button type="submit" disabled={!baseModel.trim() || current?.configured === false} className="!py-1.5">
           Start training

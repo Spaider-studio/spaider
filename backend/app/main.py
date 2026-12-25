@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from app import studio_files
 from app.api.router import api_router
 from app.config import settings
+from app.lib import model_rules
 from app.logging_config import configure_logging
 from app.middleware.logging_middleware import RequestLoggingMiddleware
 from app.middleware.rate_limiter import RateLimiterMiddleware
@@ -375,7 +376,7 @@ app = FastAPI(
         "Ingest unstructured text, build a persistent knowledge graph, query it in natural language, "
         "and synthesise fine-tuning datasets for downstream models."
     ),
-    version="0.8.0",
+    version="0.8.1",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -605,12 +606,14 @@ async def health() -> dict[str, Any]:
     """
     status: dict[str, Any] = {
         "app": settings.app_name,
-        "version": "0.8.0",
+        "version": "0.8.1",
         "environment": settings.environment,
         # How the API runs: in a container, or directly on the machine (`spaider start` without Docker).
         "runtime": "container" if any(map(os.path.exists, ("/.dockerenv", "/run/.containerenv"))) else "native",
         # Whether the Studio is served on this address.
         "studio": studio_files.included(),
+        # When the provider switches the configured model off. Nothing is learned after that day.
+        "model_ends": model_rules.ends(settings.llm_model, settings.llm_base_url),
         "services": {},
     }
 

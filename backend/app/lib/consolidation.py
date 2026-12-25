@@ -32,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel
 
 from app.config import settings
+from app.lib.litellm_retry import acompletion_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -526,8 +527,6 @@ async def _llm_propose_edge(
 
     Returns None on any LLM or parse failure — callers treat None as 'skip'.
     """
-    import litellm
-
     def _node_text(label: str, type_: str, props_raw) -> str:
         props: dict = {}
         if isinstance(props_raw, str):
@@ -581,7 +580,7 @@ async def _llm_propose_edge(
         call_kwargs["api_key"] = settings.llm_api_key
 
     try:
-        response = await litellm.acompletion(**call_kwargs)
+        response = await acompletion_with_retry(max_attempts=1, **call_kwargs)
         content = response.choices[0].message.content or ""
         return ProposedEdge.model_validate_json(content)
     except Exception as exc:

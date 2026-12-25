@@ -386,10 +386,20 @@ async def test_routes_need_the_right_role(auth_world, dataset):
     reader = await auth_world.member(kb["id"], "reader")
     response = await auth_world.client.post(
         "/api/v1/finetune/jobs",
-        json={"agent_id": kb["id"], "provider": "openai", "base_model": "m"},
+        json={"agent_id": kb["id"], "provider": "together", "base_model": "m"},
         headers=auth_world.headers(reader["api_key"]),
     )
     assert response.status_code == 403
+
+
+async def test_openai_no_longer_trains(auth_world, dataset):
+    kb = await auth_world.create_kb()
+    response = await auth_world.client.post(
+        "/api/v1/finetune/jobs",
+        json={"agent_id": kb["id"], "provider": "openai", "base_model": "m"},
+        headers=auth_world.headers(auth_world.owner_key),
+    )
+    assert response.status_code == 410 and "stopped training" in response.json()["detail"]
 
 
 async def test_unknown_provider_is_a_client_error(auth_world, dataset):
@@ -406,4 +416,4 @@ async def test_providers_report_configuration_without_keys(auth_world, monkeypat
     monkeypatch.setattr(settings, "finetune_tinker_api_key", "")
     response = await auth_world.client.get("/api/v1/finetune/providers", headers=auth_world.headers(auth_world.owner_key))
     assert response.status_code == 200 and "k-openai" not in response.text
-    assert {row["id"]: row["configured"] for row in response.json()} == {"openai": True, "together": True, "tinker": False}
+    assert {row["id"]: row["configured"] for row in response.json()} == {"together": True, "tinker": False}

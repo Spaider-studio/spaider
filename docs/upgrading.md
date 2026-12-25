@@ -40,6 +40,20 @@ If `uv tool upgrade` says that `spaider-cli` is pinned, or finds nothing new, ru
 
 At last, `spaider mcp install` brings your clients the current skill.
 
+## From 0.8.0 to 0.8.1
+
+**Look at your model.** Providers switch models off: OpenAI ends `gpt-4o`, `gpt-4o-mini` and `gpt-4.1` on 14 January
+2027, and Anthropic ended `claude-sonnet-4-5` on 30 November 2026. With such a model nothing new is learned, and
+questions get no answer. What you have stays. `spaider doctor` says whether yours is one of them, and this changes it:
+
+```bash
+spaider model gpt-6-luna          # OpenAI
+spaider model claude-haiku-5-5    # Anthropic
+```
+
+The provider and your key stay the same, and nothing is stored again, because the model for the search is another one.
+In a checkout with Docker, run `git pull` and `docker compose up -d --build` first.
+
 ## From 0.7 to 0.8
 
 Start 0.8 on your existing data. Nothing has to be migrated, and nothing answers differently.

@@ -11,6 +11,7 @@ prefix) — a deeper live probe can land later. Ollama checks daemon reachabilit
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import quote
 
 import httpx
 
@@ -85,3 +86,21 @@ def validate_ollama_local(base_url: str = "http://localhost:11434") -> KeyCheckR
             ok=False,
             detail=f"Ollama not reachable at {base_url}: {exc}. Start it with `ollama serve`.",
         )
+
+
+def knows_model(provider: str, api_key: str, model: str) -> bool | None:
+    """Whether the provider has this model for this key. None if it cannot be found out. Costs nothing."""
+    where = {
+        "openai": ("https://api.openai.com/v1/models/", {"Authorization": f"Bearer {api_key}"}),
+        "anthropic": (
+            "https://api.anthropic.com/v1/models/", {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+        ),
+    }.get(provider)
+    if where is None or not api_key:
+        return None
+    address, headers = where
+    try:
+        status = httpx.get(address + quote(model.rsplit("/", 1)[-1], safe=":"), headers=headers, timeout=10).status_code
+    except httpx.HTTPError:
+        return None
+    return {200: True, 404: False}.get(status)

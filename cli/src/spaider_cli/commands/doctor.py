@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import tomllib
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -157,6 +158,17 @@ def check_backend_health() -> CheckResult:
     if broken:
         return _warn("backend /health", "answers, but not available: " + ", ".join(broken))
     return _ok("backend /health", "healthy on :8000")
+
+
+def check_model() -> CheckResult | None:
+    """Providers switch models off. Older servers do not say when."""
+    ends = (api_client.health_report() or {}).get("model_ends")
+    if not ends:
+        return None
+    change = f"Run `spaider model {ends['use']}`."
+    if ends["on"] <= date.today().isoformat():
+        return _fail("model", f"{ends['model']} was switched off on {ends['on']}. Nothing is learned. {change}")
+    return _warn("model", f"{ends['model']} is switched off on {ends['on']}. {change}")
 
 
 def check_login() -> CheckResult:
@@ -423,6 +435,8 @@ def run(
     results.append(check_env_file(settings))
     results.append(check_llm_key(settings))
     results.append(check_backend_health())
+    if (model := check_model()) is not None:
+        results.append(model)
     results.append(check_login())
     results.append(check_embedding_dimensions())
     results.append(check_mcp_config())

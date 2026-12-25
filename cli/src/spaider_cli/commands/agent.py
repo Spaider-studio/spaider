@@ -103,8 +103,8 @@ def list_agents() -> None:
         return
 
     table = Table(title="SpAIder agents", header_style="bold cyan")
-    table.add_column("Name", style="bold")
-    table.add_column("ID", overflow="fold")
+    table.add_column("Name", style="bold", overflow="fold")
+    table.add_column("ID", no_wrap=True, min_width=36)  # to be copied in one piece
     table.add_column("Tenant", style="dim")
     table.add_column("Clearance", justify="right")
     for a in agents:

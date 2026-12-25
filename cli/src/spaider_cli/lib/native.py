@@ -33,7 +33,7 @@ import httpx
 from spaider_cli.lib import env as env_lib
 
 # The release of the API this command installs. Kept equal to backend/pyproject.toml by a test.
-SERVER_VERSION = "0.8.0"
+SERVER_VERSION = "0.8.1"
 # The package of a release carries the Studio.
 _SERVER_PACKAGE = (
     "https://github.com/Spaider-studio/spaider/releases/download/v{version}/spaider_backend-{version}-py3-none-any.whl"
@@ -502,6 +502,14 @@ def start(checkout: Optional[Path], log: Log) -> None:
     install(checkout, log)
     if checkout is not None:
         _build_studio(checkout, log)
+    _start_neo4j(log)
+    _start_api(log, checkout)
+
+
+def restart_api(log: Log) -> None:
+    """So that it reads its settings again. The same version, and the database keeps running."""
+    checkout = _installed_from()
+    _stop_api(log)
     _start_neo4j(log)
     _start_api(log, checkout)
 
