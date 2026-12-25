@@ -66,6 +66,7 @@ import json
 import logging
 import re
 import uuid
+from dataclasses import replace
 from typing import Any, Mapping, Optional
 
 import mcp.types as mcp_types
@@ -277,7 +278,7 @@ async def list_tools() -> list[mcp_types.Tool]:
             description=(
                 "Search what was said, without a language model. Faster and cheaper than "
                 "spaider.query; returns the statements themselves, not an answer. Says so when "
-                "nothing stored fits."
+                "nothing stored clearly fits."
             ),
             inputSchema={
                 "type": "object",
@@ -323,6 +324,14 @@ _NOTHING_FITS = (
     "Nothing stored here fits this. That is an answer: do not search again in other words more than once, "
     "and do not guess what the memory might hold."
 )
+
+# Where a question and a note say the same in other words, their similarity can be as low as that of things that have
+# nothing to do with each other. No limit tells them apart, but whoever asked can.
+_NEAREST = (
+    "Nothing stored here clearly fits this. These are the nearest, and they may be about something else. Use one only "
+    "if it is about your question, and do not search again in other words more than once:\n"
+)
+_NEAREST_SIMILARITY = 0.25
 
 
 async def _all_is_reviewed(agent_id: str) -> bool:
@@ -545,22 +554,26 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         text = arguments.get("query")
         if not isinstance(text, str) or not text.strip():
             raise ValueError("`query` is required and must be a non-empty string")
-        results = await RecallService(_get_graph_service()._driver, EmbeddingService().embed).recall(
-            RecallQuery(
-                agent_id=agent_id,
-                text=text,
-                limit=min(int(arguments.get("limit") or 10), 100),
-                clearance=principal.clearance_level,
-                federated=bool(arguments.get("federated")),
-                provenance=True,
-            )
+        service = RecallService(_get_graph_service()._driver, EmbeddingService().embed)
+        query = RecallQuery(
+            agent_id=agent_id,
+            text=text,
+            limit=min(int(arguments.get("limit") or 10), 100),
+            clearance=principal.clearance_level,
+            federated=bool(arguments.get("federated")),
+            provenance=True,
         )
+        results = await service.recall(query)
         _audit(agent_id, principal, "memory_searched", question_length=len(text), hits=len(results))
+        said = ""
+        if not results:
+            nearest = replace(query, limit=min(query.limit, 3), meaning=True, min_similarity=_NEAREST_SIMILARITY)
+            results, said = await service.recall(nearest), _NEAREST
         if not results:
             return [mcp_types.TextContent(type="text", text=_NOTHING_FITS)]
         reviewed = await _all_is_reviewed(agent_id)
         results = [for_an_agent(item, reviewed) for item in results]
-        return [mcp_types.TextContent(type="text", text=json.dumps(results, default=str))]
+        return [mcp_types.TextContent(type="text", text=said + json.dumps(results, default=str))]
 
     if name == "spaider.sleep_report":
         report = await latest_report(_get_graph_service()._driver, agent_id)

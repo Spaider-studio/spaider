@@ -35,7 +35,7 @@ spaider recall "How do we deploy the shop?"
   written 2026-12-24 by mcp-claude-code
 ```
 
-If nothing stored fits a question, `recall` returns nothing, and agents are told so. They do not get whatever is nearest.
+If nothing stored fits a question, `recall` returns nothing, and agents are told so. They may also see up to three statements that come close, if there are any, and are told that these may be about something else.
 
 Agents decide on their own when to use the memory, and small models do so less reliably. If it matters, say "remember" and "look it up" as above.
 

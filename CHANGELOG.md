@@ -19,6 +19,7 @@ for their released versions. The release process is documented in
 
 ### Added
 
+- **An agent finds a note that uses other words.** Where nothing clearly fits, `spaider.recall` shows up to three statements that come close, and says that they may be about something else. In our own notes, the right one was often there, but not shown. The API still returns only what fits.
 - **`spaider doctor` warns before the disk is full.** Neo4j stops for good when it can no longer write.
 
 ### Fixed
