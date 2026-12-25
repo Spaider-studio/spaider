@@ -164,7 +164,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [reviews, writing, rest]
+        part: [reviews, writing, recall, rest]
     name: backend-tests (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v7
@@ -196,10 +196,12 @@ jobs:
         run: |
           reviews="tests/core/test_reviews.py tests/core/test_retired_facts.py tests/core/test_review_page.py"
           writing="tests/core/test_automatic_replacement.py tests/core/test_provenance.py tests/core/test_secret_guard.py tests/core/test_authz.py"
+          recall="tests/core/test_recall_quality.py tests/core/test_migrate_0_5.py tests/core/test_reworded_copies.py tests/core/test_retire_superseded.py tests/core/test_ordinary_notes.py tests/core/test_mcp_over_http.py"
           case "${{ matrix.part }}" in
             reviews) tests=$reviews ;;
+            recall) tests=$recall ;;
             writing) tests=$writing ;;
-            rest) tests="tests/ --ignore=tests/eval --deselect tests/test_e2e_spaider.py $(printf -- ' --ignore=%s' $reviews $writing)" ;;
+            rest) tests="tests/ --ignore=tests/eval --deselect tests/test_e2e_spaider.py $(printf -- ' --ignore=%s' $reviews $writing $recall)" ;;
           esac
           .venv/bin/python -m pytest $tests -q -p no:cacheprovider
 
