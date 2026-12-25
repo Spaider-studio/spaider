@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE, TARGET = ROOT / "frontend", ROOT / "backend" / "app" / "studio"
-_INPUTS = ("src", "public", "package-lock.json", "next.config.mjs", "tailwind.config.ts")
+_INPUTS = ("src", "public", "package-lock.json", "next.config.mjs", "postcss.config.js")
 
 
 def current() -> bool:
