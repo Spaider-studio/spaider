@@ -467,12 +467,9 @@ def _is_settled(quote: str, item: dict, texts: dict[str, str]) -> bool:
 
 
 def _parse_superseded_ids(content: str, valid: set[str]) -> set[str]:
-    try:
-        m = re.search(r"\{.*\}", content or "", re.DOTALL)
-        data = json.loads(m.group(0)) if m else {}
-        return {i for i in data.get("superseded_ids", []) if i in valid}
-    except Exception:
-        return set()
+    """Only the list is read: a stray quote in what the model says before it must not lose the answer."""
+    lists = re.findall(r'"superseded_ids"\s*:\s*\[(.*?)\]', content or "", re.DOTALL)
+    return valid.intersection(re.findall(r'"([^"]+)"', lists[-1])) if lists else set()
 
 
 _LLM_FAILURES: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar(

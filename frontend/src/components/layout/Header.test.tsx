@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/audit" }));
 vi.mock("./CommandPalette", () => ({ default: () => null }));
+vi.mock("./ModelNotice", () => ({ default: () => null }));
 vi.mock("@/lib/api", () => ({
   getAgents: vi.fn(),
   getGraph: vi.fn(),

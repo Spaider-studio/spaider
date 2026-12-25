@@ -33,6 +33,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from spaider_cli.commands.model import how_to_change
 from spaider_cli.lib import api as api_client
 from spaider_cli.lib import autostart
 from spaider_cli.lib import clients as clients_lib
@@ -165,7 +166,7 @@ def check_model() -> CheckResult | None:
     ends = (api_client.health_report() or {}).get("model_ends")
     if not ends:
         return None
-    change = f"Run `spaider model {ends['use']}`."
+    change = how_to_change(ends)
     if ends["on"] <= date.today().isoformat():
         return _fail("model", f"{ends['model']} was switched off on {ends['on']}. Nothing is learned. {change}")
     return _warn("model", f"{ends['model']} is switched off on {ends['on']}. {change}")

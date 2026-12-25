@@ -1,11 +1,14 @@
 """What differs between models: which settings they refuse, and when a provider switches one off."""
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
 from typing import Any, Optional
 
 import litellm
+
+logger = logging.getLogger(__name__)
 
 # Enough for a model that thinks before it answers and cannot be told not to: its thinking counts as output.
 ROOM_TO_THINK = 4096
@@ -26,6 +29,7 @@ _ENDS = {
         ("gpt-3.5-turbo", "gpt-4", "gpt-4-turbo", "gpt-4.1-nano", "o1", "o1-pro", "o3-mini", "o4-mini"),
         date(2026, 10, 23),
     ),
+    "gpt-4o-2024-05-13": date(2026, 10, 23),
     "claude-opus-4-5": date(2027, 1, 22),
     "claude-sonnet-4-5": date(2026, 11, 30),
     "claude-opus-4-1": date(2026, 8, 5),
@@ -73,6 +77,8 @@ def _drop(call: dict[str, Any], setting: str) -> None:
 
 def learn_from(error: Exception, call: dict[str, Any]) -> bool:
     """Whether the error names a setting that can be left out. From then on it is, for this model."""
+    if isinstance(error, (litellm.ContextWindowExceededError, litellm.ContentPolicyViolationError)):
+        return False
     text = str(error).lower()
     for setting, words in {
         "reasoning_effort": ("reasoning_effort", "reasoning.effort", "thinking"),
@@ -80,6 +86,7 @@ def learn_from(error: Exception, call: dict[str, Any]) -> bool:
     }.items():
         if setting in call and any(word in text for word in words):
             _refuses.setdefault(str(call.get("model") or ""), set()).add(setting)
+            logger.warning("%s refuses %s, so it is left out from now on", call.get("model"), setting)
             return True
     return False
 
@@ -91,5 +98,17 @@ def ends(model: str, base_url: Optional[str] = None) -> Optional[dict[str, str]]
         return None
     # A trained copy goes with the model that it was made from.
     base = name.split(":")[1] if name.startswith("ft:") else name
-    day = _ENDS.get(re.sub(r"-(\d{8}|\d{4}-\d{2}-\d{2})$", "", base))
+    day = _ENDS.get(base) or _ENDS.get(re.sub(r"-(\d{8}|\d{4}-\d{2}-\d{2})$", "", base))
     return {"model": name, "on": day.isoformat(), "use": DEFAULT_MODELS[provider]} if day else None
+
+
+def first_to_end(settings) -> Optional[dict[str, str]]:
+    """Of the models that are set, the one that ends first, and the setting that names it."""
+    named = {
+        "LLM_MODEL": settings.litellm_model,
+        "LLM_FAST_MODEL": settings.litellm_fast_model,
+        "SUPERSESSION_JUDGE_MODEL": settings.supersession_judge_model,
+    }
+    known = {setting: ends(model, settings.llm_base_url) for setting, model in named.items()}
+    found = [{**end, "setting": setting} for setting, end in known.items() if end]
+    return min(found, key=lambda end: end["on"], default=None)

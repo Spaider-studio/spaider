@@ -17,6 +17,7 @@ import SwarmDashboard from "@/components/studio/SwarmDashboard";
 import LivePheromoneStream from "@/components/studio/LivePheromoneStream";
 import Sidebar from "@/components/layout/Sidebar";
 import CommandPaletteHost from "@/components/layout/CommandPaletteHost";
+import ModelNotice from "@/components/layout/ModelNotice";
 import type { Agent } from "@/lib/types";
 import { Layers, RefreshCw, Trash2, Box, Grid2X2, X, ChevronDown, Globe2 } from "lucide-react";
 import { countKnowledge } from "@/lib/graphCounts";
@@ -333,162 +334,165 @@ export default function StudioPage() {
       <Sidebar />
       <CommandPaletteHost />
 
-      <div className="flex-1 relative overflow-hidden">
-        {/* ── Full-bleed graph canvas ── */}
-        <div className="absolute inset-0">
-          {displayNodes.length === 0 && !isLoading ? (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="text-center">
-                <div className="w-20 h-20 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md flex items-center justify-center mx-auto mb-5 shadow-2xl">
-                  <svg viewBox="0 0 24 24" className="w-10 h-10 text-white/55" fill="none" stroke="currentColor" strokeWidth="1">
-                    <circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
-                    <line x1="12" y1="2" x2="12" y2="22" /><line x1="2" y1="12" x2="22" y2="12" />
-                    <line x1="4.9" y1="4.9" x2="19.1" y2="19.1" /><line x1="19.1" y1="4.9" x2="4.9" y2="19.1" />
-                  </svg>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ModelNotice />
+        <div className="flex-1 relative overflow-hidden">
+          {/* ── Full-bleed graph canvas ── */}
+          <div className="absolute inset-0">
+            {displayNodes.length === 0 && !isLoading ? (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <div className="text-center">
+                  <div className="w-20 h-20 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md flex items-center justify-center mx-auto mb-5 shadow-2xl">
+                    <svg viewBox="0 0 24 24" className="w-10 h-10 text-white/55" fill="none" stroke="currentColor" strokeWidth="1">
+                      <circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
+                      <line x1="12" y1="2" x2="12" y2="22" /><line x1="2" y1="12" x2="22" y2="12" />
+                      <line x1="4.9" y1="4.9" x2="19.1" y2="19.1" /><line x1="19.1" y1="4.9" x2="4.9" y2="19.1" />
+                    </svg>
+                  </div>
+                  <p className="text-white/50 text-sm mb-1 font-medium">
+                    {error ? "The graph could not be loaded" : filteredOut ? "Nothing matches the filters" : "No graph data"}
+                  </p>
+                  {error ? (
+                    <p role="alert" className="text-white/55 text-xs">
+                      {error}
+                      {agentId === null && " Choose a knowledge base at the top."}
+                    </p>
+                  ) : filteredOut ? (
+                    <button onClick={() => setFilters(NO_FILTERS)} className="text-cyan-400 hover:text-cyan-300 text-xs underline">
+                      Show everything
+                    </button>
+                  ) : agentId === null && agents.length === 0 ? (
+                    <p className="text-white/55 text-xs">
+                      You have no agents yet —{" "}
+                      <a href="/agents" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+                        Create your first agent →
+                      </a>
+                    </p>
+                  ) : (
+                    <p className="text-white/55 text-xs">
+                      {agentId === null
+                        ? "Switch to an agent to ingest knowledge"
+                        : "Add a text in the left panel, or let an agent write."}{" "}
+                      <Link href="/start" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+                        First steps
+                      </Link>
+                    </p>
+                  )}
                 </div>
-                <p className="text-white/50 text-sm mb-1 font-medium">
-                  {error ? "The graph could not be loaded" : filteredOut ? "Nothing matches the filters" : "No graph data"}
-                </p>
-                {error ? (
-                  <p role="alert" className="text-white/55 text-xs">
-                    {error}
-                    {agentId === null && " Choose a knowledge base at the top."}
-                  </p>
-                ) : filteredOut ? (
-                  <button onClick={() => setFilters(NO_FILTERS)} className="text-cyan-400 hover:text-cyan-300 text-xs underline">
-                    Show everything
-                  </button>
-                ) : agentId === null && agents.length === 0 ? (
-                  <p className="text-white/55 text-xs">
-                    You have no agents yet —{" "}
-                    <a href="/agents" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
-                      Create your first agent →
-                    </a>
-                  </p>
-                ) : (
-                  <p className="text-white/55 text-xs">
-                    {agentId === null
-                      ? "Switch to an agent to ingest knowledge"
-                      : "Add a text in the left panel, or let an agent write."}{" "}
-                    <Link href="/start" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
-                      First steps
-                    </Link>
-                  </p>
-                )}
               </div>
-            </div>
-          ) : is3D ? (
-            <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} covered={covered} shown={shown} />
-          ) : (
-            <GraphCanvas2D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} covered={covered} shown={shown} />
-          )}
-        </div>
-
-        <GraphLegend nodes={displayNodes} is3D={is3D} />
-
-        {isTruncated && !showClusters && displayNodes.length > 0 && (
-          <PartNotice
-            loaded={countKnowledge(nodes, []).nodes}
-            total={serverNodeCount}
-            overview={agentId === null}
-            filtering={isFiltering(filters)}
-          />
-        )}
-
-        {/* ── Toolbar ── */}
-        <div className="absolute top-0 left-0 right-0 h-10 z-20 backdrop-blur-md bg-black/40 border-b border-white/10 flex items-center px-4 gap-3">
-          <div className="flex items-center gap-1.5 text-xs text-white/55">
-            <Layers className="w-3.5 h-3.5" />
-            <span className="text-blue-400 font-mono font-medium">{formatCount(count.nodes)}</span>
-            <span>{showClusters ? "clusters" : "nodes"}</span>
-            <span className="text-white/55 mx-0.5">/</span>
-            <span className="text-emerald-400 font-mono font-medium">{formatCount(count.edges)}</span>
-            <span>edges</span>
-            {showClusters && totalNodeCount > 0 && (
-              <>
-                <span className="text-white/55 mx-0.5">·</span>
-                <span className="text-purple-400/80">
-                  {formatCount(totalNodeCount)} total nodes
-                </span>
-              </>
-            )}
-            {isTruncated && !showClusters && (
-              <>
-                <span className="text-white/55 mx-0.5">·</span>
-                <span
-                  className="text-amber-400/80"
-                  title={`This graph has ${formatCount(serverNodeCount)} nodes. A part of them is loaded, with the connections between them.`}
-                >
-                  of {formatCount(serverNodeCount)} nodes in total
-                </span>
-              </>
-            )}
-            {highlightedIds.size > 0 && (
-              <><span className="text-white/55 mx-0.5">·</span><span className="text-amber-400">{highlightedIds.size} highlighted</span></>
+            ) : is3D ? (
+              <GraphCanvas3D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} selectedNodeId={selectedNode?.id ?? null} covered={covered} shown={shown} />
+            ) : (
+              <GraphCanvas2D nodes={displayNodes} edges={displayEdges} onNodeClick={handleNodeClick} highlightedIds={highlightedIds} covered={covered} shown={shown} />
             )}
           </div>
 
-          <div className="flex-1" />
+          <GraphLegend nodes={displayNodes} is3D={is3D} />
 
-          {/* Agent selector */}
-          <AgentDropdown agents={agents} agentId={agentId} onChange={setAgentId} overview={overview === true} />
-
-          {/* LOD mode toggle (hidden in multiverse — cross-agent view has its own aggregation) */}
-          {agentId !== null && (
-            <LODToggle
-              mode={viewMode}
-              resolved={resolvedMode}
-              onChange={setViewMode}
-              totalNodeCount={totalNodeCount}
+          {isTruncated && !showClusters && displayNodes.length > 0 && (
+            <PartNotice
+              loaded={countKnowledge(nodes, []).nodes}
+              total={serverNodeCount}
+              overview={agentId === null}
+              filtering={isFiltering(filters)}
             />
           )}
 
-          {/* 2D/3D toggle */}
-          <div className="flex items-center bg-white/5 border border-white/10 rounded-lg overflow-hidden">
-            <button onClick={() => setIs3D(true)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", is3D ? "bg-violet-500/20 text-violet-300" : "text-white/55 hover:text-white/70")}>
-              <Box className="w-3 h-3" />3D
-            </button>
-            <button onClick={() => setIs3D(false)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", !is3D ? "bg-violet-500/20 text-violet-300" : "text-white/55 hover:text-white/70")}>
-              <Grid2X2 className="w-3 h-3" />2D
-            </button>
-          </div>
-
-          <button onClick={handleRefresh} disabled={isLoading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-xs text-white/50 hover:text-white/80 hover:border-white/20 transition-all disabled:opacity-40 backdrop-blur-sm">
-            <RefreshCw className={cn("w-3 h-3", isLoading && "animate-spin")} />Refresh
-          </button>
-          <button onClick={handleClear} disabled={isLoading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-xs text-white/50 hover:text-red-400 hover:border-red-500/30 transition-all backdrop-blur-sm disabled:opacity-40">
-            <Trash2 className="w-3 h-3" />Clear
-          </button>
-        </div>
-
-        {/* ── Left panel ── */}
-        <div className="absolute top-10 left-0 bottom-0 w-[285px] z-10 backdrop-blur-md bg-black/50 border-r border-white/10 overflow-y-auto">
-          <div className="flex flex-col divide-y divide-white/5">
-            <div className="p-4"><IngestPanel agentId={agentId} /></div>
-            <div className="p-4"><QueryPanel /></div>
-            <div className="p-4"><SwarmDashboard /></div>
-            <div className="p-4"><FilterBar types={types} filters={filters} onChange={setFilters} /></div>
-            <div className="p-4"><GraphStats /></div>
-            {overview && <div className="p-4"><LivePheromoneStream /></div>}
-          </div>
-        </div>
-
-        {/* ── Right detail panel ── */}
-        <div className={cn(
-          "absolute top-10 right-0 bottom-0 z-10 backdrop-blur-md bg-black/50 border-l border-white/10 overflow-y-auto transition-all duration-300",
-          detailOpen ? "w-[320px]" : "w-0 overflow-hidden border-l-0"
-        )}>
-          {selectedNode && detailOpen && (
-            <div className="p-4">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold text-white/55 uppercase tracking-wider">Node Detail</span>
-                <button onClick={() => setSelectedNode(null)} className="text-white/55 hover:text-white/70 transition-colors">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <NodeDetailPanel node={selectedNode} />
+          {/* ── Toolbar ── */}
+          <div className="absolute top-0 left-0 right-0 h-10 z-20 backdrop-blur-md bg-black/40 border-b border-white/10 flex items-center px-4 gap-3">
+            <div className="flex items-center gap-1.5 text-xs text-white/55">
+              <Layers className="w-3.5 h-3.5" />
+              <span className="text-blue-400 font-mono font-medium">{formatCount(count.nodes)}</span>
+              <span>{showClusters ? "clusters" : "nodes"}</span>
+              <span className="text-white/55 mx-0.5">/</span>
+              <span className="text-emerald-400 font-mono font-medium">{formatCount(count.edges)}</span>
+              <span>edges</span>
+              {showClusters && totalNodeCount > 0 && (
+                <>
+                  <span className="text-white/55 mx-0.5">·</span>
+                  <span className="text-purple-400/80">
+                    {formatCount(totalNodeCount)} total nodes
+                  </span>
+                </>
+              )}
+              {isTruncated && !showClusters && (
+                <>
+                  <span className="text-white/55 mx-0.5">·</span>
+                  <span
+                    className="text-amber-400/80"
+                    title={`This graph has ${formatCount(serverNodeCount)} nodes. A part of them is loaded, with the connections between them.`}
+                  >
+                    of {formatCount(serverNodeCount)} nodes in total
+                  </span>
+                </>
+              )}
+              {highlightedIds.size > 0 && (
+                <><span className="text-white/55 mx-0.5">·</span><span className="text-amber-400">{highlightedIds.size} highlighted</span></>
+              )}
             </div>
-          )}
+
+            <div className="flex-1" />
+
+            {/* Agent selector */}
+            <AgentDropdown agents={agents} agentId={agentId} onChange={setAgentId} overview={overview === true} />
+
+            {/* LOD mode toggle (hidden in multiverse — cross-agent view has its own aggregation) */}
+            {agentId !== null && (
+              <LODToggle
+                mode={viewMode}
+                resolved={resolvedMode}
+                onChange={setViewMode}
+                totalNodeCount={totalNodeCount}
+              />
+            )}
+
+            {/* 2D/3D toggle */}
+            <div className="flex items-center bg-white/5 border border-white/10 rounded-lg overflow-hidden">
+              <button onClick={() => setIs3D(true)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", is3D ? "bg-violet-500/20 text-violet-300" : "text-white/55 hover:text-white/70")}>
+                <Box className="w-3 h-3" />3D
+              </button>
+              <button onClick={() => setIs3D(false)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", !is3D ? "bg-violet-500/20 text-violet-300" : "text-white/55 hover:text-white/70")}>
+                <Grid2X2 className="w-3 h-3" />2D
+              </button>
+            </div>
+
+            <button onClick={handleRefresh} disabled={isLoading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-xs text-white/50 hover:text-white/80 hover:border-white/20 transition-all disabled:opacity-40 backdrop-blur-sm">
+              <RefreshCw className={cn("w-3 h-3", isLoading && "animate-spin")} />Refresh
+            </button>
+            <button onClick={handleClear} disabled={isLoading} className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-xs text-white/50 hover:text-red-400 hover:border-red-500/30 transition-all backdrop-blur-sm disabled:opacity-40">
+              <Trash2 className="w-3 h-3" />Clear
+            </button>
+          </div>
+
+          {/* ── Left panel ── */}
+          <div className="absolute top-10 left-0 bottom-0 w-[285px] z-10 backdrop-blur-md bg-black/50 border-r border-white/10 overflow-y-auto">
+            <div className="flex flex-col divide-y divide-white/5">
+              <div className="p-4"><IngestPanel agentId={agentId} /></div>
+              <div className="p-4"><QueryPanel /></div>
+              <div className="p-4"><SwarmDashboard /></div>
+              <div className="p-4"><FilterBar types={types} filters={filters} onChange={setFilters} /></div>
+              <div className="p-4"><GraphStats /></div>
+              {overview && <div className="p-4"><LivePheromoneStream /></div>}
+            </div>
+          </div>
+
+          {/* ── Right detail panel ── */}
+          <div className={cn(
+            "absolute top-10 right-0 bottom-0 z-10 backdrop-blur-md bg-black/50 border-l border-white/10 overflow-y-auto transition-all duration-300",
+            detailOpen ? "w-[320px]" : "w-0 overflow-hidden border-l-0"
+          )}>
+            {selectedNode && detailOpen && (
+              <div className="p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs font-semibold text-white/55 uppercase tracking-wider">Node Detail</span>
+                  <button onClick={() => setSelectedNode(null)} className="text-white/55 hover:text-white/70 transition-colors">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <NodeDetailPanel node={selectedNode} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

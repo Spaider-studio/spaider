@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Search, ChevronRight, Command } from "lucide-react";
 import { useGraph } from "@/hooks/useGraph";
+import ModelNotice from "./ModelNotice";
 import CommandPalette from "./CommandPalette";
 import { useCommandShortcut } from "./useCommandShortcut";
 
@@ -91,6 +92,7 @@ export default function Header() {
           </div>
         </button>
       </header>
+      <ModelNotice />
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </>

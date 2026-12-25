@@ -50,7 +50,7 @@ def _set_login_start(wanted: bool) -> None:
         raise typer.Exit(code=1)
 
 
-def _native_is_meant(directory: Optional[Path]) -> bool:
+def native_is_meant(directory: Optional[Path]) -> bool:
     """Whether a command without ``--native`` is about the one without Docker, even if it is stopped."""
     return native.running() or (
         directory is None and native.installed() and not client.healthy(config.DEFAULT_API_BASE)
@@ -111,7 +111,7 @@ def down(
             raise typer.Exit(code=1)
         console.print(f"[green]✓[/] Stopped. Your data stays in {native.home()}")
         return
-    if only_native or _native_is_meant(directory):
+    if only_native or native_is_meant(directory):
         console.print("[green]✓[/] Already stopped. For a stack in Docker, name its directory with --dir.")
         return
     result = stack.compose(stack.locate(directory), "down", profile=profile)
@@ -139,7 +139,7 @@ def status() -> None:
 
 def logs(service: Optional[str] = typer.Argument(None), directory: Optional[Path] = _DIRECTORY) -> None:
     """Follow the logs. Without Docker, the services are api and neo4j."""
-    if _native_is_meant(directory):
+    if native_is_meant(directory):
         files = native.log_files(service)
         if not files:
             console.print("[red]✗[/] No such log. The services are api and neo4j.")

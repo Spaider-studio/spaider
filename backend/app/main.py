@@ -613,7 +613,7 @@ async def health() -> dict[str, Any]:
         # Whether the Studio is served on this address.
         "studio": studio_files.included(),
         # When the provider switches the configured model off. Nothing is learned after that day.
-        "model_ends": model_rules.ends(settings.llm_model, settings.llm_base_url),
+        "model_ends": model_rules.first_to_end(settings),
         "services": {},
     }
 

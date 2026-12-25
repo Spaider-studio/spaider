@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useOrgMay } from "@/hooks/useAccess";
 
-type Ends = { model: string; on: string; use: string };
+type Ends = { model: string; on: string; use: string; setting: string };
 
 /** For administrators: the provider switches the configured model off, and after that nothing is learned. */
 export default function ModelNotice() {
@@ -27,7 +27,9 @@ export default function ModelNotice() {
       {over
         ? `The provider switched ${ends.model} off on ${date}. Nothing new is learned until you change the model:`
         : `The provider switches ${ends.model} off on ${date}. After that, nothing new is learned. Change it before:`}{" "}
-      <code className="whitespace-nowrap">spaider model {ends.use}</code>
+      <code className="whitespace-nowrap">
+        {ends.setting === "LLM_MODEL" ? `spaider model ${ends.use}` : `${ends.setting}=${ends.use}`}
+      </code>
     </p>
   );
 }

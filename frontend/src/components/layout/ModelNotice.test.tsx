@@ -18,14 +18,14 @@ afterEach(() => {
 
 describe("ModelNotice", () => {
   it("says when a model ends and how to change it", async () => {
-    health({ model: "gpt-4o", on: "2999-01-14", use: "gpt-6-luna" });
+    health({ model: "gpt-4o", on: "2999-01-14", use: "gpt-6-luna", setting: "LLM_MODEL" });
     render(<ModelNotice />);
     expect(await screen.findByText(/switches gpt-4o off on 14 January 2999/)).toBeTruthy();
     expect(screen.getByText("spaider model gpt-6-luna")).toBeTruthy();
   });
 
   it("says that nothing is learned once the day has come", async () => {
-    health({ model: "claude-sonnet-4-5", on: "2020-11-30", use: "claude-haiku-5-5" });
+    health({ model: "claude-sonnet-4-5", on: "2020-11-30", use: "claude-haiku-5-5", setting: "LLM_MODEL" });
     render(<ModelNotice />);
     expect(await screen.findByText(/Nothing new is learned until you change/)).toBeTruthy();
   });
@@ -38,7 +38,7 @@ describe("ModelNotice", () => {
     unmount();
 
     may.admin = false;
-    const again = health({ model: "gpt-4o", on: "2999-01-14", use: "gpt-6-luna" });
+    const again = health({ model: "gpt-4o", on: "2999-01-14", use: "gpt-6-luna", setting: "LLM_MODEL" });
     expect(render(<ModelNotice />).container.innerHTML).toBe("");
     expect(again).not.toHaveBeenCalled();
   });

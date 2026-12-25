@@ -59,6 +59,13 @@ async def test_a_model_that_cannot_stop_thinking_gets_room_for_it():
     assert "reasoning_effort" not in last and last["max_tokens"] == model_rules.ROOM_TO_THINK
 
 
+async def test_a_text_that_is_too_long_teaches_nothing():
+    error = litellm.ContextWindowExceededError(message="too long: the temperature is", model="m", llm_provider="openai")
+    with patch("litellm.acompletion", new=AsyncMock(side_effect=error)), pytest.raises(litellm.BadRequestError):
+        await acompletion_with_retry(model="gpt-new", **ASKED)
+    assert model_rules._refuses == {}
+
+
 async def test_any_other_refusal_is_not_asked_again():
     answers = AsyncMock(side_effect=_refusal("the prompt is too long"))
     with patch("litellm.acompletion", new=answers), pytest.raises(litellm.BadRequestError):
@@ -87,6 +94,29 @@ def test_a_model_that_stays_has_no_end(model):
 
 def test_a_model_at_your_own_address_has_no_end():
     assert model_rules.ends("gpt-4o", "http://localhost:1234/v1") is None
+
+
+@pytest.mark.parametrize("provider", ["openrouter", "vertex_ai", "azure"])
+def test_the_same_model_from_somebody_else_does_not_end(provider):
+    assert model_rules.first_to_end(Settings(llm_provider=provider, llm_model="claude-sonnet-4-5", llm_base_url="")) is None
+
+
+def test_the_other_models_are_looked_at_too():
+    settings = Settings(
+        llm_provider="openai", llm_base_url="", llm_model="gpt-6-luna", llm_fast_model="gpt-5.1",
+        supersession_judge_model="gpt-4o",
+    )
+    assert model_rules.first_to_end(settings) == {
+        "model": "gpt-4o", "on": "2027-01-14", "use": "gpt-6-luna", "setting": "SUPERSESSION_JUDGE_MODEL",
+    }
+
+
+def test_an_answer_is_read_even_if_what_comes_before_it_is_broken():
+    from app.services.supersession import _parse_superseded_ids
+
+    broken = '{"compared": [{"id": "a", "question": "who "leads"?"}], "superseded_ids": ["a", "x"]}'
+    assert _parse_superseded_ids(broken, {"a", "b"}) == {"a"}
+    assert _parse_superseded_ids('{"superseded_ids": []}', {"a"}) == _parse_superseded_ids("no idea", {"a"}) == set()
 
 
 def test_no_default_ends():

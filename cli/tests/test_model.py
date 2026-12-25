@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from spaider_cli.commands import doctor
+from spaider_cli.commands import doctor, ops
 from spaider_cli.commands import model as model_cmd
 from spaider_cli.lib import env, llm, native, stack
 from spaider_cli.main import app
@@ -25,6 +25,7 @@ def world(tmp_path, monkeypatch):
     restarts: list[str] = []
     monkeypatch.setattr(native, "installed", lambda: True)
     monkeypatch.setattr(native, "running", lambda: True)
+    monkeypatch.setattr(ops.client, "healthy", lambda *a: False)
     monkeypatch.setattr(native, "restart_api", lambda log: restarts.append("api"))
     monkeypatch.setattr(llm, "knows_model", lambda *a: True)
     monkeypatch.setattr(model_cmd.api, "health_report", lambda: {"model_ends": ENDS})
@@ -66,8 +67,9 @@ def test_it_does_not_start_what_was_stopped(world, monkeypatch):
 
 
 def test_in_docker_only_what_runs_is_started_again(world, monkeypatch):
+    monkeypatch.setattr(native, "running", lambda: False)
     monkeypatch.setattr(native, "installed", lambda: False)
-    (world.path / "docker-compose.yml").write_text("services: {}\n")
+    (world.path / "docker-compose.yml").write_text("image: spaider-backend\n")
     (world.path / ".env").write_text(SETTINGS)
     calls = []
 
@@ -79,6 +81,41 @@ def test_in_docker_only_what_runs_is_started_again(world, monkeypatch):
     assert _run("gpt-6-luna").exit_code == 0
     assert env.parse_env_text((world.path / ".env").read_text())["LLM_MODEL"] == "gpt-6-luna"
     assert calls[-1][0] == "up" and calls[-1][-2:] == ("backend-lite", "neo4j")
+
+
+def test_when_docker_is_what_runs_the_stopped_one_is_left_alone(world, monkeypatch):
+    monkeypatch.setattr(native, "running", lambda: False)
+    monkeypatch.setattr(ops.client, "healthy", lambda *a: True)
+    assert _run("gpt-6-luna").exit_code == 1  # no stack in Docker to be found here
+    assert world.settings()["LLM_MODEL"] == "gpt-4o"
+
+
+def test_the_stack_of_somebody_else_is_left_alone(world, monkeypatch):
+    monkeypatch.setattr(native, "running", lambda: False)
+    monkeypatch.setattr(native, "installed", lambda: False)
+    (world.path / "docker-compose.yml").write_text("services: {shop: {image: shop}}\n")
+    (world.path / ".env").write_text("SHOP=1\n")
+    assert _run("gpt-6-luna").exit_code == 1
+    assert _run("gpt-6-luna", "--dir", str(world.path)).exit_code == 1
+    assert (world.path / ".env").read_text() == "SHOP=1\n"
+
+
+def test_an_older_server_is_updated_first(world, monkeypatch):
+    monkeypatch.setattr(model_cmd.api, "health_report", lambda: {"version": "0.8.0"})
+    result = _run("gpt-6-luna")
+    assert result.exit_code == 1 and "older" in result.output and world.settings()["LLM_MODEL"] == "gpt-4o"
+
+
+def test_a_model_for_side_jobs_is_set_by_hand():
+    assert "LLM_FAST_MODEL=gpt-6-luna" in model_cmd.how_to_change({**ENDS, "setting": "LLM_FAST_MODEL"})
+
+
+def test_without_a_spaider_it_sets_nothing_up(world, monkeypatch):
+    monkeypatch.setattr(native, "running", lambda: False)
+    monkeypatch.setattr(native, "installed", lambda: False)
+    result = _run("gpt-6-luna")
+    assert result.exit_code == 1 and "spaider init" in result.output
+    assert not stack.stack_home().exists()
 
 
 @pytest.mark.parametrize(("day", "status"), [("2999-01-14", "warn"), ("2020-01-14", "fail")])
