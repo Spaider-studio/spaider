@@ -377,7 +377,7 @@ app = FastAPI(
         "Ingest unstructured text, build a persistent knowledge graph, query it in natural language, "
         "and synthesise fine-tuning datasets for downstream models."
     ),
-    version="0.8.1",
+    version="0.9.0",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -607,7 +607,7 @@ async def health() -> dict[str, Any]:
     """
     status: dict[str, Any] = {
         "app": settings.app_name,
-        "version": "0.8.1",
+        "version": "0.9.0",
         "environment": settings.environment,
         # How the API runs: in a container, or directly on the machine (`spaider start` without Docker).
         "runtime": "container" if any(map(os.path.exists, ("/.dockerenv", "/run/.containerenv"))) else "native",

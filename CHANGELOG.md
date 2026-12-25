@@ -11,16 +11,23 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
-### Changed
+## [0.9.0] - 2026-12-25
 
-- **The Studio has five places:** Reviews, Memory, Knowledge bases, Activity and Settings. The rest is under Advanced, and pages that belong together have tabs. It opens on Reviews when something waits for you. The addresses of the pages stay.
-- **The memory page asks first.** The panel folds away, and the page works on a phone. With several knowledge bases you choose whether a question goes to one or to all that you can open.
-- **Plain words** in the Studio: "Memory" and not "Neural Studio", "When a fact changes: Keep both or Replace" and not "Supersede updates: Archive or Working". [All of them](docs/studio.md#words-that-changed-in-09). The API and the commands keep their names.
+A Studio in plain words that starts with what waits for you, and a memory that says what is wrong when something is away.
+
+**Upgrading:** no data migration. If you use the API: a model or a database that is away is the status 503 now, not 500 or
+422. See [docs/upgrading.md](docs/upgrading.md#from-08-to-09).
 
 ### Added
 
 - **An agent finds a note that uses other words.** Where nothing clearly fits, `spaider.recall` shows up to three statements that come close, and says that they may be about something else. In our own notes, the right one was often there, but not shown. The API still returns only what fits.
 - **`spaider doctor` warns before the disk is full.** Neo4j stops for good when it can no longer write.
+
+### Changed
+
+- **The Studio has five places:** Reviews, Memory, Knowledge bases, Activity and Settings. The rest is under Advanced, and pages that belong together have tabs. It opens on Reviews when something waits for you. The addresses of the pages stay.
+- **The memory page asks first.** The panel folds away, and the page works on a phone. With several knowledge bases you choose whether a question goes to one or to all that you can open.
+- **Plain words** in the Studio: "Memory" and not "Neural Studio", "When a fact changes: Keep both or Replace" and not "Supersede updates: Archive or Working". [All of them](docs/studio.md#words-that-changed-in-09). The API and the commands keep their names.
 
 ### Fixed
 
