@@ -11,6 +11,12 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
+One look for the Studio, the website and the docs. The Studio is light or dark, as your device is.
+
+**Upgrading:** no data migration, and nothing to change in your own code. See [docs/upgrading.md](docs/upgrading.md#from-09-to-010).
+
 ### Added
 
 - **The Studio in light and dark.** It follows the setting of your device, also while it is open. The graph has its own colors for each.
