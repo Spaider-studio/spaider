@@ -12,7 +12,7 @@ import typer
 from spaider_cli import __version__
 from spaider_cli.commands import agent as agent_cmd
 from spaider_cli.commands import doctor as doctor_cmd
-from spaider_cli.commands import governance, memory, ops, review
+from spaider_cli.commands import governance, memory, notes, ops, review
 from spaider_cli.commands import init as init_cmd
 from spaider_cli.commands import mcp as mcp_cmd
 from spaider_cli.commands import studio as studio_cmd
@@ -69,7 +69,7 @@ for name, command in {
     "studio": studio_cmd.studio,
     "up": ops.up, "down": ops.down, "status": ops.status, "logs": ops.logs, "login": ops.login,
     "ingest": memory.ingest, "recall": memory.recall, "query": memory.query, "sleep": memory.sleep,
-    "export": memory.export, "import": memory.import_,
+    "export": memory.export, "import": memory.import_, "import-notes": notes.import_notes,
 }.items():
     app.command(name)(command)
 

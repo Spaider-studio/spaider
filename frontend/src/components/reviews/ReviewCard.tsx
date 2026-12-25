@@ -16,6 +16,7 @@ import {
 import { formatAge, formatDate } from "@/lib/utils";
 
 const POLL_MS = 2_000;
+const SETTLE_MS = 1000;
 // Beyond this, one block of text is lighter for the browser than a list.
 const MAX_LISTED = 200;
 const BOX = "max-h-80 overflow-y-auto whitespace-pre-wrap rounded border border-white/10 bg-black/30 p-3 text-sm [overflow-wrap:anywhere]";
@@ -88,11 +89,25 @@ function Outcome({ review }: { review: Review }) {
  * One proposal or dispute. It is decided only after it was opened, in full and
  * next to what the memory says now, and offers only what the server allows.
  */
-export default function ReviewCard({ review: listed, onChanged }: { review: Review; onChanged: () => void }) {
+export default function ReviewCard({
+  review: listed,
+  onChanged,
+  isNext = false,
+  onDecided,
+}: {
+  review: Review;
+  onChanged: () => void;
+  /** Its turn has come: the one before was decided. */
+  isNext?: boolean;
+  /** Whether another one opens now. */
+  onDecided?: () => boolean;
+}) {
   const [review, setReview] = useState(listed);
   const [open, setOpen] = useState(false);
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
+  // It opened where the mouse still is. A double click on the one before must not decide this one, unread.
+  const [settling, setSettling] = useState(false);
   const [error, setError] = useState("");
   const [replaces, setReplaces] = useState<string[]>([]);
   const [other, setOther] = useState("");
@@ -136,18 +151,28 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
     };
   }, [writing, load, onChanged]);
 
-  async function toggle() {
-    setOpen(!open);
-    if (open || complete) return;
+  const read = useCallback(() => {
     setError("");
-    try {
-      await load();
-    } catch (e) {
-      setError(messageOf(e));
-    }
+    load().catch((e) => setError(messageOf(e)));
+  }, [load]);
+
+  function toggle() {
+    setOpen(!open);
+    if (!open && !complete) read();
   }
 
+  useEffect(() => {
+    if (!isNext) return;
+    setSettling(true);
+    const timer = setTimeout(() => setSettling(false), SETTLE_MS);
+    setOpen(true);
+    read();
+    heading.current?.focus();
+    return () => clearTimeout(timer);
+  }, [isNext, read]);
+
   async function decide(action: Promise<Review>) {
+    const waited = waiting;
     setBusy(true);
     setError("");
     try {
@@ -156,8 +181,9 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
       setComplete(true);
       setRejecting(false);
       setUndoing(false);
+      if (waited && decided.status !== "open" && onDecided?.()) setOpen(false);
       // The button that was pressed is gone, and with it the place of a keyboard user.
-      heading.current?.focus();
+      else heading.current?.focus();
       if (decided.status !== "applying") onChanged();
     } catch (e) {
       setUndoing(false);
@@ -182,7 +208,7 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
     <li className="rounded-lg border border-white/10 bg-white/[0.02]">
       <button
         ref={heading}
-        onClick={() => void toggle()}
+        onClick={toggle}
         aria-expanded={open}
         aria-controls={`${id}-body`}
         className="block w-full rounded-lg px-4 py-3 text-left hover:bg-white/5"
@@ -348,17 +374,17 @@ export default function ReviewCard({ review: listed, onChanged }: { review: Revi
             ) : (
               <div className="flex flex-wrap gap-2">
                 {may("accept") && (
-                  <Button disabled={busy} onClick={accept} className="!bg-emerald-700 hover:!bg-emerald-600">
+                  <Button disabled={busy || settling} onClick={accept} className="!bg-emerald-700 hover:!bg-emerald-600">
                     {dispute ? "Use the new one" : "Accept"}
                   </Button>
                 )}
                 {may("reject") && (
-                  <Button disabled={busy} onClick={() => setRejecting(true)}>
+                  <Button disabled={busy || settling} onClick={() => setRejecting(true)}>
                     {dispute ? "Keep the old one…" : "Reject…"}
                   </Button>
                 )}
                 {may("keep-both") && (
-                  <Button disabled={busy} onClick={() => void decide(keepBothReview(review.id))}>
+                  <Button disabled={busy || settling} onClick={() => void decide(keepBothReview(review.id))}>
                     Both are true
                   </Button>
                 )}

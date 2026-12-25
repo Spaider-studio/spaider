@@ -705,3 +705,45 @@ async def test_the_swarm_adds_nothing_of_its_own_there(reviewed, monkeypatch):
         assert len(asked) == 1
     finally:
         swarm_listener._CURRENT_KB.reset(token)
+
+
+async def test_what_somebody_brings_along_waits_although_nothing_is_reviewed(reviewed):
+    kb = reviewed.kb["id"]
+    await reviewed.call("PUT", f"/reviews/mode?agent_id={kb}", "steward", mode="off")
+    secret = "The key is " + "sk-" + "proj-uynch5eOcLDdelznxJ7nm0UUyzEVM3L"
+    notes = [{"text": NEW, "source": "CLAUDE.md (2026-01-02)"}, {"text": secret}, {"text": "Tests run on port 17687."}]
+    empty = await reviewed.snapshot()
+
+    async def propose(who="editor", statements=notes, expect=200):
+        response = await reviewed.call("POST", "/reviews", who, agent_id=kb, statements=statements)
+        assert response.status_code == expect, response.text
+        await drain_background()
+        return response.json().get("statements")
+
+    first, key, third = await propose()
+    assert (first["status"], key["status"], third["status"]) == ("waiting", "refused", "waiting")
+    assert "sk-" not in key["reason"]
+    assert await reviewed.snapshot() == empty
+    # However it stands in the text, and one that is too long stops nobody else.
+    others = [f"Deploy:\n{secret[11:]}", f'password = "{secret[14:]}"', f"Schlüssel: {secret[14:]}", f"```\t{secret[11:]}\n```"]
+    answers = await propose(statements=[{"text": text} for text in [*others, "x " * 15_000, "The shop sells kites."]])
+    assert [item["status"] for item in answers] == ["refused"] * 5 + ["waiting"]
+    assert await _rows(reviewed.world, "MATCH (p:Proposal) WHERE p.content CONTAINS 'uynch5e' RETURN p.id AS id") == []
+    [view] = [item for item in await reviewed.open() if item["id"] == first["id"]]
+    assert view["source"] == "CLAUDE.md (2026-01-02)"
+
+    # Nothing is asked twice, whatever the answer was.
+    await reviewed.decide(first["id"], "accept", expect=403)
+    await reviewed.decide(first["id"], "accept", who="steward")
+    await reviewed.decide(third["id"], "reject", who="steward")
+    assert any("Priya" in text for text in await reviewed.recall("Who is the CEO of Zephyr?"))
+    again = await propose()
+    assert [item["status"] for item in again] == ["known", "refused", "known"]
+    assert again[0]["id"] == first["id"]
+    # A second person is not told what others have proposed.
+    assert (await propose("contributor"))[0]["status"] == "waiting"
+    await propose("reader", expect=403)
+    # Who works alone is the owner, and decides on their own.
+    [mine] = await propose("owner", [{"text": "The office is in Kiel, near the harbour."}])
+    await reviewed.decide(mine["id"], "accept", who="owner")
+    assert [item["status"] for item in await propose(statements=[{"text": "Fine.", "source": secret}])] == ["refused"]

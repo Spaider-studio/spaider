@@ -17,6 +17,7 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which br
 | `spaider mcp install` | Connect Cursor, opencode, Codex, VS Code, Gemini CLI, Claude Desktop (Windsurf and Zed: printed snippet) |
 | `spaider review` | Approve, reject and undo what agents want to remember, here or on a GitHub issue. [Guide](https://github.com/Spaider-studio/spaider/blob/main/docs/review.md) |
 | `spaider review still-true` | List facts nobody used for a long time, and keep or retire them |
+| `spaider import-notes` | Bring CLAUDE.md, AGENTS.md, Cursor's rules and Claude Code's notes. You approve each statement |
 | `spaider ingest`, `query`, `recall` | Write and ask |
 | `spaider export`, `import` | Copy or restore a knowledge base |
 | `spaider up`, `down`, `status`, `logs` | Run the stack, with Docker or with `--native` |

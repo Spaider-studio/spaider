@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ReviewCard from "@/components/reviews/ReviewCard";
 import ReviewSettings from "@/components/reviews/ReviewSettings";
 import StillTrue from "@/components/reviews/StillTrue";
@@ -49,6 +49,8 @@ function List({
   const [more, setMore] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [next, setNext] = useState<string | null>(null);
+  const decided = useRef(new Set<string>());
   const start = useLatestRequest();
   const refreshCount = useWaitingReviews((state) => state.refresh);
   const waitingHere = useWaitingReviews(
@@ -84,6 +86,16 @@ function List({
     setBusy(false);
   }
 
+  /** With many waiting, such as notes that somebody brought along, nobody should have to open each one. */
+  function goOn(id: string): boolean {
+    decided.current.add(id);
+    const at = reviews?.findIndex((item) => item.id === id) ?? -1;
+    const following = reviews?.slice(at + 1).find((item) => item.actions.length > 0 && !decided.current.has(item.id));
+    if (shown !== "open" || !following) return false;
+    setNext(following.id);
+    return true;
+  }
+
   const seen = (reviews ?? []).filter((item) => item.actions.length > 0).length;
   const news = shown === "open" && reviews !== null && !more && waitingHere > seen;
 
@@ -108,7 +120,13 @@ function List({
       <ul className="space-y-3">
         {reviews?.map((review) => (
           // Decided by someone else in the meantime, it starts afresh.
-          <ReviewCard key={`${review.id} ${review.status}`} review={review} onChanged={refreshCount} />
+          <ReviewCard
+            key={`${review.id} ${review.status}`}
+            review={review}
+            onChanged={refreshCount}
+            isNext={next === review.id}
+            onDecided={() => goOn(review.id)}
+          />
         ))}
       </ul>
       {more && (

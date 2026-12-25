@@ -90,6 +90,12 @@ def refuse_secrets(*texts: Optional[str]) -> None:
             raise _refuse(kind, f"at character {at + 1}" + (f" of text {number}" if len(texts) > 1 else ""))
 
 
+def refuse_secrets_in(value: Any) -> None:
+    """The same for every text in a structure. Not for its JSON, where a line break in front of a key is a letter."""
+    for _, text in _fields(value):
+        refuse_secrets(text)
+
+
 # Where a credential belongs, or where the text is only read: a question that contains one is answered, but not
 # remembered. None is the whole request.
 _MAY_CONTAIN_ONE: dict[str, Optional[frozenset[str]]] = {
@@ -101,6 +107,8 @@ _MAY_CONTAIN_ONE: dict[str, Optional[frozenset[str]]] = {
     "/query/cypher": frozenset({"cypher"}),
     "/recall": frozenset({"query"}),
     "/swarm/query": frozenset({"query"}),
+    # Checked one by one in propose_each: a key in one note does not hold up the others.
+    "/reviews": frozenset({"statements"}),
 }
 
 

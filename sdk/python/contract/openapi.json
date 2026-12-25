@@ -2120,6 +2120,35 @@
         "title": "PendingReviewResponse",
         "type": "object"
       },
+      "ProposeBody": {
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/Statement"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Statements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "statements"
+        ],
+        "title": "ProposeBody",
+        "type": "object"
+      },
       "QueryRequest": {
         "properties": {
           "agent_id": {
@@ -2715,6 +2744,34 @@
           "type"
         ],
         "title": "SlimNode",
+        "type": "object"
+      },
+      "Statement": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is from, e.g. a file and a date.",
+            "title": "Source"
+          },
+          "text": {
+            "description": "At most 20,000 characters.",
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Statement",
         "type": "object"
       },
       "StillTrueAnswer": {
@@ -10851,6 +10908,78 @@
           }
         },
         "summary": "List Reviews",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "post": {
+        "description": "Propose statements for approval, also in a knowledge base that does not review what is written.\n\nFor what somebody brings along, such as old notes. No language model reads them before a person approves them.\nThe answer has one entry per statement, in the same order. `status` is `waiting`, `known` if you proposed the\nsame text before, whatever was decided, or `refused` with a `reason`, for example because it contains a key.",
+        "operationId": "propose_statements_api_v1_reviews_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Api-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Statements",
         "tags": [
           "reviews"
         ]
