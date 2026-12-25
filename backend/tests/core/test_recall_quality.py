@@ -193,6 +193,27 @@ async def test_an_agent_is_told_that_nothing_fits(memory, mcp, openai_stub):
     assert openai_stub.chat_calls == []
 
 
+async def test_an_agent_sees_the_nearest_where_nothing_clearly_fits(memory, mcp, monkeypatch):
+    """A note that says the same in other words was as good as not there."""
+
+    class Meaning:
+        async def embed(self, text):
+            return [0.1] * 1536
+
+    async def far(self, query, embedding=None):
+        if embedding is None:
+            return []
+        # Neo4j maps the cosine to 0..1, so this is 0.3: below what counts as fitting.
+        return [{"id": "n1", "text": "The mobile app uses Flutter.", "score": 0.65, "type": "node", "agent_id": query.agent_id}]
+
+    monkeypatch.setattr(mcp_server, "EmbeddingService", Meaning)
+    monkeypatch.setattr("app.services.recall_service.RecallService._nodes", far)
+    said = await mcp("spaider.recall", query="How do penguins sleep in winter?")
+    assert said.startswith("Nothing stored here clearly fits this.") and "Flutter" in said
+    monkeypatch.setattr(mcp_server, "_NEAREST_SIMILARITY", 0.35)
+    assert (await mcp("spaider.recall", query="How do penguins sleep in winter?")).startswith("Nothing stored here fits this.")
+
+
 async def test_a_right_fact_is_not_marked_down_for_what_was_never_stored(memory, mcp, openai_stub):
     """Agents answered a low confidence with `success: false`, which weakened the right fact."""
 

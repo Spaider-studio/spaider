@@ -15,7 +15,7 @@ use the name it lists.
 | `spaider.query(question, top_k?)` | Natural-language question against the calling agent's graph; returns LLM-synthesised answer + supporting nodes + a `Node IDs (for feedback): ...` trailer |
 | `spaider.list_recent(limit?)` | The N most recently created nodes for the calling agent; the fastest "what was I just doing?" probe |
 | `spaider.ingest_fact(text, source?, metadata?)` | Write a fact through the standard extraction pipeline |
-| `spaider.recall(query, limit?, federated?)` | Search memory directly with no LLM call. Fast and cheap; returns what was said, not an answer, and says so if nothing fits |
+| `spaider.recall(query, limit?, federated?)` | Search memory directly with no LLM call. Fast and cheap; returns what was said, not an answer, and says so if nothing clearly fits |
 | `spaider.remember(content, kind?, session_id?, idempotency_key?)` | Store an observation immediately with no LLM call; the sleep cycle extracts knowledge later |
 | `spaider.status()` | Read the knowledge base's memory settings |
 | `spaider.sleep_report()` | What the last consolidation cycle did, in counts |
