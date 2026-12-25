@@ -448,23 +448,12 @@ class IngestPipeline:
         return IngestOutcome(payload=prepared.payload, result=result)
 
 
-async def _still_new(graph, agent_id: str, episode_id: str) -> bool:
-    async with graph._driver.session() as session:
-        found = await session.run(
-            "MATCH (e:Episode {id: $id, agent_id: $kb, status: 'new'}) RETURN e.id", id=episode_id, kb=agent_id
-        )
-        return await found.single() is not None
-
-
 async def _run_ingest_job(job: dict) -> None:
     from app.services.compressor import SemanticCompressor
     from app.services.entity_resolver import EntityResolver
     from app.services.graph_service import get_graph_service
 
-    graph = get_graph_service()
-    if job.get("episode_id") and not await _still_new(graph, job["agent_id"], job["episode_id"]):
-        return  # It waited so long that tidying up got to it first.
-    pipeline = IngestPipeline(graph, SemanticCompressor(), EntityResolver())
+    pipeline = IngestPipeline(get_graph_service(), SemanticCompressor(), EntityResolver())
     await pipeline.ingest_text(
         job["agent_id"],
         job["text"],

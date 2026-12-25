@@ -7,14 +7,14 @@ import pytest
 from neo4j.exceptions import ServiceUnavailable
 
 from app.api.v1 import ingest as ingest_module
-from app.core.jobs import drain_background
+from app.core.jobs import drain_background, get_job_queue
 from app.core.kv import cache_generation
 from app.lib.outage import KEPT, Outage
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services import supersession
 from app.services.compressor import ExtractionError
 from app.services.graph_service import get_graph_service
-from app.services.ingest_pipeline import IngestPipeline, _run_ingest_job
+from app.services.ingest_pipeline import IngestPipeline, enqueue_text
 
 
 class _Compressor:
@@ -173,13 +173,27 @@ async def test_queued_is_only_said_once_the_text_is_stored(auth_world, stubs, mo
         await _post(auth_world, kb, "", {"text": "Never stored."})
 
 
-async def test_a_text_that_sleep_took_already_is_not_stored_twice(auth_world, stubs, monkeypatch):
+async def test_a_text_that_is_sent_again_is_processed_again(auth_world, stubs, monkeypatch):
+    """The same words later on mean that it is true again."""
+    extracted = []
+
+    class Counting(_Compressor):
+        async def extract(self, text, context=None):
+            extracted.append(text)
+            return await super().extract(text, context)
+
     kb = await auth_world.create_kb()
-    await _post(auth_world, kb, "/sync", {"text": "Taken by sleep."})
-    [row] = await _rows(auth_world, "MATCH (e:Episode {agent_id: $kb}) SET e.status = 'extracted' RETURN e.id AS id", kb=kb["id"])
-    monkeypatch.setattr("app.services.compressor.SemanticCompressor", _Compressor)
-    await _run_ingest_job({"agent_id": kb["id"], "text": "Taken by sleep.", "episode_id": row["id"]})
-    assert await _facts(auth_world, kb["id"]) == ["Taken by sleep."]
+    monkeypatch.setattr("app.services.compressor.SemanticCompressor", Counting)
+    for status in ("extracted", "failed"):
+        jobs = get_job_queue()
+        await enqueue_text(kb["id"], "The owner is Ada.", None)
+        await jobs._queue.join()
+        assert extracted == ["The owner is Ada."], status
+        extracted.clear()
+        await _rows(auth_world, "MATCH (e:Episode {agent_id: $kb}) SET e.status = $status RETURN e.id", kb=kb["id"], status=status)
+    await enqueue_text(kb["id"], "The owner is Ada.", None)
+    await get_job_queue()._queue.join()
+    assert extracted == ["The owner is Ada."]
 
 
 async def test_a_model_that_is_away_is_named_and_the_text_is_kept(auth_world, stubs, monkeypatch):

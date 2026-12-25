@@ -27,7 +27,7 @@ for their released versions. The release process is documented in
 - **A good key is not called invalid while the database is away.**
 - **An account without credit is not asked again and again.** Writing could hang for more than a minute.
 - **Notes wait for a model that is gone.** Tidying up gave up on them after three tries, as if the note were the problem. They become facts once a working model is set.
-- **What was queued survives a restart.** The text is stored before the answer "queued". Without Kafka it was only in memory.
+- **What was queued survives a restart.** The text is stored before the answer "queued". Without Kafka it was only in memory. A text that had already failed for good before this update stays that way until you send it again.
 
 ## [0.8.1] - 2026-12-25
 
