@@ -564,11 +564,11 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             provenance=True,
         )
         results = await service.recall(query)
-        _audit(agent_id, principal, "memory_searched", question_length=len(text), hits=len(results))
         said = ""
         if not results:
             nearest = replace(query, limit=min(query.limit, 3), meaning=True, min_similarity=_NEAREST_SIMILARITY)
             results, said = await service.recall(nearest), _NEAREST
+        _audit(agent_id, principal, "memory_searched", question_length=len(text), hits=len(results))
         if not results:
             return [mcp_types.TextContent(type="text", text=_NOTHING_FITS)]
         reviewed = await _all_is_reviewed(agent_id)

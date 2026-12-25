@@ -40,6 +40,21 @@ If `uv tool upgrade` says that `spaider-cli` is pinned, or finds nothing new, ru
 
 At last, `spaider mcp install` brings your clients the current skill.
 
+## From 0.8 to 0.9
+
+No data migration.
+
+**The Studio looks different.** The menu has five places: Reviews, Memory, Knowledge bases, Activity and Settings. The rest
+is under Advanced. It opens on Reviews when something waits for you. Many things have plainer names,
+[here is the list](studio.md#words-that-changed-in-09). Links and bookmarks still work, and so do the API and the commands.
+
+**If you use the API yourself:** when the language model or the database is away, the status is 503 with one sentence that
+says what to do. It was 500 or 422 before. A program that waits and tries again on 503 needs no change.
+
+**A text that failed for good before the update** stays that way, for example because the model was switched off. Send it again.
+
+**The skill of your agents** changed a little: `spaider mcp install`.
+
 ## From 0.8.0 to 0.8.1
 
 **Look at your model.** Providers switch models off: OpenAI ends `gpt-4o`, `gpt-4o-mini` and `gpt-4.1` on 14 January

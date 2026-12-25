@@ -19,13 +19,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Awaitable, Callable, Optional
 
 from app.config import settings
-from app.core.fulltext import scoped
+from app.core.fulltext import scoped, terms
 from app.core.hashing import hash_embed
 from app.core.relevance import Question
 from app.core.temporal import node_visible, text_at, to_utc_iso
@@ -44,7 +43,6 @@ _WORDS_FIT = 0.5
 _EMBEDDING_SECONDS = 3.0
 
 logger = logging.getLogger(__name__)
-_LUCENE_SPECIAL = re.compile(r'[+\-&|!(){}\[\]^"~*?:\\/]')
 
 _EPISODE_FIELDS = f"""
     e.id AS id, {text_at("e", "content")} AS text, e.kind AS kind, e.session_id AS session_id, e.source AS source,
@@ -99,9 +97,8 @@ class RecallQuery:
 
 
 def lucene_query(text: str) -> Optional[str]:
-    # Lowercase so AND, OR and NOT in user text are words, not operators.
-    terms = [term.lower() for term in _LUCENE_SPECIAL.sub(" ", text).split() if len(term) > 1][:16]
-    return " OR ".join(terms) if terms else None
+    words = [term for term in terms(text) if len(term) > 1][:16]
+    return " OR ".join(words) if words else None
 
 
 def _wording(text: str) -> str:
