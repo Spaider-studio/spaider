@@ -36,7 +36,13 @@ spaider up --native
 
 Later, `uv tool install spaider-cli@latest` takes you to the newest version again.
 
+If `uv tool upgrade` says that `spaider-cli` is pinned, or finds nothing new, run `uv tool install --refresh spaider-cli@latest`.
+
 At last, `spaider mcp install` brings your clients the current skill.
+
+## From 0.7 to 0.8
+
+Start 0.8 on your existing data. Nothing has to be migrated, and nothing answers differently.
 
 ## From 0.6 to 0.7
 

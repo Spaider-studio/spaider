@@ -11,10 +11,28 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
+For everyone who works alone with agents: the memory is not empty at the start, not off after a restart, and not at risk
+with an update.
+
+**Upgrading:** no data migration. A login never installs an update, that only happens when you start it yourself. See
+[docs/upgrading.md](docs/upgrading.md).
+
 ### Added
 
+- **Bring the notes you already have.** `spaider import-notes` finds CLAUDE.md, AGENTS.md, Cursor's and Copilot's rules
+  and what Claude Code has written down about a project, and proposes them one statement at a time, with the file and its
+  date. Nothing is used before you approve it, also if reviews are off, and what you decided once is not asked again.
+  The same for other tools: `POST /api/v1/reviews`.
 - **The memory starts with the computer.** `spaider up --native --at-login` starts it at every login, on macOS and Linux,
-  and `--no-at-login` ends that.
+  and `--no-at-login` ends that. `spaider status` says which it is.
+- **A copy of your data before every update.** Without Docker, `spaider up --native` makes it by itself, keeps the last
+  three, and does not update if there is no room for it.
+
+### Changed
+
+- **Deciding on many proposals takes one click each.** In the Studio, the next one opens after each decision.
 
 ## [0.7.1] - 2026-12-25
 
