@@ -25,9 +25,10 @@ from app.core.kb_lock import kb_write_lock
 from app.core.kv import bump_cache_generation
 from app.core.secret_guard import refuse_secrets
 from app.core.throttled_log import warn_throttled
-from app.lib.outage import KEPT, Outage
+from app.lib.outage import KEPT, Outage, outage
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services.changes import WRITE, ChangeLog
+from app.services.compressor import ExtractionError
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.evidence import keep_what_was_said
 from app.services.retirement import fact_label, restate_episode
@@ -181,7 +182,8 @@ class IngestPipeline:
     # ── Preparation ───────────────────────────────────────────────────────
 
     async def _record_episode(
-        self, agent_id: str, text: str, source: Optional[str], author: Optional[Author], proposal_id: Optional[str]
+        self, agent_id: str, text: str, source: Optional[str], author: Optional[Author], proposal_id: Optional[str],
+        *, required: bool = False,
     ) -> Optional[str]:
         episode = EpisodeInput(
             content=text,
@@ -198,6 +200,8 @@ class IngestPipeline:
         try:
             return (await store.write_batch(agent_id, [episode]))[0]["id"]
         except Exception as exc:  # noqa: BLE001
+            if required:
+                raise
             # The graph write still carries the fact, so this must not stop ingest.
             logger.warning("Episode not recorded for %s: %s", agent_id, type(exc).__name__)
             return None
@@ -244,10 +248,12 @@ class IngestPipeline:
             payload = await self._compressor.extract(
                 text=text, context=context if context is not None else ({"source": source} if source else None)
             )
-        except Outage as exc:
-            if episode_id is None or proposal_id:
+        except ExtractionError as exc:
+            away = outage(exc)
+            if away is None or episode_id is None or proposal_id:
                 raise
-            raise Outage(f"{exc} {KEPT}") from exc
+            said = f"{away} {KEPT}"
+            raise ExtractionError(said, attempts=exc.attempts, last_error=said) from Outage(said)
         keep_what_was_said(payload, text)
         if on_progress:
             await on_progress(f"Extracted {len(payload.nodes)} entities — resolving duplicates…")
@@ -442,12 +448,23 @@ class IngestPipeline:
         return IngestOutcome(payload=prepared.payload, result=result)
 
 
+async def _still_new(graph, agent_id: str, episode_id: str) -> bool:
+    async with graph._driver.session() as session:
+        found = await session.run(
+            "MATCH (e:Episode {id: $id, agent_id: $kb, status: 'new'}) RETURN e.id", id=episode_id, kb=agent_id
+        )
+        return await found.single() is not None
+
+
 async def _run_ingest_job(job: dict) -> None:
     from app.services.compressor import SemanticCompressor
     from app.services.entity_resolver import EntityResolver
     from app.services.graph_service import get_graph_service
 
-    pipeline = IngestPipeline(get_graph_service(), SemanticCompressor(), EntityResolver())
+    graph = get_graph_service()
+    if job.get("episode_id") and not await _still_new(graph, job["agent_id"], job["episode_id"]):
+        return  # It waited so long that tidying up got to it first.
+    pipeline = IngestPipeline(graph, SemanticCompressor(), EntityResolver())
     await pipeline.ingest_text(
         job["agent_id"],
         job["text"],
@@ -469,7 +486,9 @@ async def enqueue_text(agent_id: str, text: str, source: Optional[str], author: 
     refuse_secrets(text)
     # Stored before the caller hears "queued": the queue is in memory, and what a restart finds there is gone.
     # What nobody gets to becomes facts when the knowledge base is tidied up.
-    episode_id = await IngestPipeline(get_graph_service())._record_episode(agent_id, text, source, author, None)
+    episode_id = await IngestPipeline(get_graph_service())._record_episode(
+        agent_id, text, source, author, None, required=True
+    )
     job = {
         "agent_id": agent_id, "text": text, "source": source, "episode_id": episode_id,
         "author": author.as_dict() if author else None,

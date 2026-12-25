@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from neo4j.exceptions import ServiceUnavailable
 
 from app.api.v1 import ingest as ingest_module
 from app.core.jobs import drain_background
@@ -13,7 +14,7 @@ from app.models.schemas import Edge, GraphPayload, Node
 from app.services import supersession
 from app.services.compressor import ExtractionError
 from app.services.graph_service import get_graph_service
-from app.services.ingest_pipeline import IngestPipeline
+from app.services.ingest_pipeline import IngestPipeline, _run_ingest_job
 
 
 class _Compressor:
@@ -158,9 +159,32 @@ async def test_what_was_queued_is_kept_if_nobody_gets_to_it(auth_world, stubs, m
     assert await _episode_status(auth_world, kb["id"]) == ["new"]
 
 
+async def test_queued_is_only_said_once_the_text_is_stored(auth_world, stubs, monkeypatch):
+    async def no_producer():
+        return None
+
+    async def broken(*_args, **_kwargs):
+        raise ServiceUnavailable("gone")
+
+    monkeypatch.setattr(ingest_module, "_get_kafka_producer", no_producer)
+    kb = await auth_world.create_kb()
+    monkeypatch.setattr("app.services.episode_store.EpisodeStore.write_batch", broken)
+    with pytest.raises(ServiceUnavailable):  # the app itself turns it into a 503
+        await _post(auth_world, kb, "", {"text": "Never stored."})
+
+
+async def test_a_text_that_sleep_took_already_is_not_stored_twice(auth_world, stubs, monkeypatch):
+    kb = await auth_world.create_kb()
+    await _post(auth_world, kb, "/sync", {"text": "Taken by sleep."})
+    [row] = await _rows(auth_world, "MATCH (e:Episode {agent_id: $kb}) SET e.status = 'extracted' RETURN e.id AS id", kb=kb["id"])
+    monkeypatch.setattr("app.services.compressor.SemanticCompressor", _Compressor)
+    await _run_ingest_job({"agent_id": kb["id"], "text": "Taken by sleep.", "episode_id": row["id"]})
+    assert await _facts(auth_world, kb["id"]) == ["Taken by sleep."]
+
+
 async def test_a_model_that_is_away_is_named_and_the_text_is_kept(auth_world, stubs, monkeypatch):
     async def away(text, context=None):
-        raise Outage("The account has no credit left.")
+        raise ExtractionError("no credit", attempts=1) from Outage("The account has no credit left.")
 
     monkeypatch.setattr(stubs, "extract", away)
     kb = await auth_world.create_kb()

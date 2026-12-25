@@ -391,6 +391,23 @@ async def test_a_bad_episode_backs_off_then_fails(auth_world, monkeypatch):
     assert rows == [{"s": "failed"}]
 
 
+async def test_one_text_that_always_fails_does_not_hold_up_the_others(auth_world, orchestrator, monkeypatch):
+    kb = await auth_world.create_kb()
+    for index in range(3):
+        await _seed_episode(auth_world, kb["id"], f"ep{index}", f"text {index}", recorded_at=_iso(5 - index))
+    tried = []
+
+    async def prepare_text(_self, _kb, text, **_):
+        tried.append(text)
+        if text == "text 0":
+            raise RuntimeError("Error code: 503")
+        raise ValueError("not this time")
+
+    monkeypatch.setattr("app.services.ingest_pipeline.IngestPipeline.prepare_text", prepare_text)
+    await orchestrator.run(kb["id"], passes=("extract",))
+    assert tried == ["text 0", "text 1", "text 2"]
+
+
 @pytest.mark.parametrize(
     ("message", "expected"),
     [("Connection refused", True), ("Error code: 503", True), ("rate limit reached", True), ("JSON parse error", False)],

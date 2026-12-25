@@ -306,8 +306,7 @@ class SleepOrchestrator:
             settled=(now - timedelta(seconds=settings.sleep_extract_min_age_seconds)).isoformat(),
             limit=settings.sleep_extract_batch,
         )
-        extracted = failed = 0
-        outage = False
+        extracted = failed = away = 0
         pipeline = self._get_pipeline()
         for row in rows:
             self._lease.ensure_held()
@@ -323,13 +322,17 @@ class SleepOrchestrator:
                 )
                 await pipeline.commit(prepared)
                 extracted += 1
+                away = 0
             except Exception as exc:  # noqa: BLE001
                 if is_outage(exc):
-                    outage = True
-                    break
+                    away += 1
+                    if away == 2:
+                        break
+                    # The next one tells whether it is the provider, or this text that it always fails on.
+                    continue
                 failed += 1
                 await self._record_failed_attempt(row["id"], row["attempts"] + 1)
-        return {"candidates": len(rows), "extracted": extracted, "failed": failed, "outage": outage}
+        return {"candidates": len(rows), "extracted": extracted, "failed": failed, "outage": away > 0}
 
     async def _record_failed_attempt(self, episode_id: str, attempts: int) -> None:
         delay = _BACKOFF_BASE_SECONDS * (2 ** (attempts - 1))

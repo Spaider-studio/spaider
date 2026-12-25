@@ -1,11 +1,15 @@
 """What people read when the model or the database is away. The errors are those of the real libraries."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import litellm
 import pytest
-from neo4j.exceptions import Neo4jError, ServiceUnavailable
+from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable
 
 from app.lib.outage import failure, outage
+from app.services.compressor import ExtractionError, SemanticCompressor
 from app.services.sleep_service import is_outage
 
 
@@ -39,6 +43,51 @@ def test_it_says_what_is_away_and_what_to_do(exc, said, monkeypatch):
     assert answer.status_code == 503
     assert said in answer.detail
     assert "litellm" not in answer.detail and "sk-abc" not in answer.detail and "neo4j" not in answer.detail.lower()
+
+
+@pytest.mark.parametrize(
+    "exc, said",
+    [
+        # Gemini uses the sentence of OpenAI for a limit per minute.
+        (_error(litellm.RateLimitError, "You exceeded your current quota. Please retry in 22s."), "in a minute"),
+        (_error(litellm.RateLimitError, "Limit 500. Visit platform.openai.com/account/billing"), "in a minute"),
+        # Anthropic calls an empty account a bad request.
+        (_error(litellm.BadRequestError, "Your credit balance is too low to access the API"), "no credit left"),
+        (AuthError("The client is unauthorized due to authentication failure."), "NEO4J_PASSWORD"),
+    ],
+)
+def test_providers_say_it_in_different_ways(exc, said):
+    assert said in str(outage(exc))
+
+
+def test_an_error_that_was_cut_off_on_purpose_is_not_dug_up():
+    try:
+        try:
+            raise ServiceUnavailable("gone")
+        except ServiceUnavailable:
+            raise ValueError("a mistake in the request") from None
+    except ValueError as exc:
+        assert outage(exc) is None
+
+
+@pytest.mark.parametrize("length, broken", [(40, 1), (3000, 1), (3000, 99)])
+async def test_a_long_text_is_as_safe_as_a_short_one(monkeypatch, length, broken):
+    """In parts, one missing part would be lost for good. As a whole, it waits."""
+    calls = 0
+
+    async def provider(**_):
+        nonlocal calls
+        calls += 1
+        if calls <= broken:
+            raise NO_CREDIT
+        return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=SimpleNamespace(content='{"nodes": []}'))])
+
+    monkeypatch.setattr("app.services.compressor.acompletion_with_retry", provider)
+    monkeypatch.setattr(SemanticCompressor, "_get_cached_payload", AsyncMock(return_value=None))
+    with pytest.raises(ExtractionError) as failed:
+        await SemanticCompressor().extract("Ada leads Orion. " * (length // 17))
+    assert is_outage(failed.value)
+    assert "no credit left" in str(outage(failed.value))
 
 
 def test_it_is_found_behind_another_error():

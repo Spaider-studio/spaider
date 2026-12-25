@@ -26,14 +26,17 @@ def _chain(exc: Optional[BaseException]) -> Iterator[BaseException]:
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))
         yield exc
-        exc = exc.__cause__ or exc.__context__
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
 
 
 def no_credit(exc: BaseException) -> bool:
-    """Providers answer like this to too many requests as well, but here waiting does not help."""
+    """Most providers send this as "too many requests", but waiting does not help."""
+    if not isinstance(exc, (litellm.RateLimitError, litellm.BadRequestError)):
+        return False
     said = str(exc).lower()
-    return isinstance(exc, litellm.RateLimitError) and any(
-        sign in said for sign in ("insufficient_quota", "current quota", "credit balance", "billing")
+    # Gemini uses OpenAI's sentence for a limit per minute, and says when to try again.
+    return "insufficient_quota" in said or "credit balance" in said or (
+        "exceeded your current quota" in said and "retry in" not in said
     )
 
 
@@ -63,7 +66,9 @@ def _model(exc: BaseException) -> Optional[str]:
 
 
 def _database(exc: BaseException) -> Optional[str]:
-    if isinstance(exc, (ServiceUnavailable, SessionExpired, AuthError)):
+    if isinstance(exc, AuthError):
+        return "The database does not accept the password. NEO4J_PASSWORD has to be the one it was set up with."
+    if isinstance(exc, (ServiceUnavailable, SessionExpired)):
         return DATABASE_AWAY
     said = str(exc).lower()
     # Neo4j writes nothing more after its log could not be written, and says so until somebody restarts it.
