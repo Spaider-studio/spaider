@@ -17,7 +17,7 @@ for their released versions. The release process is documented in
 
 ### Fixed
 
-- **Building the images no longer hangs.** npm ran on an emulated processor for ARM, and sometimes never ended.
+- **Building the images:** npm no longer runs on an emulated processor, where it sometimes never ended. Building `spaider-frontend` yourself needs BuildKit now, which Docker uses by default.
 
 ## [0.9.0] - 2026-12-25
 
