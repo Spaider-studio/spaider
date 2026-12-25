@@ -159,6 +159,16 @@ async def test_a_question_with_a_path_does_not_break_the_search(auth_world, ques
     assert await get_graph_service().search_nodes(question, kb["id"]) == []
 
 
+@pytest.mark.parametrize("question", ["İstanbul", "İSTANBUL", "istanbul", "NOT İstanbul"])
+async def test_capitals_that_python_lowers_differently_are_found(auth_world, question):
+    kb = await auth_world.create_kb()
+    async with auth_world.driver.session() as session:
+        await session.run("CREATE (:SpaiderNode {id: 'n', agent_id: $kb, label: 'İstanbul', type: 'CITY'})", kb=kb["id"])
+        await session.run("CALL db.awaitIndexes()")
+    assert [node.id for node in await get_graph_service().search_nodes(question, kb["id"])] == ["n"]
+    assert [node.id for node in await get_graph_service().resolver_candidates(kb["id"], [question.removeprefix("NOT ")])] == ["n"]
+
+
 async def test_mcp_remember_and_recall(auth_world, openai_stub):
     from app.api.v1 import mcp_server
     from app.core.authz import resolve_token

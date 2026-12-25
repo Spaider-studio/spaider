@@ -42,7 +42,7 @@ So on a private knowledge base of any real size, SpAIder is both **more accurate
 
 ### Does the memory help a coding agent? Not shown
 
-December 2026, SpAIder 0.9. We gave the same agent (Claude Sonnet 5.6 in Claude Code) 12 small tasks from our own history, each in three ways and three times: 108 runs. The rules were written down before the first run. A task counts as solved if at least 2 of 3 runs pass a check that the agent cannot see.
+December 2026, SpAIder 0.9. We gave the same agent (Claude Sonnet 5.6 in Claude Code) 12 small tasks from our own history, each in three ways and three times: 108 runs. The rules were written down before the first run that counts. A pilot of 9 runs came first. After it we changed two checks and the search of SpAIder, which may have helped in the one task that SpAIder won. A task counts as solved if at least 2 of 3 runs pass a check that the agent cannot see.
 
 | What the agent has | Tasks solved | Runs passed | With our wrong checks corrected |
 |---|---|---|---|

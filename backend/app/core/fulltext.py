@@ -16,8 +16,11 @@ def _quoted(value: str) -> str:
 
 
 def terms(text: str) -> list[str]:
-    """The words of a text, safe to put into a Lucene query. Lowercase, so AND, OR and NOT are words too."""
-    return _SPECIAL.sub(" ", text).lower().split()
+    """The words of a text, safe to put into a Lucene query, where AND, OR and NOT are operators.
+
+    The other capitals are left to the index: Python's lower() turns İ into two characters, the index into one.
+    """
+    return [word.lower() if word in ("AND", "OR", "NOT") else word for word in _SPECIAL.sub(" ", text).split()]
 
 
 def scoped(search: str, kbs: Iterable[str]) -> str:

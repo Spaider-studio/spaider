@@ -33,7 +33,7 @@ A Studio in plain words that starts with what waits for you, and a memory that s
 ### Fixed
 
 - **When something is away, SpAIder says what, and what to do.** A key that the model provider refuses, an account without credit, a model that is gone, a stopped database and a full disk used to be raw library errors with the status 500 or 422. They are one plain sentence with the status 503 now, in the API, the Studio and the agent tools.
-- **A question with a path in it gets an answer.** `backend/app/main.py` in a question could end in an error of the database.
+- **A question with a path in it gets an answer.** `app/services/learning.py` in a question could end in an error of the database.
 - **A good key is not called invalid while the database is away.**
 - **An account without credit is not asked again and again.** Writing could hang for more than a minute.
 - **Notes wait for a model that is gone.** Tidying up gave up on them after three tries, as if the note were the problem. They become facts once a working model is set.
