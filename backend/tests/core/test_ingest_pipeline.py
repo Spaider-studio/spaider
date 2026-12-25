@@ -8,6 +8,7 @@ import pytest
 from app.api.v1 import ingest as ingest_module
 from app.core.jobs import drain_background
 from app.core.kv import cache_generation
+from app.lib.outage import KEPT, Outage
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services import supersession
 from app.services.compressor import ExtractionError
@@ -139,6 +140,34 @@ async def test_background_ingest_works_without_kafka(auth_world, stubs, monkeypa
     await get_job_queue().stop(drain=True, timeout=10)
     reset_job_queue()
     assert await _facts(auth_world, kb["id"]) == ["Queued fact."]
+
+
+async def test_what_was_queued_is_kept_if_nobody_gets_to_it(auth_world, stubs, monkeypatch):
+    """The queue is in memory. A restart empties it, and "queued" was already the answer."""
+    async def no_producer():
+        return None
+
+    async def stopped(*_args, **_kwargs):
+        return "job"
+
+    monkeypatch.setattr(ingest_module, "_get_kafka_producer", no_producer)
+    monkeypatch.setattr("app.core.jobs.JobQueue.submit", stopped)
+    kb = await auth_world.create_kb()
+    response = await _post(auth_world, kb, "", {"text": "Said just before the restart."})
+    assert response.status_code == 202, response.text
+    assert await _episode_status(auth_world, kb["id"]) == ["new"]
+
+
+async def test_a_model_that_is_away_is_named_and_the_text_is_kept(auth_world, stubs, monkeypatch):
+    async def away(text, context=None):
+        raise Outage("The account has no credit left.")
+
+    monkeypatch.setattr(stubs, "extract", away)
+    kb = await auth_world.create_kb()
+    response = await _post(auth_world, kb, "/sync", {"text": "Survives an empty account."})
+    assert response.status_code == 503
+    assert response.json()["detail"] == f"The account has no credit left. {KEPT}"
+    assert await _episode_status(auth_world, kb["id"]) == ["new"]
 
 
 # ── Supersession ordering ─────────────────────────────────────────────────

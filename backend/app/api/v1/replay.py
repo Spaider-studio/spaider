@@ -22,6 +22,7 @@ from app.core.authz import (
     has_org_wide_access,
     resolve_kb,
 )
+from app.lib.outage import failure
 from app.services.audit_result import AuditResult, AuditStoreUnavailable, Before
 from app.services.identity_service import get_identity_service
 
@@ -232,7 +233,7 @@ async def record_event(
         return RecordEventResponse(event_id=event_id, workflow_id=request.workflow_id)
     except Exception as exc:
         logger.error("Failed to record event: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.get("/workflows", response_model=WorkflowListResponse)
@@ -286,7 +287,7 @@ async def list_workflows(
         raise
     except Exception as exc:
         logger.error("Failed to list workflows: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.get("/workflows/{workflow_id}/events", response_model=WorkflowEventsResponse)
@@ -336,4 +337,4 @@ async def get_workflow_events(
         raise
     except Exception as exc:
         logger.error("Failed to fetch workflow events: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)

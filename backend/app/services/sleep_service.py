@@ -29,6 +29,7 @@ from app.core.kv import bump_cache_generation
 from app.core.review_mode import ReviewMode, get_review_mode
 from app.lib.consolidation import _fuse_agent_duplicates
 from app.lib.litellm_retry import acompletion_with_retry, track_tokens
+from app.lib.outage import outage
 from app.services import recall_ranker
 from app.services.supersession import resolve_supersession, supersedes
 
@@ -64,6 +65,8 @@ def is_outage(exc: BaseException) -> bool:
     A provider outage must not use up an episode's attempts, or a bad night
     would mark good observations as permanently failed.
     """
+    if outage(exc) is not None:
+        return True
     text = " ".join([type(exc).__name__, str(exc), str(getattr(exc, "last_error", "") or "")]).lower()
     return any(marker in text for marker in _OUTAGE_MARKERS)
 

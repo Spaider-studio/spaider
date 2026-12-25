@@ -7,10 +7,11 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.core.authz import Action, OrgAction, Principal, accessible_kbs, authorize, get_principal, require_org
 from app.core.temporal import to_utc_iso
+from app.lib.outage import failure
 from app.models.responses import GraphResponse
 from app.models.schemas import ClusterGraphPayload, GraphStats
 from app.services.graph_service import get_graph_service
@@ -135,7 +136,7 @@ async def get_graph(
         )
     except Exception as exc:
         logger.exception("Error retrieving graph for agent_id=%s: %s", agent_id, exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.get("/multiverse", response_model=GraphResponse)
@@ -196,7 +197,7 @@ async def get_multiverse_graph(
         )
     except Exception as exc:
         logger.exception("Error building multiverse graph: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.get("/clusters", response_model=ClusterGraphPayload)
@@ -230,7 +231,7 @@ async def get_graph_clusters(
         )
     except Exception as exc:
         logger.exception("Error clustering graph for agent_id=%s: %s", agent_id, exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.get("/stats", response_model=GraphStats)
@@ -274,4 +275,4 @@ async def get_graph_stats(
         )
     except Exception as exc:
         logger.exception("Error computing stats for agent_id=%s: %s", agent_id, exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)

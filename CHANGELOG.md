@@ -17,6 +17,17 @@ for their released versions. The release process is documented in
 - **The memory page asks first.** The panel folds away, and the page works on a phone. With several knowledge bases you choose whether a question goes to one or to all that you can open.
 - **Plain words** in the Studio: "Memory" and not "Neural Studio", "When a fact changes: Keep both or Replace" and not "Supersede updates: Archive or Working". [All of them](docs/studio.md#words-that-changed-in-09). The API and the commands keep their names.
 
+### Added
+
+- **`spaider doctor` warns before the disk is full.** Neo4j stops for good when it can no longer write.
+
+### Fixed
+
+- **When something is away, SpAIder says what, and what to do.** A key that the model provider refuses, an account without credit, a model that is gone, a stopped database and a full disk used to be raw library errors with the status 500 or 422. They are one plain sentence with the status 503 now, in the API, the Studio and the agent tools.
+- **A good key is not called invalid while the database is away.**
+- **An account without credit is not asked again and again.** Writing could hang for more than a minute.
+- **Notes wait for a model that is gone.** Tidying up gave up on them after three tries, as if the note were the problem. They become facts once a working model is set.
+- **What was queued survives a restart.** The text is stored before the answer "queued". Without Kafka it was only in memory.
 
 ## [0.8.1] - 2026-12-25
 

@@ -19,6 +19,7 @@ import redis.asyncio as aioredis
 from app.config import settings
 from app.core.kv import get_kv
 from app.lib.litellm_retry import acompletion_with_retry
+from app.lib.outage import outage
 from app.models.schemas import Edge, GraphPayload, Node, RelationType
 
 # ---------------------------------------------------------------------------
@@ -923,6 +924,10 @@ class SemanticCompressor:
                 logger.error(
                     "LLM call failed on attempt %d/%d: %s", attempt, _MAX_RETRIES, exc
                 )
+                away = outage(exc)
+                if away:
+                    # Tried again already where that helps. The text is not the problem.
+                    raise away from exc
                 last_error = str(exc)
                 last_raw = ""
                 if attempt == _MAX_RETRIES:

@@ -187,7 +187,7 @@ export default function SwarmDashboard() {
           </p>
           {highlightActive && (
             <p className="text-[10px] text-amber-400">
-              The sources are highlighted in the picture
+              The sources that the picture shows are highlighted
             </p>
           )}
         </div>

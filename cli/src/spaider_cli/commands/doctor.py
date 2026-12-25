@@ -23,6 +23,7 @@ Checks (in order, fail-fast for the ones that block later checks):
 from __future__ import annotations
 
 import json
+import shutil
 import tomllib
 from dataclasses import dataclass
 from datetime import date
@@ -47,6 +48,9 @@ from spaider_cli.lib import skills as skills_lib
 from spaider_cli.lib.client import headers as client_headers
 
 console = Console()
+
+# Neo4j keeps several hundred megabytes of its log, and an update makes a copy of the data.
+_ENOUGH_DISK_GB = 2
 
 
 @dataclass
@@ -172,6 +176,21 @@ def check_model() -> CheckResult | None:
     return _warn("model", f"{ends['model']} is switched off on {ends['on']}. {change}")
 
 
+def _said(response: httpx.Response) -> str:
+    try:
+        return str(response.json()["detail"])
+    except (ValueError, KeyError, TypeError):
+        return f"the server answered {response.status_code}"
+
+
+def check_disk(folder: Path) -> CheckResult | None:
+    """Neo4j stops for good when it cannot write, so this has to be said before."""
+    free = shutil.disk_usage(folder).free / 1024**3
+    if free >= _ENOUGH_DISK_GB:
+        return None
+    return _warn("disk", f"only {free:.1f} GB free. The database stops when the disk is full. Make space.")
+
+
 def check_login() -> CheckResult:
     """Auth is always on since 0.5, so a working key is part of a working install."""
     if not config_lib.api_key():
@@ -180,6 +199,8 @@ def check_login() -> CheckResult:
         response = httpx.get(f"{config_lib.api_base()}/auth/whoami", headers=client_headers(), timeout=5)
     except httpx.HTTPError as exc:
         return _warn("API key", f"could not check it: {type(exc).__name__}")
+    if response.status_code >= 500:
+        return _warn("API key", f"could not check it: {_said(response)}")
     if response.status_code != 200:
         return _fail("API key", "rejected by the server. Run `spaider login` with a current key.")
     who = response.json()
@@ -435,6 +456,8 @@ def run(
     settings = native_lib.home() if without_docker else repo
     results.append(check_env_file(settings))
     results.append(check_llm_key(settings))
+    if (disk := check_disk(settings)) is not None:
+        results.append(disk)
     results.append(check_backend_health())
     if (model := check_model()) is not None:
         results.append(model)

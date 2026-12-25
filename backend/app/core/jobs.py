@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.core.kv import get_kv
+from app.lib.outage import Outage
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +160,7 @@ class JobQueue:
                 raise
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Job %s attempt %d failed: %s", job_id, attempt, exc)
-                if attempt == self._max_attempts:
+                if attempt == self._max_attempts or isinstance(exc, Outage):
                     await self._update(job_id, status="failed", error=str(exc))
                     return
                 await asyncio.sleep(self._retry_delay * 2 ** (attempt - 1))

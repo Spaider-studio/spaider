@@ -245,3 +245,18 @@ async def test_missing_usage_does_not_break_tracking():
             await acompletion_with_retry(model="gpt-4o-mini", messages=[])
 
     assert bucket == {"prompt_tokens": 0, "completion_tokens": 0}
+
+
+@pytest.mark.asyncio
+async def test_an_empty_account_is_not_asked_again():
+    from app.lib.litellm_retry import acompletion_with_retry
+
+    empty = litellm.RateLimitError(
+        message="You exceeded your current quota, please check your plan and billing details.",
+        model="gpt-6-luna",
+        llm_provider="openai",
+    )
+    mock = AsyncMock(side_effect=empty)
+    with patch("app.lib.litellm_retry.litellm.acompletion", new=mock), pytest.raises(litellm.RateLimitError):
+        await acompletion_with_retry(model="gpt-6-luna", messages=[])
+    assert mock.call_count == 1

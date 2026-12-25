@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from app.config import settings
 from app.core.authz import Action, OrgAction, Principal, accessible_kbs, authorize, can, get_principal, require_org
 from app.lib.litellm_retry import acompletion_with_retry
+from app.lib.outage import failure
 from app.models.requests import SynthesizeRequest
 from app.models.schemas import SynthesizeResult
 from app.services.graph_service import get_graph_service
@@ -433,7 +434,7 @@ async def synthesize_dataset(
         raise
     except Exception as exc:
         logger.exception("Error synthesizing dataset: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.get("/export")

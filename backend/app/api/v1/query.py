@@ -17,6 +17,7 @@ from app.config import settings
 from app.core.authz import Action, OrgAction, Principal, authorize, get_principal, require_org, resolve_kb
 from app.core.cypher_guard import CypherRejected, check_cypher
 from app.core.throttled_log import warn_throttled
+from app.lib.outage import failure, outage
 from app.models.requests import CypherQueryRequest, QueryRequest, TraverseRequest
 from app.models.schemas import GraphPayload, QueryResult
 from app.services.graph_service import get_graph_service
@@ -232,7 +233,7 @@ async def query_nl(
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Error processing NL query: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.post("/cypher", response_model=list[dict])
@@ -276,7 +277,7 @@ async def query_cypher(
         raise HTTPException(status_code=403, detail=str(exc))
     except Exception as exc:
         logger.error("Cypher query error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 @router.post("/traverse", response_model=GraphPayload)
@@ -313,7 +314,7 @@ async def traverse(
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
         logger.exception("Traversal error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 def _sse(text: str) -> str:
@@ -359,7 +360,7 @@ async def stream_query(
                     yield _sse(token)
         except Exception as exc:
             logger.exception("Streaming query error: %s", exc)
-            yield _sse(f"[ERROR] {exc}")
+            yield _sse(f"[ERROR] {outage(exc) or exc}")
         finally:
             yield "data: [DONE]\n\n"
 

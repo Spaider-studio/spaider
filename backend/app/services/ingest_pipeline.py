@@ -25,6 +25,7 @@ from app.core.kb_lock import kb_write_lock
 from app.core.kv import bump_cache_generation
 from app.core.secret_guard import refuse_secrets
 from app.core.throttled_log import warn_throttled
+from app.lib.outage import KEPT, Outage
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services.changes import WRITE, ChangeLog
 from app.services.episode_store import EpisodeInput, EpisodeStore
@@ -239,9 +240,14 @@ class IngestPipeline:
             # Whichever way it came. What sleep extracts was stored before.
             refuse_secrets(text)
             episode_id = await self._record_episode(agent_id, text, source, author, proposal_id)
-        payload = await self._compressor.extract(
-            text=text, context=context if context is not None else ({"source": source} if source else None)
-        )
+        try:
+            payload = await self._compressor.extract(
+                text=text, context=context if context is not None else ({"source": source} if source else None)
+            )
+        except Outage as exc:
+            if episode_id is None or proposal_id:
+                raise
+            raise Outage(f"{exc} {KEPT}") from exc
         keep_what_was_said(payload, text)
         if on_progress:
             await on_progress(f"Extracted {len(payload.nodes)} entities — resolving duplicates…")
@@ -402,9 +408,11 @@ class IngestPipeline:
         on_progress: Optional[Progress] = None,
         author: Optional[Author] = None,
         proposal_id: Optional[str] = None,
+        episode_id: Optional[str] = None,
     ) -> IngestOutcome:
+        """``episode_id`` is set when the text was stored before."""
         payload, episode_id = await self._extract(
-            agent_id, text, source, None, on_progress, author=author, proposal_id=proposal_id
+            agent_id, text, source, None, on_progress, episode_id, author, proposal_id
         )
         async with kb_write_lock(agent_id):
             prepared = await self.prepare_payload(agent_id, payload, episode_id=episode_id, author=author)
@@ -445,15 +453,26 @@ async def _run_ingest_job(job: dict) -> None:
         job["text"],
         source=job.get("source"),
         workflow_id=job.get("workflow_id"),
+        episode_id=job.get("episode_id"),
         author=Author.from_dict(job.get("author")),
     )
 
 
 async def enqueue_text(agent_id: str, text: str, source: Optional[str], author: Optional[Author] = None) -> str:
     """Background ingest without Kafka. Raises ``QueueFull`` at capacity."""
+    from app.services.graph_service import get_graph_service
+
     queue = get_job_queue()
     queue.register(INGEST_JOB, _run_ingest_job)
     queue.start()
-    job = {"agent_id": agent_id, "text": text, "source": source, "author": author.as_dict() if author else None}
+    refuse_unreviewed(author)
+    refuse_secrets(text)
+    # Stored before the caller hears "queued": the queue is in memory, and what a restart finds there is gone.
+    # What nobody gets to becomes facts when the knowledge base is tidied up.
+    episode_id = await IngestPipeline(get_graph_service())._record_episode(agent_id, text, source, author, None)
+    job = {
+        "agent_id": agent_id, "text": text, "source": source, "episode_id": episode_id,
+        "author": author.as_dict() if author else None,
+    }
     job_id = await queue.submit(INGEST_JOB, job, agent_id=agent_id)
     return job_id

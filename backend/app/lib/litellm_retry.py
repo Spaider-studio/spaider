@@ -41,6 +41,7 @@ import litellm
 
 from app.config import settings
 from app.lib import model_rules
+from app.lib.outage import no_credit
 
 logger = logging.getLogger(__name__)
 
@@ -209,8 +210,8 @@ async def acompletion_with_retry(
             return response
         except _RETRYABLE_EXCEPTIONS as exc:
             last_exc = exc
-            # No retry after the final attempt — re-raise below.
-            if attempt + 1 >= max_attempts:
+            # No retry after the final attempt, and none that waiting cannot help. Re-raise below.
+            if attempt + 1 >= max_attempts or no_credit(exc):
                 break
 
             suggested = _extract_retry_after_seconds(exc)

@@ -29,6 +29,7 @@ from app.core.kv import get_kv
 from app.core.net_guard import BlockedTarget, PolicyRefused, check_image_url
 from app.core.secret_guard import refuse_secrets, texts_of
 from app.core.throttled_log import warn_throttled
+from app.lib.outage import failure
 from app.models.requests import IngestRequest
 from app.models.responses import IngestQueuedResponse, IngestSyncResponse, SlimEdge, SlimNode
 from app.models.schemas import Edge, GraphPayload, Node
@@ -318,7 +319,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
         )
     except Exception as exc:
         logger.error("Failed to queue ingest message: %s", exc)
-        raise HTTPException(status_code=500, detail=f"Failed to queue message: {exc}")
+        raise failure(exc, "Failed to queue message: {}")
 
     return IngestQueuedResponse(
         status="queued",
@@ -482,7 +483,7 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Unexpected error during sync ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 # ---------------------------------------------------------------------------
@@ -580,7 +581,7 @@ async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depen
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Unexpected error during image ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 # ---------------------------------------------------------------------------
@@ -1408,7 +1409,7 @@ async def ingest_graph(
         raise
     except Exception as exc:
         logger.exception("Unexpected error during BYOV graph ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 class _BatchBody(_BaseModel):
@@ -1510,4 +1511,4 @@ async def ingest_graph_batch(
         raise
     except Exception as exc:
         logger.exception("Unexpected error during BYOV batch graph ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)

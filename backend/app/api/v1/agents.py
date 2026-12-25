@@ -25,6 +25,7 @@ from app.core.authz import (
     require_org,
 )
 from app.core.kv import bump_cache_generation
+from app.lib.outage import failure
 from app.models.requests import AgentCreateRequest
 from app.models.responses import (
     AgentImportResponse,
@@ -224,7 +225,7 @@ async def set_memory_mode(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not set memory_mode: {exc}")
+        raise failure(exc, "Could not set memory_mode: {}")
 
     logger.info("Set memory_mode=%s for agent %s", mode, agent_id)
     return APIResponse(
@@ -255,7 +256,7 @@ async def get_memory_mode(agent_id: str, auth: Principal = Depends(get_principal
             record = await result.single()
         mode = record["mode"] if record else settings.default_memory_mode
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not read memory_mode: {exc}")
+        raise failure(exc, "Could not read memory_mode: {}")
 
     return APIResponse(success=True, message=mode, data={"memory_mode": mode})
 
@@ -296,7 +297,7 @@ async def get_consolidation_config(agent_id: str, auth: Principal = Depends(get_
             interval_hours = int(record["interval_hours"])
             last = record["last_consolidated_at"]
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not read consolidation config: {exc}")
+        raise failure(exc, "Could not read consolidation config: {}")
 
     return APIResponse(
         success=True,
@@ -340,7 +341,7 @@ async def set_consolidation_config(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not set consolidation config: {exc}")
+        raise failure(exc, "Could not set consolidation config: {}")
 
     logger.info("Set consolidation_interval_hours=%d for agent %s", hours, agent_id)
     return APIResponse(
@@ -366,7 +367,7 @@ async def consolidate_now(agent_id: str, auth: Principal = Depends(get_principal
         worker = REMSleepWorker(graph._driver)
         report = await worker.consolidate_agent_now(agent_id)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Consolidation failed: {exc}")
+        raise failure(exc, "Consolidation failed: {}")
 
     return APIResponse(success=True, message="consolidation complete", data=report)
 
@@ -444,7 +445,7 @@ async def get_supersession(agent_id: str, auth: Principal = Depends(get_principa
             record = await result.single()
         supersede = bool(record["supersede"]) if record else bool(settings.default_supersession)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not read supersede: {exc}")
+        raise failure(exc, "Could not read supersede: {}")
 
     return APIResponse(success=True, message=str(supersede), data={"supersede": supersede})
 
@@ -482,7 +483,7 @@ async def set_supersession(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not set supersede: {exc}")
+        raise failure(exc, "Could not set supersede: {}")
 
     logger.info("Set supersede=%s for agent %s", body.supersede, agent_id)
     return APIResponse(
@@ -762,7 +763,7 @@ async def get_agent(agent_id: str, auth: Principal = Depends(get_principal)):
     try:
         agent = await _load_agent(agent_id)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
     if agent is None:
         raise HTTPException(status_code=404, detail=f"Agent '{agent_id}' not found")
@@ -798,7 +799,7 @@ async def update_agent(
     try:
         await _save_agent(existing)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
     # Sync clearance_level to Neo4j SystemAgent node
     try:

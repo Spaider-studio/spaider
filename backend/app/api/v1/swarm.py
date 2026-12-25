@@ -38,6 +38,7 @@ from app.core.authz import (
 from app.core.kv import get_kv
 from app.core.tickets import redeem_ticket
 from app.lib.litellm_retry import acompletion_with_retry
+from app.lib.outage import failure
 from app.models.requests import SwarmQueryRequest
 from app.models.responses import SwarmQueryResponse
 from app.services.graph_service import get_graph_service
@@ -499,7 +500,7 @@ async def _federated_deep_query(
         answer = await _synthesize_with_llm(query, context)
     except Exception as exc:
         logger.exception("Swarm federated synthesis failed: %s", exc)
-        raise HTTPException(status_code=500, detail=f"LLM synthesis failed: {exc}")
+        raise failure(exc, "LLM synthesis failed: {}")
 
     source_node_ids = list(
         {n.id for _, res in grounded for n in res.subgraph.nodes if n.id}
@@ -561,7 +562,7 @@ async def _broad_vector_scan(
         answer = await _synthesize_with_llm(query, context)
     except Exception as exc:
         logger.exception("Swarm LLM synthesis failed: %s", exc)
-        raise HTTPException(status_code=500, detail=f"LLM synthesis failed: {exc}")
+        raise failure(exc, "LLM synthesis failed: {}")
 
     source_node_ids = list({r["node_id"] for r in records if r.get("node_id")})
     agents_involved = list({r["agent_id"] for r in records if r.get("agent_id")})
