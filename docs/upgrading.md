@@ -40,6 +40,10 @@ If `uv tool upgrade` says that `spaider-cli` is pinned, or finds nothing new, ru
 
 At last, `spaider mcp install` brings your clients the current skill.
 
+## From 0.9 to 0.10
+
+Nothing to do. The Studio has new colors, and it is light or dark as your device is set. On a phone the menu is at the bottom, and what is not there is under **More**.
+
 ## From 0.8 to 0.9
 
 No data migration.
