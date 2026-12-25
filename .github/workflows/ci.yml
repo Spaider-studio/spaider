@@ -160,6 +160,12 @@ jobs:
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # About equally long. "rest" is everything that no other part names, so a new file is never left out.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [reviews, writing, recall, rest]
+    name: backend-tests (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v7
 
@@ -187,10 +193,21 @@ jobs:
           SPAIDER_TEST_NEO4J_PASSWORD: testpassword123
           SPAIDER_TEST_REDIS_URL: redis://localhost:16379/0
           SPAIDER_TEST_CLICKHOUSE_URL: http://localhost:18123
-        run: .venv/bin/python -m pytest tests/ -q --ignore=tests/eval -p no:cacheprovider --deselect tests/test_e2e_spaider.py
+        run: |
+          reviews="tests/core/test_reviews.py tests/core/test_retired_facts.py tests/core/test_review_page.py"
+          writing="tests/core/test_automatic_replacement.py tests/core/test_provenance.py tests/core/test_secret_guard.py tests/core/test_authz.py"
+          recall="tests/core/test_recall_quality.py tests/core/test_migrate_0_5.py tests/core/test_reworded_copies.py tests/core/test_retire_superseded.py tests/core/test_ordinary_notes.py tests/core/test_mcp_over_http.py"
+          case "${{ matrix.part }}" in
+            reviews) tests=$reviews ;;
+            recall) tests=$recall ;;
+            writing) tests=$writing ;;
+            rest) tests="tests/ --ignore=tests/eval --deselect tests/test_e2e_spaider.py $(printf -- ' --ignore=%s' $reviews $writing $recall)" ;;
+          esac
+          .venv/bin/python -m pytest $tests -q -p no:cacheprovider
 
       # ClickHouse returns times without a zone, which only shows where the server's own zone is not UTC.
       - name: Audit and analytics outside UTC
+        if: matrix.part == 'rest'
         working-directory: backend
         env:
           TZ: Europe/Berlin
@@ -313,7 +330,7 @@ jobs:
       fail-fast: false
       matrix:
         studio: [server, static]
-        part: [pages, journeys]
+        part: [pages, layout, studio, rest]
     name: browser-tests (${{ matrix.studio }}, ${{ matrix.part }})
     steps:
       - uses: actions/checkout@v7
@@ -340,11 +357,16 @@ jobs:
         run: docker compose -p spaider-test -f tests/docker-compose.test.yml up -d --wait neo4j redis
       - name: Browser tests
         run: |
-          if [ "${{ matrix.part }}" = pages ]; then
-            tests="e2e/matrix.spec.ts e2e/layout.spec.ts"
-          else
-            tests=$(cd frontend && ls e2e/*.spec.ts | grep -v 'matrix\|layout' | tr '\n' ' ')
-          fi
+          # As for the backend: "rest" is what no other part names.
+          pages="e2e/matrix.spec.ts"
+          layout="e2e/layout.spec.ts e2e/reviews.spec.ts e2e/smoke.spec.ts"
+          studio="e2e/studio.spec.ts e2e/feed.spec.ts"
+          case "${{ matrix.part }}" in
+            pages) tests=$pages ;;
+            layout) tests=$layout ;;
+            studio) tests=$studio ;;
+            rest) tests=$(cd frontend && ls e2e/*.spec.ts | grep -vxF "$(printf '%s\n' $pages $layout $studio)" | tr '\n' ' ') ;;
+          esac
           backend/.venv/bin/python backend/tests/rig/small.py ${{ matrix.studio == 'static' && '--static' || '' }} -- $tests
       - name: Keep what the failures looked like
         if: failure()
