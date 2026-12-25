@@ -22,6 +22,7 @@ A Studio in plain words that starts with what waits for you, and a memory that s
 
 - **An agent finds a note that uses other words.** Where nothing clearly fits, `spaider.recall` shows up to three statements that come close, and says that they may be about something else. In our own notes, the right one was often there, but not shown. The API still returns only what fits.
 - **`spaider doctor` warns before the disk is full.** Neo4j stops for good when it can no longer write.
+- **A test of whether the memory helps a coding agent,** with an honest result: not shown. 12 tasks, 108 runs. SpAIder solved one task more than the code alone, and a plain file with the same 63 notes did at least as well. See [benchmarks](docs/benchmarks.md#does-the-memory-help-a-coding-agent-not-shown).
 
 ### Changed
 
@@ -32,6 +33,7 @@ A Studio in plain words that starts with what waits for you, and a memory that s
 ### Fixed
 
 - **When something is away, SpAIder says what, and what to do.** A key that the model provider refuses, an account without credit, a model that is gone, a stopped database and a full disk used to be raw library errors with the status 500 or 422. They are one plain sentence with the status 503 now, in the API, the Studio and the agent tools.
+- **A question with a path in it gets an answer.** `backend/app/main.py` in a question could end in an error of the database.
 - **A good key is not called invalid while the database is away.**
 - **An account without credit is not asked again and again.** Writing could hang for more than a minute.
 - **Notes wait for a model that is gone.** Tidying up gave up on them after three tries, as if the note were the problem. They become facts once a working model is set.

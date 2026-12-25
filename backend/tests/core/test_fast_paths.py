@@ -153,6 +153,12 @@ async def test_a_hostile_query_string_is_harmless(auth_world):
     assert lucene_query("!!! ???") is None
 
 
+@pytest.mark.parametrize("question", ["backend/app/services/learning.py citations", 'AND OR "(* ~ :/ \\', "/", "why [this] fails?"])
+async def test_a_question_with_a_path_does_not_break_the_search(auth_world, question):
+    kb = await auth_world.create_kb()
+    assert await get_graph_service().search_nodes(question, kb["id"]) == []
+
+
 async def test_mcp_remember_and_recall(auth_world, openai_stub):
     from app.api.v1 import mcp_server
     from app.core.authz import resolve_token

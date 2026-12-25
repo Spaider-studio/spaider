@@ -9,7 +9,6 @@ import json
 import logging
 import os
 import random
-import re
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -19,7 +18,7 @@ from neo4j.exceptions import Neo4jError, TransientError
 
 from app.config import settings
 from app.core.authorship import Origin
-from app.core.fulltext import scoped
+from app.core.fulltext import scoped, terms
 from app.core.schema import FOUNDATION_SCHEMA
 from app.core.temporal import edge_visible, node_visible, text_at, to_utc_iso
 from app.core.vector_index import window_was_full
@@ -1081,11 +1080,11 @@ class GraphService:
                 records = await result.data()
             return [self._record_to_node(rec) for rec in records]
 
-        # Build a Lucene prefix query so partial terms like "alic" match "Alice".
-        # Special Lucene characters are not escaped here because user input goes
-        # through a controlled API (not a public search bar), and Neo4j's FTS
-        # parser is lenient.  Trailing * enables prefix matching.
-        ft_query = f"{query}*"
+        # The trailing * lets partial terms like "alic" match "Alice".
+        words = terms(query)
+        if not words:
+            return []
+        ft_query = f"{' '.join(words)}*"
 
         async with self._driver.session() as session:
             result = await session.run(
@@ -1149,10 +1148,10 @@ class GraphService:
 
     @staticmethod
     def _fuzzy_query(label: str) -> Optional[str]:
-        terms = [term.lower() for term in re.sub(r'[+\-&|!(){}\[\]^"~*?:\\/]', " ", label).split() if term]
-        if not terms:
+        words = terms(label)
+        if not words:
             return None
-        clauses = [f"{term}~0.8" if len(term) > 3 else term for term in terms[:8]]
+        clauses = [f"{word}~0.8" if len(word) > 3 else word for word in words[:8]]
         joined = " AND ".join(clauses)
         return f"label:({joined}) OR aliases_text:({joined})"
 

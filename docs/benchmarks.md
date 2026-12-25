@@ -40,6 +40,24 @@ So on a private knowledge base of any real size, SpAIder is both **more accurate
 
 → Full results: **[benchmarks/reports/COMPARISON.md](../benchmarks/reports/COMPARISON.md)** · per-corpus [HotpotQA](../benchmarks/reports/scorecard_hotpotqa.md) / [AcmeAI](../benchmarks/reports/scorecard_acmeai.md) · token economics + methodology: **[docs/token-economics.md](token-economics.md)** · reproduce with `make bench-scorecard`.
 
+### Does the memory help a coding agent? Not shown
+
+December 2026, SpAIder 0.9. We gave the same agent (Claude Sonnet 5.6 in Claude Code) 12 small tasks from our own history, each in three ways and three times: 108 runs. The rules were written down before the first run. A task counts as solved if at least 2 of 3 runs pass a check that the agent cannot see.
+
+| What the agent has | Tasks solved | Runs passed | With our wrong checks corrected |
+|---|---|---|---|
+| Only the code | 10 of 12 | 31 of 36 | 11 of 12, 34 of 36 |
+| The code and 63 notes in one file | 12 of 12 | 34 of 36 | 12 of 12, 36 of 36 |
+| The code and the same notes in SpAIder | 11 of 12 | 33 of 36 | 12 of 12, 35 of 36 |
+
+- **Against only the code:** SpAIder solved one task more and lost none. Our rule asked for six more, so this does not show that it helps.
+- **Against a plain file:** no better. With 63 notes, a file that the agent reads as a whole does the same job.
+- **Time and tokens:** no clear difference either. The median run took 1.1 minutes with only the code, 0.9 with the file and 1.2 with SpAIder.
+- **Why so little:** the agent solved nearly everything from the code alone. Only one task really needed a note: how small models write their sources. Without notes 1 of 3 runs got it right, with the file 3, with SpAIder 2. In the third, the search did not find the note.
+- **Our wrong checks:** two checks refused a right fix that was made in another way than ours, in seven runs. We found that after counting, so both numbers are here. The verdict is the same.
+
+**Not tested:** more notes than fit into one file, several agents or people with one memory, notes that are outdated or contradict each other, and other projects than our own. We chose the tasks and wrote the notes ourselves.
+
 ### Continual learning: does it forget?
 
 Memory systems are sold on ingest and recall, but nobody reports what happens to *earlier* knowledge as *new* knowledge arrives. SpAIder ships a reproducible **continual-learning benchmark** that measures exactly that: ingest a task, then re-probe earlier tasks to quantify **forgetting** (accuracy lost on old knowledge) and **knowledge transfer** (whether earlier learning helps later tasks). To our knowledge, no other memory system publishes this.

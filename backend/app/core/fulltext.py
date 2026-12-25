@@ -5,11 +5,19 @@ busy neighbour, leaving a small KB with nothing after filtering.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
+
+_SPECIAL = re.compile(r'[+\-&|!(){}\[\]^"~*?:\\/]')
 
 
 def _quoted(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def terms(text: str) -> list[str]:
+    """The words of a text, safe to put into a Lucene query. Lowercase, so AND, OR and NOT are words too."""
+    return _SPECIAL.sub(" ", text).lower().split()
 
 
 def scoped(search: str, kbs: Iterable[str]) -> str:
