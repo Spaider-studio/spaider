@@ -283,7 +283,7 @@ export default function IngestPanel({ agentId }: Props) {
             />
           </div>
           <input
-            className="w-full bg-ink/5 border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main/50 transition-colors"
+            className="w-full bg-ink/5 border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
             placeholder="Source label (optional)"
             value={source}
             onChange={(e) => setSource(e.target.value)}
@@ -438,7 +438,7 @@ export default function IngestPanel({ agentId }: Props) {
       {tab === "url" && (
         <div className="flex flex-col gap-2">
           <textarea
-            className="w-full bg-ink/5 border border-line rounded-lg px-3 py-2 text-sm text-quiet placeholder-quiet focus:outline-none focus:border-main/50 resize-none font-mono min-h-[80px] transition-colors"
+            className="w-full bg-ink/5 border border-line rounded-lg px-3 py-2 text-sm text-quiet placeholder-quiet focus:outline-none focus:border-main resize-none font-mono min-h-[80px] transition-colors"
             placeholder={"https://example.com/article\nhttps://docs.site.com/page"}
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}

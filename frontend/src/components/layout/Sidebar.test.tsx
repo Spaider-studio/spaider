@@ -148,10 +148,24 @@ describe("Sidebar on a phone", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(document.activeElement).toBe(more);
 
     fireEvent.click(more);
     fireEvent.click(screen.getByRole("link", { name: "Settings" }));
     expect(more.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("Sidebar without a server", () => {
+  it("says so on a phone, also while the menu is closed", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    try {
+      render(<Sidebar />);
+      expect(await screen.findByRole("button", { name: /More.*API Offline/ })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

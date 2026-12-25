@@ -92,7 +92,7 @@ export default function WorkflowSelector({
             placeholder="Search the loaded entries…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 bg-ground border border-line rounded-lg text-xs text-ink placeholder-quiet focus:outline-none focus:border-main/50 transition-colors"
+            className="w-full pl-8 pr-3 py-1.5 bg-ground border border-line rounded-lg text-xs text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
           />
         </div>
       </div>

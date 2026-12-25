@@ -32,7 +32,7 @@ const LEVEL_LABEL_COLOR: Record<ClearanceLevel, string> = {
 const LEVEL_DOT: Record<ClearanceLevel, string> = {
   1: "bg-quiet",
   2: "bg-quiet",
-  3: "bg-mark",
+  3: "bg-warn",
   4: "bg-warn",
   5: "bg-no",
 };
@@ -87,7 +87,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
         <h2 className="text-sm font-semibold text-ink">New knowledge base</h2>
         <button
           onClick={onClose}
-          className="text-quiet hover:text-quiet transition-colors"
+          className="text-quiet hover:text-ink transition-colors"
           aria-label="Close registration form"
         >
           <X className="w-4 h-4" />
@@ -105,7 +105,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="for example, shop-website"
-            className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main/50 transition-colors"
+            className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
             required
             autoFocus
           />
@@ -119,7 +119,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Optional description"
-            className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main/50 transition-colors"
+            className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
           />
         </div>
 

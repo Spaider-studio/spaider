@@ -83,12 +83,10 @@ test("the Studio follows the device from light to dark, and so does the graph", 
   await page.goto("/studio");
   await page.getByRole("button", { name: "2D" }).click();
   await expect(page.getByTestId("graph-names")).toHaveAttribute("data-settled", "true", { timeout: 30_000 });
-  // The first pixel of the canvas, where no node is.
   const colors = () =>
     page.evaluate(() => {
-      const canvas = document.querySelector("canvas")!;
-      const [r, g, b] = canvas.getContext("2d")!.getImageData(canvas.width - 2, 120, 1, 1).data;
-      return { page: getComputedStyle(document.body).backgroundColor, graph: `rgb(${r}, ${g}, ${b})` };
+      const under = (element: Element) => getComputedStyle(element).backgroundColor;
+      return { page: under(document.body), graph: under(document.querySelector("canvas")!) };
     });
   const light = await colors();
   expect(light.graph).toBe(light.page);

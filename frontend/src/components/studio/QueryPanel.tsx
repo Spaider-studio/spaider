@@ -23,7 +23,7 @@ function avgStrength(nodeId: string, edges: GraphEdge[]): number {
 function StrengthBar({ value }: { value: number }) {
   const pct = Math.min(100, ((value - 0.1) / (2.0 - 0.1)) * 100);
   const color =
-    value >= 1.5 ? "var(--yes)" : value >= 1.0 ? "var(--main)" : "var(--quiet)";
+    value >= 1.5 ? "var(--warn)" : value >= 1.0 ? "var(--main)" : "var(--quiet)";
   return (
     <div className="flex items-center gap-1.5 flex-1 min-w-0">
       <div className="flex-1 h-1 bg-raised rounded-full overflow-hidden">
@@ -269,7 +269,7 @@ export default function QueryPanel() {
               onClick={() => setTopKIndex(i)}
               disabled={loading}
               className={`text-[9px] transition-colors disabled:opacity-40 ${
-                topKIndex === i ? "text-main" : "text-quiet hover:text-quiet"
+                topKIndex === i ? "text-main" : "text-quiet hover:text-ink"
               }`}
             >
               {step.label}
@@ -285,7 +285,7 @@ export default function QueryPanel() {
           <span>{highlightedIds.size} things highlighted</span>
           <button
             onClick={clearHighlights}
-            className="ml-auto flex items-center gap-1 text-quiet hover:text-quiet transition-colors"
+            className="ml-auto flex items-center gap-1 text-quiet hover:text-ink transition-colors"
           >
             <X className="w-3 h-3" /> Clear
           </button>
@@ -387,7 +387,7 @@ export default function QueryPanel() {
                   normal
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-block w-2 h-0.5 bg-main rounded" />
+                  <span className="inline-block w-2 h-0.5 bg-warn rounded" />
                   strong ★
                 </span>
               </div>

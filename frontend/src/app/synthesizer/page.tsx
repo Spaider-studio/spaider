@@ -214,7 +214,7 @@ export default function SynthesizerPage() {
                   <select id="synth-field-1"
                     value={config.agent_id}
                     onChange={(e) => setConfig((c) => ({ ...c, agent_id: e.target.value }))}
-                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main/50 transition-colors"
+                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main transition-colors"
                     required
                   >
                     <option value="">Choose a knowledge base…</option>
@@ -232,7 +232,7 @@ export default function SynthesizerPage() {
                   <select id="synth-field-2"
                     value={config.output_format}
                     onChange={(e) => setConfig((c) => ({ ...c, output_format: e.target.value }))}
-                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main/50 transition-colors"
+                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main transition-colors"
                   >
                     {OUTPUT_FORMATS.map((format) => (
                       <option key={format.id} value={format.id}>
@@ -350,7 +350,7 @@ export default function SynthesizerPage() {
                   <select id="synth-field-6"
                     value={agenticAgentId}
                     onChange={(e) => setAgenticAgentId(e.target.value)}
-                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main/30 transition-colors"
+                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main transition-colors"
                   >
                     <option value="">{everything ? "All knowledge bases" : "Choose a knowledge base…"}</option>
                     {agents.map((a) => (
@@ -400,7 +400,7 @@ export default function SynthesizerPage() {
               <button
                 onClick={handleGenerateAgentic}
                 disabled={agenticLoading || (!everything && !agenticAgentId)}
-                className="w-full flex items-center justify-center gap-2 py-2.5 bg-main/15 hover:bg-main/30 border border-main/30 hover:border-main/50 text-main hover:text-main text-sm font-medium rounded-lg transition-all disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 py-2.5 bg-main/15 hover:bg-main/10 border border-main/30 hover:border-main/50 text-main hover:text-main-strong text-sm font-medium rounded-lg transition-all disabled:opacity-50"
               >
                 {agenticLoading ? (
                   <>
@@ -458,7 +458,7 @@ export default function SynthesizerPage() {
                   <select id="synth-field-9"
                     value={exportFormat}
                     onChange={(e) => setExportFormat(e.target.value as "chatml" | "dpo")}
-                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main/30 transition-colors"
+                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main transition-colors"
                   >
                     <option value="chatml">ChatML — SFT</option>
                     <option value="dpo">DPO — preference pairs</option>
@@ -473,7 +473,7 @@ export default function SynthesizerPage() {
                   <select id="synth-field-10"
                     value={exportAgentId}
                     onChange={(e) => setExportAgentId(e.target.value)}
-                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main/30 transition-colors"
+                    className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-main transition-colors"
                   >
                     {/* DPO traverses one agent's usage signal — no multiverse export */}
                     {exportFormat === "chatml" && everything && (
@@ -493,7 +493,7 @@ export default function SynthesizerPage() {
                 <button
                   onClick={handleExportTrainingData}
                   disabled={exporting || ((exportFormat === "dpo" || !everything) && !exportAgentId)}
-                  className="flex items-center gap-2 px-5 py-2 bg-main/15 hover:bg-main/15 border border-main/30 hover:border-main/50 text-main hover:text-main text-sm font-medium rounded-lg transition-all disabled:opacity-50 whitespace-nowrap"
+                  className="flex items-center gap-2 px-5 py-2 bg-main/15 hover:bg-main/15 border border-main/30 hover:border-main/50 text-main hover:text-main-strong text-sm font-medium rounded-lg transition-all disabled:opacity-50 whitespace-nowrap"
                 >
                   {exporting ? (
                     <>

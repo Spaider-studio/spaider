@@ -72,7 +72,7 @@ export default function ReplayTimeline({
                 className={cn(
                   "relative flex items-start gap-3 text-left pl-0 pr-3 py-2 rounded-lg transition-all group",
                   active
-                    ? "bg-ink/3"
+                    ? "bg-ink/10"
                     : "hover:bg-ink/3"
                 )}
               >

@@ -100,7 +100,7 @@ export default function SwarmDashboard() {
           className={cn(
             "w-full resize-none rounded-lg px-3 py-2 text-xs text-ink",
             "placeholder:text-quiet bg-ink/5 border border-line",
-            "focus:outline-none focus:border-main/50 focus:ring-1 focus:ring-main/15",
+            "focus:outline-none focus:border-main focus:ring-1 focus:ring-main/15",
             "transition-colors"
           )}
         />

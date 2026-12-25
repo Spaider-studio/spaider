@@ -193,7 +193,7 @@ export default function NeuralMultiverse() {
 
         {/* Error banner */}
         {error && !loading && (
-          <div role="alert" className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-no/10 border border-no/30 text-no text-xs px-4 py-2 rounded-lg ">
+          <div role="alert" className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-card border border-no/30 text-no text-xs px-4 py-2 rounded-lg">
             {error}
           </div>
         )}

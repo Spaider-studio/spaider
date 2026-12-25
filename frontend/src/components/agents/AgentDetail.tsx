@@ -57,7 +57,7 @@ function ImportResultBanner({ result, onDismiss }: ImportResultBannerProps) {
         </span>
         <button
           onClick={onDismiss}
-          className="text-quiet hover:text-quiet transition-colors text-[10px]"
+          className="text-quiet hover:text-ink transition-colors text-[10px]"
         >
           dismiss
         </button>
@@ -108,7 +108,7 @@ function ImportResultBanner({ result, onDismiss }: ImportResultBannerProps) {
             </code>
             <button
               onClick={copyKey}
-              className="flex-shrink-0 p-1 text-quiet hover:text-quiet transition-colors"
+              className="flex-shrink-0 p-1 text-quiet hover:text-ink transition-colors"
               title="Copy new API key"
             >
               {keyCopied ? (
@@ -261,7 +261,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
                   {includeEmbeddings && (
                     <svg
                       viewBox="0 0 10 10"
-                      className="w-2 h-2 text-ink"
+                      className="w-2 h-2 text-on"
                       fill="none"
                       stroke="currentColor"
                       strokeWidth={2}

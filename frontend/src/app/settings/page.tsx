@@ -126,7 +126,7 @@ export default function SettingsPage() {
                 href="https://github.com/Spaider-studio/spaider"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-4 flex items-center gap-2 text-xs text-main hover:text-main transition-colors"
+                className="mt-4 flex items-center gap-2 text-xs text-main hover:text-main-strong transition-colors"
               >
                 View documentation <ExternalLink className="w-3 h-3" />
               </a>
@@ -160,7 +160,7 @@ export default function SettingsPage() {
                   <button
                     onClick={loadAgents}
                     disabled={loadingAgents}
-                    className="flex items-center gap-1.5 text-xs text-quiet hover:text-quiet transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 text-xs text-quiet hover:text-ink transition-colors disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${loadingAgents ? "animate-spin" : ""}`} />
                     Refresh

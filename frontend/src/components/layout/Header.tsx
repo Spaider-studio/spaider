@@ -71,7 +71,7 @@ export default function Header() {
               aria-label="Knowledge base"
               value={agentId ?? ""}
               onChange={(e) => setAgentId(e.target.value || null)}
-              className="max-w-32 truncate bg-raised border border-line text-ink text-xs sm:max-w-64 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-main/50"
+              className="max-w-32 truncate bg-raised border border-line text-ink text-xs sm:max-w-64 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-main"
             >
               <option value="">All knowledge bases</option>
               {agents.map((a) => (
@@ -91,7 +91,7 @@ export default function Header() {
         {/* Search / Command palette trigger */}
         <button
           onClick={() => setCmdOpen(true)}
-          className="hidden md:flex items-center gap-2 bg-raised hover:bg-line border border-line rounded-lg px-3 py-1.5 text-xs text-quiet hover:text-quiet transition-colors"
+          className="hidden md:flex items-center gap-2 bg-raised hover:bg-line border border-line rounded-lg px-3 py-1.5 text-xs text-quiet hover:text-ink transition-colors"
         >
           <Search className="w-3.5 h-3.5" />
           <span>Search</span>

@@ -32,12 +32,12 @@ const VARIANT_STYLES: Record<
   destructive: {
     iconBg: "bg-no/10",
     iconColor: "text-no",
-    confirmBtn: "bg-no hover:bg-no text-on",
+    confirmBtn: "bg-no text-on hover:opacity-90",
   },
   warning: {
     iconBg: "bg-warn/10",
     iconColor: "text-warn",
-    confirmBtn: "bg-warn hover:bg-warn text-on",
+    confirmBtn: "bg-warn text-on hover:opacity-90",
   },
 };
 
@@ -83,7 +83,7 @@ export default function ConfirmDialog({
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <button aria-label="Close" className="text-quiet hover:text-quiet transition-colors">
+              <button aria-label="Close" className="text-quiet hover:text-ink transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </Dialog.Close>

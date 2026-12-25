@@ -66,7 +66,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               {t.message}
             </ToastPrimitive.Description>
             <ToastPrimitive.Close asChild>
-              <button className="text-quiet hover:text-quiet transition-colors">
+              <button className="text-quiet hover:text-ink transition-colors">
                 <X className="w-3.5 h-3.5" />
               </button>
             </ToastPrimitive.Close>

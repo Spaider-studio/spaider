@@ -44,6 +44,17 @@ it.each([["light", names(light)], ["dark", names(dark)]])("can be read in %s", (
   expect(unreadable).toEqual([]);
 });
 
+const mix = (a: string, b: string, part: number) =>
+  `#${[1, 3, 5].map((at) => Math.round(parseInt(a.slice(at, at + 2), 16) * part + parseInt(b.slice(at, at + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
+
+it.each([["light", names(light)], ["dark", names(dark)]])("can be read on a wash of itself in %s", (_, look) => {
+  for (const text of ["main", "yes", "no", "warn", "quiet"]) {
+    for (const under of ["ground", "card"]) {
+      expect(contrast(look[text], mix(look[text], look[under], 0.1)), `${text} on ${under}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
 it("looks a name up for a canvas", () => {
   document.documentElement.style.setProperty("--main", "#22666A");
   expect(paint("var(--main)")).toBe("#22666A");

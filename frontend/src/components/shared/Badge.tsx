@@ -16,13 +16,12 @@ export default function Badge({ type, className, small }: Props) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full font-medium",
+        "inline-flex items-center rounded-full font-medium text-ink",
         small ? "px-1.5 py-0.5 text-xs" : "px-2.5 py-0.5 text-xs",
         className
       )}
       style={{
         backgroundColor: wash(color, 13),
-        color,
         border: `1px solid ${wash(color, 27)}`,
       }}
     >

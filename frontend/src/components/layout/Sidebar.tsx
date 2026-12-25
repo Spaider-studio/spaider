@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, LogOut, SlidersHorizontal, Wifi, WifiOff } from "lucide-react";
@@ -97,6 +97,57 @@ function Item({ place, expanded, count = 0 }: { place: Place; expanded: boolean;
   );
 }
 
+/** Whether the server answers. `null` until the first answer. */
+function Connection({ connected, expanded }: { connected: boolean | null; expanded: boolean }) {
+  return (
+    <div
+      className={cn(
+        "px-3 py-3 border-t border-side-ink/15 flex items-center gap-2",
+        !expanded && "justify-center"
+      )}
+      title={
+        connected === null
+          ? "Checking connection..."
+          : connected
+          ? "API Connected"
+          : "API Offline"
+      }
+    >
+      <div className="relative flex-shrink-0">
+        <div
+          className={cn(
+            "w-2 h-2 rounded-full",
+            connected === null
+              ? "bg-quiet"
+              : connected
+              ? "bg-yes"
+              : "bg-no"
+          )}
+        />
+        {connected === true && (
+          <div className="absolute inset-0 w-2 h-2 rounded-full bg-yes animate-ping opacity-60" />
+        )}
+      </div>
+      {expanded && (
+        <>
+          <span className="text-xs text-side-quiet flex-1">
+            {connected === null
+              ? "Checking..."
+              : connected
+              ? "API Connected"
+              : "API Offline"}
+          </span>
+          {connected ? (
+            <Wifi className="w-3.5 h-3.5 text-yes" />
+          ) : (
+            <WifiOff className="w-3.5 h-3.5 text-no" />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 const TAB = "flex min-h-12 items-center justify-center gap-1.5 rounded-md text-sm";
 const tabLook = (active: boolean) => (active ? "bg-side-sel font-bold text-side-ink" : "text-side-quiet");
 
@@ -113,23 +164,49 @@ function Tab({ place, count = 0 }: { place: Place; count?: number }) {
 const ON_THE_BAR = ["Reviews", "Memory", "Activity"];
 
 /** On a phone the menu is a bar at the bottom, and everything else is behind "More". */
-function Bar({ places, waiting }: { places: Place[]; waiting: number }) {
+function Bar({ places, waiting, connected }: { places: Place[]; waiting: number; connected: boolean | null }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
   const rest = places.filter((place) => !ON_THE_BAR.includes(place.label));
 
   useEffect(() => {
     if (!open) return;
-    const close = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      more.current?.focus();
+    };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [open]);
 
   return (
     <div className="relative z-40 flex-shrink-0 bg-side pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Menu" className="relative z-10 grid grid-cols-4 gap-1 bg-side p-2">
+        {places
+          .filter((place) => ON_THE_BAR.includes(place.label))
+          .map((place) => (
+            <Tab key={place.label} place={place} count={place.label === "Reviews" ? waiting : 0} />
+          ))}
+        <button
+          ref={more}
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-controls={open ? "more" : undefined}
+          className={cn(TAB, tabLook(open || rest.some((place) => isIn(place, pathname))))}
+        >
+          More
+          {connected === false && (
+            <span className="h-2 w-2 rounded-full bg-no">
+              <span className="sr-only">, API Offline</span>
+            </span>
+          )}
+        </button>
+      </nav>
       {open && (
         <>
-          <button aria-label="Close the menu" onClick={() => setOpen(false)} className="fixed inset-0 bg-veil/60" />
+          <div aria-hidden onClick={() => setOpen(false)} className="fixed inset-0 bg-veil/60" />
           <div id="more" className="absolute inset-x-0 bottom-full max-h-[70dvh] overflow-y-auto rounded-t-xl bg-side p-3">
             <nav aria-label="More" onClick={() => setOpen(false)} className="flex flex-col gap-1 pb-3">
               {rest.map((place) => (
@@ -137,24 +214,10 @@ function Bar({ places, waiting }: { places: Place[]; waiting: number }) {
               ))}
             </nav>
             <Account expanded />
+            <Connection connected={connected} expanded />
           </div>
         </>
       )}
-      <nav aria-label="Menu" className="relative grid grid-cols-4 gap-1 bg-side p-2">
-        {places
-          .filter((place) => ON_THE_BAR.includes(place.label))
-          .map((place) => (
-            <Tab key={place.label} place={place} count={place.label === "Reviews" ? waiting : 0} />
-          ))}
-        <button
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          aria-controls="more"
-          className={cn(TAB, tabLook(open || rest.some((place) => isIn(place, pathname))))}
-        >
-          More
-        </button>
-      </nav>
     </div>
   );
 }
@@ -189,7 +252,7 @@ export default function Sidebar() {
   }, []);
 
   const advanced = ADVANCED.filter((place) => !place.needs || overview);
-  if (narrow) return <Bar places={[...PLACES, ...advanced]} waiting={waiting} />;
+  if (narrow) return <Bar places={[...PLACES, ...advanced]} waiting={waiting} connected={connected} />;
 
   return (
     <aside
@@ -240,52 +303,7 @@ export default function Sidebar() {
 
       <Account expanded={expanded} />
 
-      {/* Connection status */}
-      <div
-        className={cn(
-          "px-3 py-3 border-t border-side-ink/15 flex items-center gap-2",
-          !expanded && "justify-center"
-        )}
-        title={
-          connected === null
-            ? "Checking connection..."
-            : connected
-            ? "API Connected"
-            : "API Offline"
-        }
-      >
-        <div className="relative flex-shrink-0">
-          <div
-            className={cn(
-              "w-2 h-2 rounded-full",
-              connected === null
-                ? "bg-quiet"
-                : connected
-                ? "bg-yes"
-                : "bg-no"
-            )}
-          />
-          {connected === true && (
-            <div className="absolute inset-0 w-2 h-2 rounded-full bg-yes animate-ping opacity-60" />
-          )}
-        </div>
-        {expanded && (
-          <>
-            <span className="text-xs text-side-quiet flex-1">
-              {connected === null
-                ? "Checking..."
-                : connected
-                ? "API Connected"
-                : "API Offline"}
-            </span>
-            {connected ? (
-              <Wifi className="w-3.5 h-3.5 text-yes" />
-            ) : (
-              <WifiOff className="w-3.5 h-3.5 text-no" />
-            )}
-          </>
-        )}
-      </div>
+      <Connection connected={connected} expanded={expanded} />
 
       {/* Collapse toggle */}
       <button

@@ -80,7 +80,7 @@ export default function SupersessionToggle({
           className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 ${
             ready && !on
               ? "bg-line text-ink"
-              : "text-quiet hover:text-quiet"
+              : "text-quiet hover:text-ink"
           }`}
         >
           Keep both
@@ -92,7 +92,7 @@ export default function SupersessionToggle({
           className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 ${
             on
               ? "bg-warn text-on"
-              : "text-quiet hover:text-quiet"
+              : "text-quiet hover:text-ink"
           }`}
         >
           {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : null}

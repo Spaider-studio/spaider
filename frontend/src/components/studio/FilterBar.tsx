@@ -54,7 +54,7 @@ export default function FilterBar({
         {isFiltering(filters) && (
           <button
             onClick={() => onChange(NO_FILTERS)}
-            className="text-xs text-quiet hover:text-quiet flex items-center gap-1 transition-colors"
+            className="text-xs text-quiet hover:text-ink flex items-center gap-1 transition-colors"
           >
             <X className="w-3 h-3" />
             Reset
@@ -82,8 +82,7 @@ export default function FilterBar({
               className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs transition-all"
               style={{
                 backgroundColor: active ? wash(color, 13) : "transparent",
-                color: active ? color : "var(--quiet)",
-                // Some types are grey when they are shown, too.
+                color: active ? "var(--ink)" : "var(--quiet)",
                 textDecoration: active ? undefined : "line-through",
                 border: `1px solid ${active ? wash(color, 27) : "var(--line)"}`,
               }}

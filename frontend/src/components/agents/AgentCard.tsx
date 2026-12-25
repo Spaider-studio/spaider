@@ -49,7 +49,7 @@ function getClearanceStyle(level: ClearanceLevel): BadgeStyle {
       return {
         container: "bg-warn/10 text-warn border-warn/15",
         icon:      "text-warn",
-        dot:       "bg-mark",
+        dot:       "bg-warn",
       };
     case 4:
     case 5:
@@ -164,7 +164,7 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
                 <code className="truncate text-[11px] text-quiet font-mono">{agent.id}</code>
                 <button
                   onClick={copyId}
-                  className="text-quiet hover:text-quiet transition-colors"
+                  className="text-quiet hover:text-ink transition-colors"
                   title="Copy the ID"
                 >
                   {copiedId ? (
@@ -183,7 +183,7 @@ export default function AgentCard({ agent, onDelete, onRotate }: Props) {
                   </code>
                   <button
                     onClick={copyKey}
-                    className="text-quiet hover:text-quiet transition-colors"
+                    className="text-quiet hover:text-ink transition-colors"
                     title="Copy API key"
                   >
                     {copiedKey ? (

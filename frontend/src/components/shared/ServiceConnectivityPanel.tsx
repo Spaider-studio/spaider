@@ -169,7 +169,7 @@ export default function ServiceConnectivityPanel() {
         <button
           onClick={runCheck}
           disabled={checking}
-          className="flex items-center gap-1.5 text-xs text-quiet hover:text-quiet transition-colors disabled:opacity-50"
+          className="flex items-center gap-1.5 text-xs text-quiet hover:text-ink transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-3 h-3 ${checking ? "animate-spin" : ""}`} />
           Refresh

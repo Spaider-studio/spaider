@@ -82,7 +82,7 @@ export default function MemoryModeToggle({
           className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 ${
             ready && !isOn
               ? "bg-line text-ink"
-              : "text-quiet hover:text-quiet"
+              : "text-quiet hover:text-ink"
           }`}
         >
           Off
@@ -94,7 +94,7 @@ export default function MemoryModeToggle({
           className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 ${
             isOn
               ? "bg-main text-on"
-              : "text-quiet hover:text-quiet"
+              : "text-quiet hover:text-ink"
           }`}
         >
           {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : null}

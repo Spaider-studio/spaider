@@ -348,13 +348,13 @@ export default function StudioPage() {
           {agentId === null && " Choose a knowledge base at the top."}
         </p>
       ) : filteredOut ? (
-        <button onClick={() => setFilters(NO_FILTERS)} className="text-main hover:text-main text-xs underline">
+        <button onClick={() => setFilters(NO_FILTERS)} className="text-main hover:text-main-strong text-xs underline">
           Show everything
         </button>
       ) : agentId === null && agents.length === 0 ? (
         <p className="text-quiet text-xs">
           There is no knowledge base yet.{" "}
-          <a href="/agents" className="text-main hover:text-main underline underline-offset-2">
+          <a href="/agents" className="text-main hover:text-main-strong underline underline-offset-2">
             Create the first one
           </a>
         </p>
@@ -363,7 +363,7 @@ export default function StudioPage() {
           {agentId === null
             ? "Choose a knowledge base to add something."
             : "Add a text in the left panel, or let your agent write."}{" "}
-          <Link href="/start" className="text-main hover:text-main underline underline-offset-2">
+          <Link href="/start" className="text-main hover:text-main-strong underline underline-offset-2">
             First steps
           </Link>
         </p>
