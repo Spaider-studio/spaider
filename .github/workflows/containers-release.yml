@@ -39,9 +39,9 @@ permissions:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
-    # Generous because the arm64 leg builds under QEMU emulation, which is
-    # several× slower than native amd64 (esp. any deps that compile from source).
-    timeout-minutes: 90
+    # The arm64 leg installs Python packages under QEMU emulation, which takes a few minutes.
+    # A build that needs longer than this hangs. Run the failed job again then.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

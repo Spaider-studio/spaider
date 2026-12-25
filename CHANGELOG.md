@@ -11,6 +11,14 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Changed
+
+- **The image `spaider-frontend` is smaller,** 24 MB of the Studio instead of 61: it no longer holds a library for pictures that the Studio does not have.
+
+### Fixed
+
+- **Building the images:** npm no longer runs on an emulated processor, where it sometimes never ended. Building `spaider-frontend` yourself needs BuildKit now, which Docker uses by default.
+
 ## [0.9.0] - 2026-12-25
 
 A Studio in plain words that starts with what waits for you, and a memory that says what is wrong when something is away.

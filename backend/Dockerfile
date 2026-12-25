@@ -1,6 +1,7 @@
 # The Studio as plain files. The API serves them on its own address. The build needs a second context:
 #   docker build --build-context frontend=./frontend ./backend
-FROM node:24-alpine AS studio
+# The files are the same for every processor. Building them on an emulated one took minutes, or never ended.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS studio
 WORKDIR /studio
 COPY --from=frontend package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
