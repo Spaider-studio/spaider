@@ -213,7 +213,7 @@ export default function StudioPage() {
     selectedNode, setSelectedNode,
     highlightedIds, isLoading,
     agentId, setAgentId,
-    agents, loadAgents,
+    agents, agentsLoaded, loadAgents,
     viewMode, setViewMode,
     isTruncated, serverNodeCount, error,
   } = useGraph();
@@ -326,6 +326,8 @@ export default function StudioPage() {
   // On a phone there is room for the panel or for the picture. Asking comes first.
   const narrow = useNarrow();
   const [panelOpen, setPanelOpen] = useState(true);
+  // Ask every knowledge base the person can open, not only the chosen one.
+  const [everywhere, setEverywhere] = useState(false);
 
   // The panels lie over the graph. It is fitted into what is left, and again when something else is shown.
   const covered = useMemo(
@@ -333,6 +335,44 @@ export default function StudioPage() {
     [detailOpen, isTruncated, showClusters, panelOpen, narrow]
   );
   const shown = [agentId, showClusters, filters.search, ...filters.hiddenTypes].join("|");
+
+  const whyEmpty = (
+    <>
+      <p className="text-white/50 text-sm mb-1 font-medium">
+        {error ? "The memory could not be loaded" : filteredOut ? "Nothing matches the filters" : "Nothing here yet"}
+      </p>
+      {error ? (
+        <p role="alert" className="text-white/55 text-xs">
+          {error}
+          {agentId === null && " Choose a knowledge base at the top."}
+        </p>
+      ) : filteredOut ? (
+        <button onClick={() => setFilters(NO_FILTERS)} className="text-cyan-400 hover:text-cyan-300 text-xs underline">
+          Show everything
+        </button>
+      ) : agentId === null && agents.length === 0 ? (
+        <p className="text-white/55 text-xs">
+          There is no knowledge base yet.{" "}
+          <a href="/agents" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+            Create the first one
+          </a>
+        </p>
+      ) : (
+        <p className="text-white/55 text-xs">
+          {agentId === null
+            ? "Choose a knowledge base to add something."
+            : "Add a text in the left panel, or let your agent write."}{" "}
+          <Link href="/start" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+            First steps
+          </Link>
+        </p>
+      )}
+    </>
+  );
+  // With nothing to ask or no way to load it, saying so comes first, also where the panel covers the picture.
+  const noneYet = agentsLoaded && agents.length === 0;
+  const stuck = displayNodes.length === 0 && !isLoading && (error !== null || noneYet);
+  const askAll = agentId === null ? overview === true : everywhere && agents.length > 1;
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#050508]">
@@ -354,35 +394,7 @@ export default function StudioPage() {
                       <line x1="4.9" y1="4.9" x2="19.1" y2="19.1" /><line x1="19.1" y1="4.9" x2="4.9" y2="19.1" />
                     </svg>
                   </div>
-                  <p className="text-white/50 text-sm mb-1 font-medium">
-                    {error ? "The memory could not be loaded" : filteredOut ? "Nothing matches the filters" : "Nothing here yet"}
-                  </p>
-                  {error ? (
-                    <p role="alert" className="text-white/55 text-xs">
-                      {error}
-                      {agentId === null && " Choose a knowledge base at the top."}
-                    </p>
-                  ) : filteredOut ? (
-                    <button onClick={() => setFilters(NO_FILTERS)} className="text-cyan-400 hover:text-cyan-300 text-xs underline">
-                      Show everything
-                    </button>
-                  ) : agentId === null && agents.length === 0 ? (
-                    <p className="text-white/55 text-xs">
-                      There is no knowledge base yet.{" "}
-                      <a href="/agents" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
-                        Create the first one
-                      </a>
-                    </p>
-                  ) : (
-                    <p className="text-white/55 text-xs">
-                      {agentId === null
-                        ? "Choose a knowledge base to add something."
-                        : "Add a text in the left panel, or let your agent write."}{" "}
-                      <Link href="/start" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
-                        First steps
-                      </Link>
-                    </p>
-                  )}
+                  {whyEmpty}
                 </div>
               </div>
             ) : is3D ? (
@@ -483,8 +495,25 @@ export default function StudioPage() {
             className="absolute top-10 left-0 bottom-0 z-10 w-full overflow-y-auto border-r border-white/10 bg-black/90 backdrop-blur-md md:w-[285px] md:bg-black/50"
           >
             <div className="flex flex-col divide-y divide-white/5">
-              <div className="p-4">{agentId === null && overview ? <SwarmDashboard /> : <QueryPanel />}</div>
-              <div className="p-4"><IngestPanel agentId={agentId} /></div>
+              {narrow && stuck && <div className="p-4">{whyEmpty}</div>}
+              <div className="flex flex-col gap-3 p-4">
+                {agentId !== null && agents.length > 1 && (
+                  <div role="group" aria-label="Where to look" className="flex gap-0.5 rounded-lg border border-white/10 bg-white/5 p-0.5 text-xs">
+                    {[false, true].map((all) => (
+                      <button
+                        key={String(all)}
+                        aria-pressed={everywhere === all}
+                        onClick={() => setEverywhere(all)}
+                        className={cn("flex-1 rounded-md py-1", everywhere === all ? "bg-white/10 text-white" : "text-white/55 hover:text-white")}
+                      >
+                        {all ? "All I can open" : "This one"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {askAll ? <SwarmDashboard /> : <QueryPanel />}
+              </div>
+              {!noneYet && <div className="p-4"><IngestPanel agentId={agentId} /></div>}
               <div className="p-4"><FilterBar types={types} filters={filters} onChange={setFilters} /></div>
               <div className="p-4"><GraphStats /></div>
               {overview && <div className="p-4"><LivePheromoneStream /></div>}

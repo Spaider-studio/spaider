@@ -344,7 +344,7 @@ export default function QueryPanel() {
             </div>
           )}
 
-          {/* ── V2 How often it helped Panel ── */}
+          {/* ── How much each fact counts ── */}
           {isV2 && !loading && topNodes.length > 0 && (
             <div className="flex flex-col gap-2 rounded-lg border border-purple-500/25 bg-[#0d0820] p-3 shadow-[0_0_15px_rgba(139,92,246,0.07)]">
 
@@ -353,7 +353,7 @@ export default function QueryPanel() {
                 <div className="flex items-center gap-1.5">
                   <div className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />
                   <span className="text-[10px] font-semibold text-purple-400 uppercase tracking-wider">
-                    How often it helped
+                    How much each fact counts
                   </span>
                 </div>
                 <span className="text-[10px] text-purple-400/50">

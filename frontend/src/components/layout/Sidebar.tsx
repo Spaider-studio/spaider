@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, LogOut, SlidersHorizontal, Wifi, WifiOff } from "lucide-react";
-import { useMe, useOrgMay } from "@/hooks/useAccess";
+import { useMayAudit, useMe, useOrgMay } from "@/hooks/useAccess";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
 import { signOut } from "@/lib/auth";
 import { useNarrow } from "@/hooks/useNarrow";
@@ -58,9 +58,12 @@ function Account({ expanded }: { expanded: boolean }) {
 function Item({ place, expanded, count = 0 }: { place: Place; expanded: boolean; count?: number }) {
   const active = isIn(place, usePathname());
   const { label, icon: Icon, color } = place;
+  const mayAudit = useMayAudit();
+  // The audit log is for stewards and auditors. Everyone else starts with a page that is not a refusal.
+  const start = place.pages.find((page) => page.href !== "/audit" || mayAudit) ?? place.pages[0];
   return (
     <Link
-      href={place.pages[0].href}
+      href={start.href}
       title={!expanded ? label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(

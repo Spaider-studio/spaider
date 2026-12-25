@@ -46,7 +46,7 @@ Serve the Studio over HTTPS if anyone but you uses it. The cookie is then only s
 
 ![The Memory page with the knowledge of a webshop. On the left the question, on the right the picture. People, products and places carry their names, and a line at the bottom explains the colors.](images/graph.webp)
 
-**Memory** is where you ask, add and look around in the knowledge base you choose. The picture is in 3D or 2D, and the panel beside it folds away. On a phone, the button at the top changes between the two. The names of up to 60 things are written next to them, the largest first, and the colors are explained at the bottom. A fact is a whole sentence, so it shows when you point at it or click it. Everything stays in view until you move the picture yourself, and is fitted again when you choose another knowledge base or filter.
+**Memory** is where you ask, add and look around in the knowledge base you choose. The picture is in 3D or 2D, and the panel beside it folds away. On a phone, the button at the top changes between the two. With several knowledge bases, you choose whether a question goes to this one or to all that you can open. The names of up to 60 things are written next to them, the largest first, and the colors are explained at the bottom. A fact is a whole sentence, so it shows when you point at it or click it. Everything stays in view until you move the picture yourself, and is fitted again when you choose another knowledge base or filter.
 
 ## The first time
 
@@ -54,12 +54,12 @@ An empty memory shows three steps: connect an agent, tell it one thing worth rem
 
 ## The menu
 
-The Studio opens on **Reviews** when something waits for you, and on **Memory** otherwise. What your role does not allow is switched off on a page, and says who could do it.
+The Studio opens on **Reviews** when something waits for you, on the first steps while the memory is empty, and on **Memory** otherwise. What your role does not allow is switched off on a page, and says who could do it.
 
 - **Reviews** is where people decide what agents may remember. It has [a page of its own](review.md).
 - **Memory**: see [above](#the-memory).
 - **Knowledge bases** lists them, makes new ones, and holds the settings of each: whether it learns from use, when it tidies up, export, a copy for offline use, its key. **Links** shows which of them may read each other.
-- **Activity** has three pages. The **Audit log** says who did what and when, without the knowledge itself. **Usage** counts how often a knowledge base was written to and asked, by day and by person. **Learning** shows what the last sleep cycle merged, forgot and learned, and starts one.
+- **Activity** has three pages. The **Audit log** says who did what and when, without the knowledge itself. **Learning** shows what the last sleep cycle merged, forgot and learned, and starts one. **Usage** counts how often a knowledge base was written to and asked, by day and by person. The first and the last are for stewards and auditors.
 - **Settings** shows what the server runs with, replaces your key, and erases data.
 
 Under **Advanced**:

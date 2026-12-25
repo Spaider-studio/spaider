@@ -14,6 +14,7 @@ vi.mock("@/lib/api", () => ({ countReviews: vi.fn(), whoAmI: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ signOut: vi.fn() }));
 
 import { useWaitingReviews } from "@/hooks/useWaitingReviews";
+import { useGraph } from "@/hooks/useGraph";
 import { useMe } from "@/hooks/useAccess";
 import { countReviews, whoAmI } from "@/lib/api";
 import { signOut } from "@/lib/auth";
@@ -81,6 +82,18 @@ describe("Sidebar and roles", () => {
     vi.mocked(whoAmI).mockResolvedValue({ org_actions: ["org.admin"] } as never);
     render(<Sidebar />);
     expect(await screen.findByText("All knowledge bases")).toBeTruthy();
+  });
+});
+
+describe("Sidebar and the audit log", () => {
+  it.each([
+    [["kb.read"], "/learning"],
+    [["kb.read", "kb.audit"], "/audit"],
+  ])("leads someone with %j to a page they may see", async (actions, page) => {
+    useGraph.setState({ agentId: "kb-1", agents: [{ id: "kb-1", name: "Alpha", actions }] as never, agentsLoaded: true });
+    vi.mocked(whoAmI).mockResolvedValue({ org_actions: [] } as never);
+    render(<Sidebar />);
+    await waitFor(() => expect(screen.getByRole("link", { name: "Activity" }).getAttribute("href")).toBe(page));
   });
 });
 

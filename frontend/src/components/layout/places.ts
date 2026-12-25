@@ -29,8 +29,8 @@ export const PLACES: Place[] = [
     color: "#F59E0B",
     pages: [
       one("/audit", "Audit log", "What was added, asked and decided, and by whom"),
-      one("/usage", "Usage", "How often it is used"),
       one("/learning", "Learning", "What it learned by itself"),
+      one("/usage", "Usage", "How often it is used"),
     ],
   },
   { label: "Settings", icon: Settings, color: "#A1A1AA", pages: [one("/settings", "Settings", "Your key, services, erase data")] },

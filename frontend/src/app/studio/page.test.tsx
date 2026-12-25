@@ -6,7 +6,7 @@ vi.mock("@/components/studio/GraphCanvas3D", () => ({ default: ({ nodes }: { nod
 vi.mock("@/components/studio/GraphCanvas2D", () => ({ default: () => null }));
 vi.mock("@/components/studio/IngestPanel", () => ({ default: () => null }));
 vi.mock("@/components/studio/QueryPanel", () => ({ default: () => null }));
-vi.mock("@/components/studio/SwarmDashboard", () => ({ default: () => null }));
+vi.mock("@/components/studio/SwarmDashboard", () => ({ default: () => <p>asks everywhere</p> }));
 vi.mock("@/components/studio/LivePheromoneStream", () => ({ default: () => null }));
 vi.mock("@/components/studio/NodeDetailPanel", () => ({ default: () => null }));
 vi.mock("@/components/layout/Sidebar", () => ({ default: () => null }));
@@ -68,5 +68,17 @@ it("starts with the first knowledge base for someone who may not see all of them
   expect(useGraph.getState().agentId).toBe("kb-1");
   // They used to land on a refusal.
   expect(getMultiverseGraph).not.toHaveBeenCalled();
-  expect(screen.queryByText(/Multiverse/)).toBeNull();
+  expect(screen.queryByText(/^All knowledge bases/)).toBeNull();
+});
+
+it("lets someone who is no administrator ask all knowledge bases they can open", async () => {
+  vi.mocked(whoAmI).mockResolvedValue({ org_actions: [] } as never);
+  vi.mocked(getAgents).mockResolvedValue([{ id: "kb-1", name: "Alpha" }, { id: "kb-2", name: "Beta" }] as never);
+  render(<StudioPage />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "All I can open" }));
+  expect(screen.getByText("asks everywhere")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "This one" }));
+  expect(screen.queryByText("asks everywhere")).toBeNull();
 });

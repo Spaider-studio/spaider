@@ -31,15 +31,15 @@
 
     <!-- knobs -->
     <g font-size="12.5">
-      <text x="64" y="196" fill="#94a3b8">Synaptic memory</text>
+      <text x="64" y="196" fill="#94a3b8">Learn from use</text>
       <rect x="300" y="184" width="66" height="18" rx="9" fill="#1A1A25" stroke="#334155"/>
       <text x="333" y="197" fill="#94a3b8" text-anchor="middle">Off</text>
 
-      <text x="64" y="226" fill="#94a3b8">Supersede updates</text>
+      <text x="64" y="226" fill="#94a3b8">When a fact changes</text>
       <rect x="286" y="214" width="80" height="18" rx="9" fill="#1e293b" stroke="#475569"/>
-      <text x="326" y="227" fill="#cbd5e1" text-anchor="middle" font-weight="600">Archive</text>
+      <text x="326" y="227" fill="#cbd5e1" text-anchor="middle" font-weight="600">Keep both</text>
 
-      <text x="64" y="256" fill="#94a3b8">Hibernation</text>
+      <text x="64" y="256" fill="#94a3b8">Tidying up</text>
       <rect x="300" y="244" width="66" height="18" rx="9" fill="#1A1A25" stroke="#334155"/>
       <text x="333" y="257" fill="#94a3b8" text-anchor="middle">Off</text>
     </g>
@@ -64,15 +64,15 @@
 
     <!-- knobs -->
     <g font-size="12.5">
-      <text x="494" y="196" fill="#b9a7d6">Synaptic memory</text>
+      <text x="494" y="196" fill="#b9a7d6">Learn from use</text>
       <rect x="736" y="184" width="66" height="18" rx="9" fill="#6d28d9" stroke="#8b5cf6"/>
       <text x="769" y="197" fill="#ffffff" text-anchor="middle" font-weight="600">On</text>
 
-      <text x="494" y="226" fill="#b9a7d6">Supersede updates</text>
+      <text x="494" y="226" fill="#b9a7d6">When a fact changes</text>
       <rect x="722" y="214" width="80" height="18" rx="9" fill="#b45309" stroke="#f59e0b"/>
-      <text x="762" y="227" fill="#ffffff" text-anchor="middle" font-weight="600">Working</text>
+      <text x="762" y="227" fill="#ffffff" text-anchor="middle" font-weight="600">Replace</text>
 
-      <text x="494" y="256" fill="#b9a7d6">Hibernation</text>
+      <text x="494" y="256" fill="#b9a7d6">Tidying up</text>
       <rect x="736" y="244" width="66" height="18" rx="9" fill="#3b1d5e" stroke="#7c4dbf"/>
       <text x="769" y="257" fill="#d6c7ee" text-anchor="middle" font-weight="600">Daily</text>
     </g>

@@ -11,6 +11,13 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Changed
+
+- **The Studio has five places:** Reviews, Memory, Knowledge bases, Activity and Settings. The rest is under Advanced, and pages that belong together have tabs. It opens on Reviews when something waits for you. The addresses of the pages stay.
+- **The memory page asks first.** The panel folds away, and the page works on a phone. With several knowledge bases you choose whether a question goes to one or to all that you can open.
+- **Plain words** in the Studio: "Memory" and not "Neural Studio", "When a fact changes: Keep both or Replace" and not "Supersede updates: Archive or Working". [All of them](docs/studio.md#words-that-changed-in-09). The API and the commands keep their names.
+
+
 ## [0.8.1] - 2026-12-25
 
 It still works after 14 January: OpenAI switches `gpt-4o-mini` and `gpt-4o` off on that day, and SpAIder used them by

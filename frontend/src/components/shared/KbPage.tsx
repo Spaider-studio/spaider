@@ -59,7 +59,7 @@ export default function KbPage({
           <p className="text-sm text-zinc-400">
             There is no knowledge base you can open. Create one under{" "}
             <Link href="/agents" className="underline">
-              Agents
+              Knowledge bases
             </Link>
             , or ask a steward to give you a role on theirs.
           </p>

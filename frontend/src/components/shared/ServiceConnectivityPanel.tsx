@@ -319,8 +319,8 @@ function SwarmSection({ swarmHealth }: SwarmSectionProps) {
             <Activity className="w-3.5 h-3.5 text-[#8B93A3]" />
           </div>
           <p className="text-xs text-[#8B93A3] leading-relaxed">
-            No background workers are running.{" "}
-            <span className="text-[#8B93A3]">A single machine does not need any.</span>
+            No background worker has reported.{" "}
+            <span className="text-[#8B93A3]">One starts with the server. Restart SpAIder if this stays.</span>
           </p>
         </div>
       ) : (
