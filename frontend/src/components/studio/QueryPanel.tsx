@@ -23,10 +23,10 @@ function avgStrength(nodeId: string, edges: GraphEdge[]): number {
 function StrengthBar({ value }: { value: number }) {
   const pct = Math.min(100, ((value - 0.1) / (2.0 - 0.1)) * 100);
   const color =
-    value >= 1.5 ? "#e879f9" : value >= 1.0 ? "#a78bfa" : "#6b7280";
+    value >= 1.5 ? "var(--warn)" : value >= 1.0 ? "var(--main)" : "var(--quiet)";
   return (
     <div className="flex items-center gap-1.5 flex-1 min-w-0">
-      <div className="flex-1 h-1 bg-[#1a1a2e] rounded-full overflow-hidden">
+      <div className="flex-1 h-1 bg-raised rounded-full overflow-hidden">
         <div
           className="h-full rounded-full transition-all duration-700"
           style={{ width: `${pct}%`, backgroundColor: color }}
@@ -192,19 +192,19 @@ export default function QueryPanel() {
 
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+      <h3 className="text-xs font-semibold text-quiet">
         Ask
       </h3>
 
       {/* Adaptive-memory banner (agent memory_mode = on) */}
       {isV2 && (
-        <div className="flex items-start gap-2 px-2.5 py-1.5 rounded-lg bg-purple-500/10 border border-purple-500/25 shadow-[0_0_10px_rgba(139,92,246,0.1)]">
-          <Brain className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 px-2.5 py-1.5 rounded-lg bg-main/10 border border-main/15">
+          <Brain className="w-3.5 h-3.5 text-main shrink-0 mt-0.5" />
           <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-xs text-purple-300 font-medium">
+            <span className="text-xs text-main font-medium">
               Learns from use
             </span>
-            <span className="text-[10px] text-purple-400/60">
+            <span className="text-[10px] text-main">
               What helps comes first, what nobody uses fades
             </span>
           </div>
@@ -213,7 +213,7 @@ export default function QueryPanel() {
 
       <div className="flex gap-2">
         <input
-          className="flex-1 min-w-0 bg-[#12121A] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-accent-blue transition-colors"
+          className="flex-1 min-w-0 bg-card border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
           placeholder="What do you want to know?"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
@@ -224,7 +224,7 @@ export default function QueryPanel() {
           <button
             onClick={handleStop}
             aria-label="Stop the question"
-            className="flex items-center justify-center bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 rounded-lg px-3 py-2 transition-colors"
+            className="flex items-center justify-center bg-no/10 hover:bg-no/15 border border-no/30 text-no rounded-lg px-3 py-2 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -233,7 +233,7 @@ export default function QueryPanel() {
             onClick={handleQuery}
             disabled={!question.trim()}
             aria-label="Ask"
-            className="flex items-center justify-center bg-[#1A1A25] hover:bg-[#2A2A35] border border-[#2A2A35] disabled:opacity-40 text-gray-300 rounded-lg px-3 py-2 transition-colors"
+            className="flex items-center justify-center bg-raised hover:bg-line border border-line disabled:opacity-40 text-quiet rounded-lg px-3 py-2 transition-colors"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -243,10 +243,10 @@ export default function QueryPanel() {
       {/* Retrieval depth slider */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] text-gray-400 uppercase tracking-wider">How much to read</span>
-          <span className="text-[10px] text-gray-400 font-mono">
+          <span className="text-[10px] text-quiet">How much to read</span>
+          <span className="text-[10px] text-quiet font-mono">
             {TOP_K_STEPS[topKIndex].label}
-            <span className="text-gray-600 ml-1">· {TOP_K_STEPS[topKIndex].value} sources</span>
+            <span className="text-quiet ml-1">· {TOP_K_STEPS[topKIndex].value} sources</span>
           </span>
         </div>
         <input
@@ -260,7 +260,7 @@ export default function QueryPanel() {
           onChange={(e) => setTopKIndex(Number(e.target.value))}
           disabled={loading}
           className="w-full h-1 rounded-full appearance-none cursor-pointer disabled:opacity-40
-            bg-[#2A2A35] accent-[#60a5fa]"
+            bg-line accent-main"
         />
         <div className="flex justify-between">
           {TOP_K_STEPS.map((step, i) => (
@@ -269,23 +269,23 @@ export default function QueryPanel() {
               onClick={() => setTopKIndex(i)}
               disabled={loading}
               className={`text-[9px] transition-colors disabled:opacity-40 ${
-                topKIndex === i ? "text-[#60a5fa]" : "text-gray-600 hover:text-gray-400"
+                topKIndex === i ? "text-main" : "text-quiet hover:text-ink"
               }`}
             >
               {step.label}
-              <span className="block text-[8px] text-gray-700">{step.hint}</span>
+              <span className="block text-[8px] text-quiet">{step.hint}</span>
             </button>
           ))}
         </div>
       </div>
 
       {highlightedIds.size > 0 && (
-        <div className="flex items-center gap-2 text-xs text-gray-400">
-          <div className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse" />
+        <div className="flex items-center gap-2 text-xs text-quiet">
+          <div className="w-1.5 h-1.5 rounded-full bg-warn animate-pulse" />
           <span>{highlightedIds.size} things highlighted</span>
           <button
             onClick={clearHighlights}
-            className="ml-auto flex items-center gap-1 text-gray-400 hover:text-gray-300 transition-colors"
+            className="ml-auto flex items-center gap-1 text-quiet hover:text-ink transition-colors"
           >
             <X className="w-3 h-3" /> Clear
           </button>
@@ -293,7 +293,7 @@ export default function QueryPanel() {
       )}
 
       {error && (
-        <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-300">
+        <div className="flex items-start gap-2 bg-no/10 border border-no/15 rounded-lg p-3 text-xs text-no">
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           {error}
         </div>
@@ -302,41 +302,41 @@ export default function QueryPanel() {
       {(answer || loading) && (
         <div className="flex flex-col gap-2">
           {fromCache && (
-            <div className="flex items-center gap-1 text-xs text-yellow-400/70">
+            <div className="flex items-center gap-1 text-xs text-warn">
               <Zap className="w-3 h-3" /> Answered from an earlier question
             </div>
           )}
 
           {/* Answer box */}
-          <div className="bg-[#12121A] border border-[#2A2A35] rounded-lg p-3 text-sm text-gray-200 leading-relaxed min-h-[2.5rem] whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <div className="bg-card border border-line rounded-lg p-3 text-sm text-ink leading-relaxed min-h-[2.5rem] whitespace-pre-wrap [overflow-wrap:anywhere]">
             {answer}
             {loading && (
-              <span className="inline-block w-1.5 h-4 bg-accent-blue ml-0.5 animate-pulse align-middle" />
+              <span className="inline-block w-1.5 h-4 bg-main ml-0.5 animate-pulse align-middle" />
             )}
           </div>
 
           {!loading && citations.length > 0 && (
-            <ul aria-label="What this rests on" className="grid gap-1 text-xs text-zinc-300">
+            <ul aria-label="What this rests on" className="grid gap-1 text-xs text-quiet">
               {citations.map((citation) => (
-                <li key={citation.ref} className="rounded bg-white/5 px-2 py-1 [overflow-wrap:anywhere]">
+                <li key={citation.ref} className="rounded bg-ink/5 px-2 py-1 [overflow-wrap:anywhere]">
                   [{citation.ref}] {citation.label.replace(/^fact: /, "")}
-                  <span className="block text-zinc-400">{origin(citation)}</span>
+                  <span className="block text-quiet">{origin(citation)}</span>
                 </li>
               ))}
             </ul>
           )}
 
           {!isV2 && !loading && queryId && (
-            <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+            <div className="flex items-center gap-2 text-[10px] text-quiet">
               {feedbackSent ? (
                 <span>Thanks, feedback saved.</span>
               ) : (
                 <>
                   <span>Was this right?</span>
-                  <button onClick={() => submitFeedback(true)} className="rounded bg-white/5 px-2 py-0.5">
+                  <button onClick={() => submitFeedback(true)} className="rounded bg-ink/5 px-2 py-0.5">
                     Yes
                   </button>
-                  <button onClick={() => submitFeedback(false)} className="rounded bg-white/5 px-2 py-0.5">
+                  <button onClick={() => submitFeedback(false)} className="rounded bg-ink/5 px-2 py-0.5">
                     No
                   </button>
                 </>
@@ -346,17 +346,17 @@ export default function QueryPanel() {
 
           {/* ── How much each fact counts ── */}
           {isV2 && !loading && topNodes.length > 0 && (
-            <div className="flex flex-col gap-2 rounded-lg border border-purple-500/25 bg-[#0d0820] p-3 shadow-[0_0_15px_rgba(139,92,246,0.07)]">
+            <div className="flex flex-col gap-2 rounded-lg border border-main/15 bg-card p-3">
 
               {/* Header */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
-                  <div className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />
-                  <span className="text-[10px] font-semibold text-purple-400 uppercase tracking-wider">
+                  <div className="w-1.5 h-1.5 rounded-full bg-main animate-pulse" />
+                  <span className="text-[10px] font-semibold text-main">
                     How much each fact counts
                   </span>
                 </div>
-                <span className="text-[10px] text-purple-400/50">
+                <span className="text-[10px] text-main">
                   {v2Result?.nodes.length} things
                 </span>
               </div>
@@ -365,40 +365,40 @@ export default function QueryPanel() {
               <div className="flex flex-col gap-1.5">
                 {topNodes.map((n) => (
                   <div key={n.id} className="flex items-center gap-2 min-w-0">
-                    <span className="text-[10px] text-gray-400 truncate w-24 shrink-0">
+                    <span className="text-[10px] text-quiet truncate w-24 shrink-0">
                       {n.label}
                     </span>
                     <StrengthBar value={n.strength} />
                     {n.strength >= 1.5 && (
-                      <span className="text-[9px] text-fuchsia-400 shrink-0">★</span>
+                      <span className="text-[9px] text-main shrink-0">★</span>
                     )}
                   </div>
                 ))}
               </div>
 
               {/* Legend */}
-              <div className="flex items-center gap-3 text-[9px] text-purple-400/40 pt-0.5">
+              <div className="flex items-center gap-3 text-[9px] text-main pt-0.5">
                 <span className="flex items-center gap-1">
-                  <span className="inline-block w-2 h-0.5 bg-[#6b7280] rounded" />
+                  <span className="inline-block w-2 h-0.5 bg-quiet rounded" />
                   weak
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-block w-2 h-0.5 bg-[#a78bfa] rounded" />
+                  <span className="inline-block w-2 h-0.5 bg-main rounded" />
                   normal
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-block w-2 h-0.5 bg-[#e879f9] rounded" />
+                  <span className="inline-block w-2 h-0.5 bg-warn rounded" />
                   strong ★
                 </span>
               </div>
 
               {/* Hebbian feedback */}
-              <div className="flex items-center gap-2 pt-1.5 border-t border-purple-500/15">
-                <span className="text-[10px] text-purple-400/50">Was this right?</span>
+              <div className="flex items-center gap-2 pt-1.5 border-t border-main/15">
+                <span className="text-[10px] text-main">Was this right?</span>
                 {feedbackSent ? (
                   <span
                     className={`text-[10px] font-medium ${
-                      feedback === "up" ? "text-green-400" : "text-red-400"
+                      feedback === "up" ? "text-yes" : "text-no"
                     }`}
                   >
                     {feedback === "up"
@@ -409,13 +409,13 @@ export default function QueryPanel() {
                   <div className="flex gap-1.5 ml-auto">
                     <button
                       onClick={() => submitFeedback(true)}
-                      className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-green-500/10 hover:bg-green-500/20 border border-green-500/20 text-green-400 transition-colors"
+                      className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-yes/10 hover:bg-yes/15 border border-yes/15 text-yes transition-colors"
                     >
                       <ThumbsUp className="w-2.5 h-2.5" /> Yes
                     </button>
                     <button
                       onClick={() => submitFeedback(false)}
-                      className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 transition-colors"
+                      className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-no/10 hover:bg-no/15 border border-no/15 text-no transition-colors"
                     >
                       <ThumbsDown className="w-2.5 h-2.5" /> No
                     </button>

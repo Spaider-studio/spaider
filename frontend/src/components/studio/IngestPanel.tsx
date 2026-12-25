@@ -185,27 +185,27 @@ export default function IngestPanel({ agentId }: Props) {
     <>
       {loading && statusMessage && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2 text-xs text-violet-300/80">
+          <div className="flex items-center gap-2 text-xs text-main">
             <Loader2 className="w-3 h-3 animate-spin flex-shrink-0" />
             <span className="truncate">{statusMessage}</span>
           </div>
           {(nodesAdded > 0 || edgesAdded > 0) && (
-            <div className="flex items-center gap-3 pl-5 text-xs text-white/55">
-              <span><span className="text-blue-400 font-mono">{nodesAdded}</span> things</span>
-              <span><span className="text-emerald-400 font-mono">{edgesAdded}</span> connections</span>
+            <div className="flex items-center gap-3 pl-5 text-xs text-quiet">
+              <span><span className="text-main font-mono">{nodesAdded}</span> things</span>
+              <span><span className="text-yes font-mono">{edgesAdded}</span> connections</span>
             </div>
           )}
         </div>
       )}
       {error && (
-        <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-300">
+        <div className="flex items-start gap-2 bg-no/10 border border-no/15 rounded-lg p-3 text-xs text-no">
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />{error}
         </div>
       )}
       {result && !error && status === "done" && result.nodes_created + result.edges_created === 0 && (
         <div
           role="status"
-          className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-xs text-amber-200"
+          className="flex items-start gap-2 bg-warn/10 border border-warn/15 rounded-lg p-3 text-xs text-warn"
         >
           <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
           <span>
@@ -219,7 +219,7 @@ export default function IngestPanel({ agentId }: Props) {
         </div>
       )}
       {result && !error && status === "done" && result.nodes_created + result.edges_created > 0 && (
-        <div className="flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3 text-xs text-emerald-300">
+        <div className="flex items-start gap-2 bg-yes/10 border border-yes/15 rounded-lg p-3 text-xs text-yes">
           <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
           <span><strong>{result.nodes_created}</strong> things · <strong>{result.edges_created}</strong> connections added</span>
         </div>
@@ -232,8 +232,8 @@ export default function IngestPanel({ agentId }: Props) {
   if (locked) {
     return (
       <div className="flex flex-col gap-3">
-        <h3 className="text-xs font-semibold text-white/55 uppercase tracking-wider">Add</h3>
-        <p role="note" className="text-xs text-white/55">
+        <h3 className="text-xs font-semibold text-quiet">Add</h3>
+        <p role="note" className="text-xs text-quiet">
           {isMultiverse ? "Choose one knowledge base at the top to add something to it." : WHY_NOT["kb.write"]}
         </p>
       </div>
@@ -242,10 +242,10 @@ export default function IngestPanel({ agentId }: Props) {
 
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-xs font-semibold text-white/55 uppercase tracking-wider">Add</h3>
+      <h3 className="text-xs font-semibold text-quiet">Add</h3>
 
       {/* ── Tab bar ── */}
-      <div className="flex rounded-lg bg-white/5 border border-white/8 p-0.5 gap-0.5">
+      <div className="flex rounded-lg bg-ink/5 border border-line p-0.5 gap-0.5">
         {(["text", "files", "image", "url"] as Tab[]).map((t) => (
           <button
             key={t}
@@ -253,8 +253,8 @@ export default function IngestPanel({ agentId }: Props) {
             className={cn(
               "flex-1 flex items-center justify-center gap-1.5 py-1 rounded-md text-xs font-medium transition-all",
               tab === t
-                ? "bg-violet-600/70 text-white shadow-sm"
-                : "text-white/55 hover:text-white/70",
+                ? "bg-main text-on shadow-sm"
+                : "text-quiet hover:text-ink",
             )}
           >
             {t === "text"  && <Send      className="w-3 h-3" />}
@@ -271,11 +271,11 @@ export default function IngestPanel({ agentId }: Props) {
         <div className="flex flex-col gap-2">
           <div
             className={cn(
-              "relative rounded-lg border transition-colors border-white/10"
+              "relative rounded-lg border transition-colors border-line"
             )}
           >
             <textarea
-              className="w-full bg-transparent px-3 pt-3 pb-2 text-sm text-white/80 placeholder-white/20 resize-none focus:outline-none font-mono min-h-[110px]"
+              className="w-full bg-transparent px-3 pt-3 pb-2 text-sm text-ink placeholder-quiet resize-none focus:outline-none font-mono min-h-[110px]"
               placeholder="Paste text, articles, conversation logs…"
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -283,7 +283,7 @@ export default function IngestPanel({ agentId }: Props) {
             />
           </div>
           <input
-            className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/80 placeholder-white/20 focus:outline-none focus:border-violet-500/50 transition-colors"
+            className="w-full bg-ink/5 border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
             placeholder="Source label (optional)"
             value={source}
             onChange={(e) => setSource(e.target.value)}
@@ -292,7 +292,7 @@ export default function IngestPanel({ agentId }: Props) {
           <button
             onClick={handleTextIngest}
             disabled={loading || !text.trim()}
-            className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
+            className="flex items-center justify-center gap-2 bg-main hover:bg-main-strong disabled:opacity-40 disabled:cursor-not-allowed text-on text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-main/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             Add
@@ -308,8 +308,8 @@ export default function IngestPanel({ agentId }: Props) {
             className={cn(
               "relative rounded-lg border-2 border-dashed transition-all cursor-pointer",
               fileDragOver
-                ? "border-violet-500/70 bg-violet-500/8"
-                : "border-white/15 hover:border-white/25",
+                ? "border-main bg-main/10"
+                : "border-edge hover:border-edge",
             )}
             onDragOver={(e) => { e.preventDefault(); setFileDragOver(true); }}
             onDragLeave={() => setFileDragOver(false)}
@@ -317,13 +317,13 @@ export default function IngestPanel({ agentId }: Props) {
             onClick={() => fileInputRef.current?.click()}
           >
             <div className="flex flex-col items-center gap-1.5 py-4 px-3 text-center pointer-events-none">
-              <Upload className={cn("w-5 h-5", fileDragOver ? "text-violet-400" : "text-white/55")} />
-              <p className="text-xs text-white/55 leading-tight">
+              <Upload className={cn("w-5 h-5", fileDragOver ? "text-main" : "text-quiet")} />
+              <p className="text-xs text-quiet leading-tight">
                 {fileDragOver
                   ? "Drop files here"
                   : "Drop files or click to browse"}
               </p>
-              <p className="text-[10px] text-white/55">
+              <p className="text-[10px] text-quiet">
                 PDF · DOCX · PPTX · HTML · MD · TXT
               </p>
             </div>
@@ -341,13 +341,13 @@ export default function IngestPanel({ agentId }: Props) {
           {stagedFiles.length > 0 && (
             <ul className="flex flex-col gap-1 max-h-28 overflow-y-auto pr-0.5">
               {stagedFiles.map((f, i) => (
-                <li key={f.name + i} className="flex items-center gap-2 bg-white/5 rounded-md px-2 py-1">
-                  <FileText className="w-3 h-3 text-white/55 flex-shrink-0" />
-                  <span className="text-xs text-white/70 truncate flex-1 min-w-0">{f.name}</span>
-                  <span className="text-[10px] text-white/55 flex-shrink-0">{fmtBytes(f.size)}</span>
+                <li key={f.name + i} className="flex items-center gap-2 bg-ink/5 rounded-md px-2 py-1">
+                  <FileText className="w-3 h-3 text-quiet flex-shrink-0" />
+                  <span className="text-xs text-quiet truncate flex-1 min-w-0">{f.name}</span>
+                  <span className="text-[10px] text-quiet flex-shrink-0">{fmtBytes(f.size)}</span>
                   <button
                     onClick={(e) => { e.stopPropagation(); setStagedFiles((p) => p.filter((_, j) => j !== i)); }}
-                    className="text-white/55 hover:text-red-400 transition-colors flex-shrink-0"
+                    className="text-quiet hover:text-no transition-colors flex-shrink-0"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -359,7 +359,7 @@ export default function IngestPanel({ agentId }: Props) {
           <button
             onClick={handleFilesIngest}
             disabled={loading || !stagedFiles.length}
-            className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
+            className="flex items-center justify-center gap-2 bg-main hover:bg-main-strong disabled:opacity-40 disabled:cursor-not-allowed text-on text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-main/30"
           >
             {loading
               ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -378,8 +378,8 @@ export default function IngestPanel({ agentId }: Props) {
             className={cn(
               "relative rounded-lg border-2 border-dashed transition-all cursor-pointer overflow-hidden",
               imageDragOver
-                ? "border-violet-500/70 bg-violet-500/8"
-                : "border-white/15 hover:border-white/25",
+                ? "border-main bg-main/10"
+                : "border-edge hover:border-edge",
             )}
             onDragOver={(e) => { e.preventDefault(); setImageDragOver(true); }}
             onDragLeave={() => setImageDragOver(false)}
@@ -388,14 +388,14 @@ export default function IngestPanel({ agentId }: Props) {
           >
             {imagePreview ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={imagePreview} alt="preview" className="w-full max-h-40 object-contain bg-black/30" />
+              <img src={imagePreview} alt="preview" className="w-full max-h-40 object-contain bg-ground" />
             ) : (
               <div className="flex flex-col items-center gap-1.5 py-4 px-3 text-center pointer-events-none">
-                <ImageIcon className={cn("w-5 h-5", imageDragOver ? "text-violet-400" : "text-white/55")} />
-                <p className="text-xs text-white/55 leading-tight">
+                <ImageIcon className={cn("w-5 h-5", imageDragOver ? "text-main" : "text-quiet")} />
+                <p className="text-xs text-quiet leading-tight">
                   {imageDragOver ? "Drop image here" : "Drop an image or click to browse"}
                 </p>
-                <p className="text-[10px] text-white/55">
+                <p className="text-[10px] text-quiet">
                   The model describes what it sees · diagrams, screenshots, photos
                 </p>
               </div>
@@ -410,13 +410,13 @@ export default function IngestPanel({ agentId }: Props) {
           />
 
           {stagedImage && (
-            <div className="flex items-center gap-2 bg-white/5 rounded-md px-2 py-1">
-              <ImageIcon className="w-3 h-3 text-white/55 flex-shrink-0" />
-              <span className="text-xs text-white/70 truncate flex-1 min-w-0">{stagedImage.name}</span>
-              <span className="text-[10px] text-white/55 flex-shrink-0">{fmtBytes(stagedImage.size)}</span>
+            <div className="flex items-center gap-2 bg-ink/5 rounded-md px-2 py-1">
+              <ImageIcon className="w-3 h-3 text-quiet flex-shrink-0" />
+              <span className="text-xs text-quiet truncate flex-1 min-w-0">{stagedImage.name}</span>
+              <span className="text-[10px] text-quiet flex-shrink-0">{fmtBytes(stagedImage.size)}</span>
               <button
                 onClick={(e) => { e.stopPropagation(); setStagedImage(null); setImagePreview(null); }}
-                className="text-white/55 hover:text-red-400 transition-colors flex-shrink-0"
+                className="text-quiet hover:text-no transition-colors flex-shrink-0"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -426,7 +426,7 @@ export default function IngestPanel({ agentId }: Props) {
           <button
             onClick={handleImageIngest}
             disabled={loading || !stagedImage}
-            className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
+            className="flex items-center justify-center gap-2 bg-main hover:bg-main-strong disabled:opacity-40 disabled:cursor-not-allowed text-on text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-main/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
             Add the picture
@@ -438,19 +438,19 @@ export default function IngestPanel({ agentId }: Props) {
       {tab === "url" && (
         <div className="flex flex-col gap-2">
           <textarea
-            className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/70 placeholder-white/20 focus:outline-none focus:border-violet-500/50 resize-none font-mono min-h-[80px] transition-colors"
+            className="w-full bg-ink/5 border border-line rounded-lg px-3 py-2 text-sm text-quiet placeholder-quiet focus:outline-none focus:border-main resize-none font-mono min-h-[80px] transition-colors"
             placeholder={"https://example.com/article\nhttps://docs.site.com/page"}
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
             disabled={loading}
           />
-          <p className="text-[10px] text-white/55 -mt-1">
+          <p className="text-[10px] text-quiet -mt-1">
             One URL per line · incremental sync via ETag
           </p>
           <button
             onClick={handleUrlIngest}
             disabled={loading || !urlInput.trim()}
-            className="flex items-center justify-center gap-2 bg-violet-600/80 hover:bg-violet-500/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-violet-500/30"
+            className="flex items-center justify-center gap-2 bg-main hover:bg-main-strong disabled:opacity-40 disabled:cursor-not-allowed text-on text-sm font-medium rounded-lg px-4 py-2 transition-colors border border-main/30"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link className="w-4 h-4" />}
             Read and add
@@ -463,8 +463,8 @@ export default function IngestPanel({ agentId }: Props) {
 
       {/* ── Connector observability ── */}
       {Object.keys(connStatuses).length > 0 && (
-        <div className="border-t border-white/5 pt-3 flex flex-col gap-1.5">
-          <div className="flex items-center gap-1.5 text-[10px] text-white/55 uppercase tracking-wider mb-0.5">
+        <div className="border-t border-line pt-3 flex flex-col gap-1.5">
+          <div className="flex items-center gap-1.5 text-[10px] text-quiet mb-0.5">
             <Activity className="w-3 h-3" />
             Connector Status
           </div>
@@ -472,20 +472,20 @@ export default function IngestPanel({ agentId }: Props) {
             const s = connStatuses[cid];
             if (!s) return null;
             const dot =
-              s.status === "done"  ? "bg-emerald-400" :
-              s.status === "error" ? "bg-red-400"     : "bg-white/20";
+              s.status === "done"  ? "bg-yes" :
+              s.status === "error" ? "bg-no"     : "bg-ink/10";
             return (
               <div key={cid} className="flex items-center gap-2 text-[11px]">
                 <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", dot)} />
-                <span className="text-white/55 w-10 flex-shrink-0 font-mono">{cid}</span>
+                <span className="text-quiet w-10 flex-shrink-0 font-mono">{cid}</span>
                 {s.status === "idle" ? (
-                  <span className="text-white/55">never run</span>
+                  <span className="text-quiet">never run</span>
                 ) : (
                   <>
-                    <span className="text-white/50">
+                    <span className="text-quiet">
                       {s.records_processed} record{s.records_processed !== 1 ? "s" : ""}
                     </span>
-                    <span className="text-white/55 ml-auto flex-shrink-0">
+                    <span className="text-quiet ml-auto flex-shrink-0">
                       {fmtRelative(s.last_run_at)}
                     </span>
                   </>

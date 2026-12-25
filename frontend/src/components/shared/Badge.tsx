@@ -1,6 +1,7 @@
 "use client";
 
 import { NODE_TYPE_COLORS } from "@/lib/constants";
+import { wash } from "@/lib/paint";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -15,14 +16,13 @@ export default function Badge({ type, className, small }: Props) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full font-medium",
+        "inline-flex items-center rounded-full font-medium text-ink",
         small ? "px-1.5 py-0.5 text-xs" : "px-2.5 py-0.5 text-xs",
         className
       )}
       style={{
-        backgroundColor: `${color}22`,
-        color,
-        border: `1px solid ${color}44`,
+        backgroundColor: wash(color, 13),
+        border: `1px solid ${wash(color, 27)}`,
       }}
     >
       {type}

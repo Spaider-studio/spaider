@@ -48,71 +48,71 @@ function ImportResultBanner({ result, onDismiss }: ImportResultBannerProps) {
   }
 
   return (
-    <div className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/8 px-4 py-3 text-xs">
+    <div className="mt-2 rounded-lg border border-yes/15 bg-yes/10 px-4 py-3 text-xs">
       {/* Summary row */}
       <div className="flex items-center justify-between gap-4 mb-2.5">
-        <span className="text-emerald-400 font-medium flex items-center gap-1.5">
+        <span className="text-yes font-medium flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5" />
           Import complete
         </span>
         <button
           onClick={onDismiss}
-          className="text-[#8B93A3] hover:text-[#A1A1AA] transition-colors text-[10px]"
+          className="text-quiet hover:text-ink transition-colors text-[10px]"
         >
           dismiss
         </button>
       </div>
 
-      <div className="flex items-center gap-4 mb-3 text-[#A1A1AA]">
+      <div className="flex items-center gap-4 mb-3 text-quiet">
         <span>
-          <span className="text-[#E4E4E7] font-semibold">
+          <span className="text-ink font-semibold">
             {formatCount(result.nodes_restored)}
           </span>{" "}
           nodes
         </span>
         <span>
-          <span className="text-[#E4E4E7] font-semibold">
+          <span className="text-ink font-semibold">
             {formatCount(result.edges_restored)}
           </span>{" "}
           edges
         </span>
         <span>
-          <span className="text-[#E4E4E7] font-semibold">
+          <span className="text-ink font-semibold">
             {formatCount(result.episodes_restored)}
           </span>{" "}
           episodes
         </span>
         {result.unchanged > 0 && (
-          <span className="text-[#8B93A3]">{result.unchanged} already there</span>
+          <span className="text-quiet">{result.unchanged} already there</span>
         )}
         {result.skipped > 0 && (
-          <span className="text-[#8B93A3]">{result.skipped} skipped</span>
+          <span className="text-quiet">{result.skipped} skipped</span>
         )}
       </div>
 
       {result.warnings.map((warning) => (
-        <p key={warning} className="mb-2 text-amber-400">
+        <p key={warning} className="mb-2 text-warn">
           {warning}
         </p>
       ))}
 
       {/* New API key — show once */}
       {result.new_api_key && (
-        <div className="rounded-md border border-amber-500/20 bg-amber-500/8 px-3 py-2">
-          <p className="text-amber-400 text-[10px] font-medium mb-1.5 flex items-center gap-1">
+        <div className="rounded-md border border-warn/15 bg-warn/10 px-3 py-2">
+          <p className="text-warn text-[10px] font-medium mb-1.5 flex items-center gap-1">
             New API key — copy now, not shown again
           </p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 text-[11px] font-mono text-[#E4E4E7] truncate">
+            <code className="flex-1 text-[11px] font-mono text-ink truncate">
               {result.new_api_key}
             </code>
             <button
               onClick={copyKey}
-              className="flex-shrink-0 p-1 text-[#8B93A3] hover:text-[#A1A1AA] transition-colors"
+              className="flex-shrink-0 p-1 text-quiet hover:text-ink transition-colors"
               title="Copy new API key"
             >
               {keyCopied ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-yes" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
@@ -222,13 +222,13 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
       <AgentCard agent={agent} onDelete={onDelete} onRotate={onRotate} />
 
       {/* ── Hibernation controls strip ──────────────────────────────────── */}
-      <div className="bg-[#0E0E17] border border-t-0 border-[#2A2A35] rounded-b-xl px-5 py-3">
+      <div className="bg-ground border border-t-0 border-line rounded-b-xl px-5 py-3">
         <div className="flex items-center justify-between gap-4 flex-wrap">
 
           {/* Left: section label */}
-          <div className="flex items-center gap-1.5 text-[#8B93A3]">
+          <div className="flex items-center gap-1.5 text-quiet">
             <BrainCircuit className="w-3.5 h-3.5" />
-            <span className="text-[11px] font-medium tracking-wide uppercase">
+            <span className="text-[11px] font-medium">
               Tidying up
             </span>
           </div>
@@ -244,7 +244,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
             {mayManage && (
               <>
             {/* Divider */}
-            <span className="w-px h-4 bg-[#2A2A35]" />
+            <span className="w-px h-4 bg-line" />
 
             {/* Include-embeddings checkbox */}
             <label className="flex items-center gap-1.5 cursor-pointer select-none group">
@@ -257,11 +257,11 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
                   className="sr-only peer"
                 />
                 {/* Custom checkbox */}
-                <div className="w-3.5 h-3.5 rounded border border-[#3A3A45] bg-[#12121A] peer-checked:bg-[#3B82F6] peer-checked:border-[#3B82F6] transition-colors flex items-center justify-center">
+                <div className="w-3.5 h-3.5 rounded border border-edge bg-card peer-checked:bg-main peer-checked:border-main transition-colors flex items-center justify-center">
                   {includeEmbeddings && (
                     <svg
                       viewBox="0 0 10 10"
-                      className="w-2 h-2 text-white"
+                      className="w-2 h-2 text-on"
                       fill="none"
                       stroke="currentColor"
                       strokeWidth={2}
@@ -271,7 +271,7 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
                   )}
                 </div>
               </div>
-              <span className="text-[11px] text-[#8B93A3] group-hover:text-[#A1A1AA] transition-colors">
+              <span className="text-[11px] text-quiet group-hover:text-quiet transition-colors">
                 With search data
               </span>
             </label>
@@ -281,8 +281,8 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               onClick={handleExport}
               disabled={busy}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium
-                bg-[#1A1A25] border border-[#2A2A35] text-[#A1A1AA]
-                hover:text-[#E4E4E7] hover:border-[#3A3A45]
+                bg-raised border border-line text-quiet
+                hover:text-ink hover:border-edge
                 disabled:opacity-40 disabled:cursor-not-allowed
                 transition-all"
               title={`Download ${agent.name}'s knowledge as a file`}
@@ -298,8 +298,8 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               onClick={handleSnapshot}
               disabled={busy}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium
-                bg-[#1A1A25] border border-[#2A2A35] text-[#A1A1AA]
-                hover:text-[#E4E4E7] hover:border-[#3A3A45]
+                bg-raised border border-line text-quiet
+                hover:text-ink hover:border-edge
                 disabled:opacity-40 disabled:cursor-not-allowed
                 transition-all"
               title="The facts you can see, as a small file for a device without a connection. It cannot be imported again."
@@ -314,8 +314,8 @@ export default function AgentDetail({ agent, onDelete, onRotate }: Props) {
               onClick={() => fileInputRef.current?.click()}
               disabled={busy}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium
-                bg-[#1A1A25] border border-[#2A2A35] text-[#A1A1AA]
-                hover:text-[#E4E4E7] hover:border-[#3A3A45]
+                bg-raised border border-line text-quiet
+                hover:text-ink hover:border-edge
                 disabled:opacity-40 disabled:cursor-not-allowed
                 transition-all"
               title="Bring in a file that was exported before"

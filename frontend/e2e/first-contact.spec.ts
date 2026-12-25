@@ -6,7 +6,7 @@ test("the address from `spaider studio` signs in once, for every tab, until some
   const { code } = await api<{ code: string }>("POST", "/auth/login-code", rig().keys.owner);
   await page.goto(`/login?next=/reviews#code=${code}`);
   await expect(page).toHaveURL(/\/reviews\/?$/);
-  await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /review/i })).toBeVisible();
 
   // Nothing that opens the memory can be read by a script on the page.
   const readable = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }, document.cookie, location.href]));

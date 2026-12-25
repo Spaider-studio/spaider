@@ -1,13 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Schibsted_Grotesk } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/shared/Toast";
 import { MemoryModeProvider } from "@/context/MemoryModeContext";
 import AuthGate from "@/components/shared/AuthGate";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
+const face = Schibsted_Grotesk({
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-face",
 });
 
 export const metadata: Metadata = {
@@ -17,7 +17,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0A0A0F",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#DFE9E7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B4F51" },
+  ],
 };
 
 export default function RootLayout({
@@ -26,9 +29,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className={face.variable}>
       <body
-        className={`${inter.variable} font-sans bg-[#0A0A0F] text-[#E4E4E7] min-h-screen antialiased`}
+        className="font-sans bg-ground text-ink min-h-screen antialiased"
       >
         <ToastProvider>
           <MemoryModeProvider>

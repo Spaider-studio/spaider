@@ -10,8 +10,8 @@ export function getNodeColor(type: string): string {
 }
 
 const AGENT_COLORS = [
-  "#8B5CF6", "#EC4899", "#06B6D4", "#10B981", "#F59E0B", "#EF4444", "#3B82F6", "#84CC16", "#F97316", "#A78BFA",
-];
+  "CONCEPT", "PRODUCT", "TECHNOLOGY", "ORGANIZATION", "LOCATION", "EVENT", "PERSON", "METRIC", "ROLE", "TEAM",
+].map((type) => NODE_TYPE_COLORS[type]);
 
 /** The same color for a knowledge base wherever it appears. */
 export function agentColor(agentId: string | undefined | null): string {
@@ -97,11 +97,4 @@ export function downloadBlob(
 export function maskApiKey(key: string): string {
   if (key.length <= 8) return "••••••••";
   return key.slice(0, 4) + "••••••••" + key.slice(-4);
-}
-
-export function hexToRgba(hex: string, alpha: number): string {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

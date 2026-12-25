@@ -12,29 +12,29 @@ const DEFAULT_PERMISSIONS = ["read", "write", "delete"];
 
 /** Tailwind classes for each clearance level — active (selected) state. */
 const LEVEL_ACTIVE: Record<ClearanceLevel, string> = {
-  1: "bg-slate-500/15  border-slate-500/40  text-slate-300",
-  2: "bg-slate-400/15  border-slate-400/40  text-slate-200",
-  3: "bg-amber-500/15  border-amber-500/40  text-amber-300",
-  4: "bg-orange-500/15 border-orange-500/40 text-orange-300",
-  5: "bg-rose-500/15   border-rose-500/40   text-rose-300",
+  1: "bg-quiet/15  border-edge  text-quiet",
+  2: "bg-quiet/15  border-edge  text-ink",
+  3: "bg-warn/15  border-warn/30  text-warn",
+  4: "bg-warn/15 border-warn/30 text-warn",
+  5: "bg-no/15   border-no/30   text-no",
 };
 
 /** Tailwind classes for the inline label strip below the selector. */
 const LEVEL_LABEL_COLOR: Record<ClearanceLevel, string> = {
-  1: "text-slate-400",
-  2: "text-slate-300",
-  3: "text-amber-400",
-  4: "text-orange-400",
-  5: "text-rose-400",
+  1: "text-quiet",
+  2: "text-quiet",
+  3: "text-warn",
+  4: "text-warn",
+  5: "text-no",
 };
 
 /** Dot color shown next to the label for quick visual scanning. */
 const LEVEL_DOT: Record<ClearanceLevel, string> = {
-  1: "bg-slate-500",
-  2: "bg-slate-400",
-  3: "bg-amber-400",
-  4: "bg-orange-400",
-  5: "bg-rose-500",
+  1: "bg-quiet",
+  2: "bg-quiet",
+  3: "bg-warn",
+  4: "bg-warn",
+  5: "bg-no",
 };
 
 const CLEARANCE_LEVELS: ClearanceLevel[] = [1, 2, 3, 4, 5];
@@ -81,13 +81,13 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
   }
 
   return (
-    <div className="mb-6 bg-[#12121A] border border-[#2A2A35] rounded-xl overflow-hidden">
+    <div className="mb-6 bg-card border border-line rounded-xl overflow-hidden">
       {/* ── Header ───────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between px-5 py-3 border-b border-[#2A2A35] bg-[#0D0D15]">
-        <h2 className="text-sm font-semibold text-[#E4E4E7]">New knowledge base</h2>
+      <div className="flex items-center justify-between px-5 py-3 border-b border-line bg-ground">
+        <h2 className="text-sm font-semibold text-ink">New knowledge base</h2>
         <button
           onClick={onClose}
-          className="text-[#8B93A3] hover:text-[#A1A1AA] transition-colors"
+          className="text-quiet hover:text-ink transition-colors"
           aria-label="Close registration form"
         >
           <X className="w-4 h-4" />
@@ -97,15 +97,15 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
       <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4">
         {/* ── Agent Name ─────────────────────────────────────────────────── */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs text-[#A1A1AA] font-medium">
-            Name <span className="text-[#EF4444]">*</span>
+          <label className="text-xs text-quiet font-medium">
+            Name <span className="text-no">*</span>
           </label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="for example, shop-website"
-            className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] placeholder-[#8B93A3] focus:outline-none focus:border-[#3B82F6]/50 transition-colors"
+            className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
             required
             autoFocus
           />
@@ -113,19 +113,19 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
 
         {/* ── Description ────────────────────────────────────────────────── */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs text-[#A1A1AA] font-medium">Description</label>
+          <label className="text-xs text-quiet font-medium">Description</label>
           <input
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Optional description"
-            className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] placeholder-[#8B93A3] focus:outline-none focus:border-[#3B82F6]/50 transition-colors"
+            className="bg-ground border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
           />
         </div>
 
         {/* ── Permissions ────────────────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
-          <label className="text-xs text-[#A1A1AA] font-medium">Permissions</label>
+          <label className="text-xs text-quiet font-medium">Permissions</label>
           <div className="flex items-center gap-2">
             {DEFAULT_PERMISSIONS.map((p) => (
               <button
@@ -134,8 +134,8 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
                 onClick={() => togglePermission(p)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
                   permissions.has(p)
-                    ? "bg-[#3B82F6]/15 border-[#3B82F6]/30 text-[#3B82F6]"
-                    : "bg-[#0A0A0F] border-[#2A2A35] text-[#8B93A3] hover:border-[#3A3A45]"
+                    ? "bg-main/15 border-main/30 text-main"
+                    : "bg-ground border-line text-quiet hover:border-edge"
                 }`}
               >
                 {p}
@@ -146,7 +146,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
 
         {/* ── Highest confidentiality level ────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
-          <label className="text-xs text-[#A1A1AA] font-medium flex items-center gap-1.5">
+          <label className="text-xs text-quiet font-medium flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5" />
             Highest confidentiality level
           </label>
@@ -170,10 +170,10 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
                     relative flex flex-col items-center justify-center
                     py-2.5 rounded-lg border text-xs font-semibold
                     transition-all duration-150 select-none
-                    focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]/50
+                    focus:outline-none focus-visible:ring-2 focus-visible:ring-main/50
                     ${isActive
                       ? LEVEL_ACTIVE[lvl]
-                      : "bg-[#0A0A0F] border-[#2A2A35] text-[#8B93A3] hover:border-[#3A3A45] hover:text-[#A1A1AA]"
+                      : "bg-ground border-line text-quiet hover:border-edge hover:text-quiet"
                     }
                   `}
                 >
@@ -197,7 +197,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
             <span className={`text-xs font-medium ${LEVEL_LABEL_COLOR[clearanceLevel]}`}>
               Level {clearanceLevel} — {CLEARANCE_LABELS[clearanceLevel]}
             </span>
-            <span className="ml-auto text-[10px] text-[#8B93A3]">
+            <span className="ml-auto text-[10px] text-quiet">
               {clearanceLevel <= 2
                 ? "Everyday knowledge"
                 : clearanceLevel <= 3
@@ -211,7 +211,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
 
         {/* ── Error ──────────────────────────────────────────────────────── */}
         {error && (
-          <div className="text-xs text-[#EF4444] bg-[#EF4444]/10 border border-[#EF4444]/20 rounded-lg px-3 py-2">
+          <div className="text-xs text-no bg-no/10 border border-no/15 rounded-lg px-3 py-2">
             {error}
           </div>
         )}
@@ -221,7 +221,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
           <button
             type="submit"
             disabled={creating || !name.trim()}
-            className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 bg-main hover:bg-main-strong text-on text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
           >
             {creating ? <LoadingSpinner size="sm" /> : <Plus className="w-3.5 h-3.5" />}
             {creating ? "Creating..." : "Create"}
@@ -229,7 +229,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm text-[#A1A1AA] hover:text-[#E4E4E7] transition-colors"
+            className="px-4 py-2 text-sm text-quiet hover:text-ink transition-colors"
           >
             Cancel
           </button>

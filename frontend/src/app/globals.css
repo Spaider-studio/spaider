@@ -1,27 +1,137 @@
-/* Tailwind CSS v4: a single import replaces the v3 @tailwind directives. The
-   @config directive keeps the existing tailwind.config.ts (custom theme colors,
-   darkMode: "class", fonts) so component classes like bg-bg-primary,
-   text-text-primary and accent-* keep resolving. */
 @import "tailwindcss";
-@config "../../tailwind.config.ts";
 
+/*
+ * The look of the Studio, "Proof". Every color has its name here and nowhere else.
+ *
+ * ground, card, raised   surfaces, from the back to the front
+ * line, edge             a line between things, the border of something to use
+ * ink, quiet             text, and text that steps back
+ * main, on               what one does here, and text on it (also on yes, no and warn)
+ * mark                   the marker. Only for what waits for a person
+ * yes, no, warn          a decision or a state
+ * side-*                 the menu
+ * type-*, graph-*        the picture of the memory. Always six digits: lib/paint.ts hands them to the canvases
+ *
+ * It follows the device. Text has a contrast of 4.5 : 1 or more on every surface, in both.
+ */
 :root {
-  --bg-primary: #0A0A0F;
-  --bg-secondary: #12121A;
-  --bg-tertiary: #1A1A25;
-  --border: #2A2A35;
-  --text-primary: #E4E4E7;
-  --text-secondary: #A1A1AA;
-  --accent-blue: #3B82F6;
-  --accent-green: #10B981;
-  --accent-yellow: #F59E0B;
-  --accent-purple: #8B5CF6;
-  --accent-red: #EF4444;
-  --accent-pink: #EC4899;
-  --accent-cyan: #06B6D4;
-  --glow-blue: rgba(59, 130, 246, 0.3);
-  --glow-green: rgba(16, 185, 129, 0.3);
-  --glow-purple: rgba(139, 92, 246, 0.3);
+  color-scheme: light dark;
+  accent-color: var(--main);
+
+  --ground: #F4F7F6;
+  --card: #E7EEEC;
+  --raised: #E0E9E7;
+  --line: #CBD7D5;
+  --edge: #7C8E8B;
+  --ink: #2B3B38;
+  --quiet: #4C5D5A;
+  --main: #22666A;
+  --main-strong: #0B4F51;
+  --on: #FFFFFE;
+  --mark: #FFE680;
+  --mark-ink: #2B3B38;
+  --yes: #0B5F55;
+  --no: #96382A;
+  --warn: #745000;
+  --side: #DFE9E7;
+  --side-sel: #C8DAD7;
+  --side-ink: #0B4F51;
+  --side-quiet: #465A56;
+  --logo-dot: #F5C518;
+  --veil: #1B2927;
+
+  --type-fact: #4F5F5C;
+  --type-person: #1F5FBF;
+  --type-organization: #2A722D;
+  --type-location: #8A6100;
+  --type-concept: #A2460F;
+  --type-event: #B3261E;
+  --type-product: #A8326F;
+  --type-technology: #6A48B8;
+  --type-date: #7A4E2D;
+  --type-metric: #577300;
+  --type-document: #3E4C9E;
+  --type-team: #0C757B;
+  --type-role: #8E3B8E;
+  --type-project: #0B4F51;
+  --type-other: #6B6560;
+
+  --graph-link: #A9BBB8;
+  --graph-dim: #D5E0DE;
+  --graph-lit: #C98A00;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0C2425;
+    --card: #163637;
+    --raised: #1E4041;
+    --line: #2B4C4D;
+    --edge: #6F9694;
+    --ink: #F0F6F5;
+    --quiet: #A9C4C1;
+    --main: #BFE5E1;
+    --main-strong: #DDF4F1;
+    --on: #0C2425;
+    --mark: #FFDF5D;
+    --mark-ink: #14211F;
+    --yes: #8FD6CF;
+    --no: #F4A694;
+    --warn: #F0CE72;
+    --side: #0B4F51;
+    --side-sel: #083B3D;
+    --side-ink: #FFFFFE;
+    --side-quiet: #C4DAD9;
+    --logo-dot: #FFDF5D;
+    --veil: #041011;
+
+    --type-fact: #DCE8E6;
+    --type-person: #86B8F7;
+    --type-organization: #8FD18A;
+    --type-location: #C8A85A;
+    --type-concept: #F2A673;
+    --type-event: #F58E85;
+    --type-product: #F3A0C8;
+    --type-technology: #BCA6F5;
+    --type-date: #D4B08C;
+    --type-metric: #BBD25E;
+    --type-document: #A6B2F0;
+    --type-team: #7FDDE6;
+    --type-role: #DDA0E0;
+    --type-project: #5CC9C1;
+    --type-other: #8FA5A2;
+
+    --graph-link: #4A6E6E;
+    --graph-dim: #1D4243;
+    --graph-lit: #FFDF5D;
+  }
+}
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-main: var(--main);
+  --color-main-strong: var(--main-strong);
+  --color-on: var(--on);
+  --color-mark: var(--mark);
+  --color-mark-ink: var(--mark-ink);
+  --color-yes: var(--yes);
+  --color-no: var(--no);
+  --color-warn: var(--warn);
+  --color-side: var(--side);
+  --color-side-sel: var(--side-sel);
+  --color-side-ink: var(--side-ink);
+  --color-side-quiet: var(--side-quiet);
+  --color-logo-dot: var(--logo-dot);
+  --color-veil: var(--veil);
+  --font-sans: var(--font-face), system-ui, sans-serif;
+  --animate-fade-in: fadeIn 0.25s ease-out;
+  --animate-slide-in-right: slideInRight 0.3s ease-out;
 }
 
 /* Element-level base rules MUST live in @layer base under Tailwind v4.
@@ -43,9 +153,8 @@
   }
 
   body {
-    background: var(--bg-primary);
-    color: var(--text-primary);
-    font-family: "Inter", system-ui, sans-serif;
+    background: var(--ground);
+    color: var(--ink);
     min-height: 100vh;
   }
 
@@ -55,25 +164,25 @@
     height: 5px;
   }
   ::-webkit-scrollbar-track {
-    background: var(--bg-secondary);
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: var(--border);
+    background: var(--line);
     border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3A3A45;
+    background: var(--edge);
   }
 
   /* Text selection */
   ::selection {
-    background: rgba(59, 130, 246, 0.35);
-    color: #E4E4E7;
+    background: var(--mark);
+    color: var(--mark-ink);
   }
 
   /* Focus ring */
   :focus-visible {
-    outline: 2px solid var(--accent-blue);
+    outline: 2px solid var(--main);
     outline-offset: 2px;
   }
 }
@@ -82,58 +191,6 @@
    emitted after the utilities and won ties against them, and unlayered keeps
    that exact precedence (they only match elements that opt in by class). */
 
-/* Utility classes */
-.glow-blue {
-  box-shadow: 0 0 20px var(--glow-blue);
-}
-
-.glow-green {
-  box-shadow: 0 0 20px var(--glow-green);
-}
-
-.glow-purple {
-  box-shadow: 0 0 20px var(--glow-purple);
-}
-
-.border-glow {
-  border-color: var(--accent-blue);
-  box-shadow: 0 0 10px var(--glow-blue), inset 0 0 10px rgba(59, 130, 246, 0.05);
-}
-
-/* Animated grid background */
-.grid-bg {
-  background-image: linear-gradient(rgba(42, 42, 53, 0.3) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(42, 42, 53, 0.3) 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-
-/* Scanline effect */
-.scanlines::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    0deg,
-    transparent,
-    transparent 2px,
-    rgba(0, 0, 0, 0.03) 2px,
-    rgba(0, 0, 0, 0.03) 4px
-  );
-  pointer-events: none;
-}
-
-/* Panel styles */
-.panel {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
-.panel-header {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
 /* Smooth transitions */
 .transition-all {
   transition-property: all;
@@ -141,38 +198,10 @@
   transition-duration: 200ms;
 }
 
-/* Node type color dots */
-.node-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-/* Graph canvas background */
-.graph-canvas-bg {
-  background: radial-gradient(ellipse at center, #0F0F1A 0%, var(--bg-primary) 70%);
-}
-
-/* Typing cursor animation */
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-.cursor-blink::after {
-  content: "|";
-  animation: blink 1s step-end infinite;
-  color: var(--accent-blue);
-}
-
 /* Fade in animation */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
-}
-.animate-fade-in {
-  animation: fadeIn 0.25s ease-out;
 }
 
 /* Slide in from right */
@@ -180,18 +209,14 @@
   from { transform: translateX(20px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
-.animate-slide-in-right {
-  animation: slideInRight 0.3s ease-out;
-}
 
-/* Pulse ring */
-@keyframes pulseRing {
-  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
-  70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
-  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-}
-.status-pulse {
-  animation: pulseRing 2s infinite;
+/* The marker over what waits, line by line. */
+.marked {
+  background: var(--mark);
+  color: var(--mark-ink);
+  box-shadow: 0 0 0 4px var(--mark);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* Controls that a role may not use sit in a disabled fieldset. They have to look like it. */
@@ -211,9 +236,9 @@ fieldset:disabled :is(button, select, input, textarea) {
   position: absolute;
   top: 0;
   left: 0;
-  font: 11px/14px Inter, system-ui, sans-serif;
-  color: #e4e4e7;
-  text-shadow: 0 0 3px #050508, 0 0 3px #050508, 0 0 6px #050508;
+  font: 500 11px/14px var(--font-face), system-ui, sans-serif;
+  color: var(--ink);
+  text-shadow: 0 0 3px var(--ground), 0 0 3px var(--ground), 0 0 6px var(--ground);
   white-space: nowrap;
   user-select: none;
 }

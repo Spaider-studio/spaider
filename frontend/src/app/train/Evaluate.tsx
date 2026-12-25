@@ -39,11 +39,11 @@ export function Metrics({ version }: { version: ModelVersion }) {
         ["Questions", String(result.items)],
       ].map(([name, value]) => (
         <div key={name} className="flex gap-1">
-          <dt className="text-zinc-400">{name}</dt>
+          <dt className="text-quiet">{name}</dt>
           <dd className="tabular-nums">{value}</dd>
         </div>
       ))}
-      <div className={result.passed ? "text-emerald-400" : "text-amber-300"}>
+      <div className={result.passed ? "text-yes" : "text-warn"}>
         {result.passed ? "✓ measurably better" : "✗ not measurably better, so it cannot be promoted"}
       </div>
     </dl>
@@ -76,9 +76,9 @@ export default function Evaluate({ version, onDone }: { version: ModelVersion; o
   }
 
   return (
-    <details className="mt-2 rounded border border-white/10 p-3">
+    <details className="mt-2 rounded border border-line p-3">
       <summary className="cursor-pointer text-sm">Compare it with the default model</summary>
-      <p className="my-2 max-w-2xl text-xs text-zinc-400">
+      <p className="my-2 max-w-2xl text-xs text-quiet">
         Both models answer the same questions from this knowledge base, and the answers are compared with yours. Use
         questions the training did not see. One per line: <code>Where do we deploy the shop? | Fly.io</code>. At least{" "}
         {LEAST}.
@@ -89,13 +89,13 @@ export default function Evaluate({ version, onDone }: { version: ModelVersion; o
         value={text}
         onChange={(event) => setText(event.target.value)}
         rows={6}
-        className="mb-2 w-full rounded border border-white/10 bg-black/30 p-2 font-mono text-xs"
+        className="mb-2 w-full rounded border border-line bg-ground p-2 font-mono text-xs"
       />
       <div className="flex flex-wrap items-center gap-3">
         <Button onClick={() => void run()} disabled={busy || !!problem || items.length < LEAST}>
           {busy ? "Comparing, this takes minutes…" : "Compare"}
         </Button>
-        <span className={`text-xs ${problem ? "text-red-400" : "text-zinc-400"}`}>{problem || `${items.length} of at least ${LEAST}`}</span>
+        <span className={`text-xs ${problem ? "text-no" : "text-quiet"}`}>{problem || `${items.length} of at least ${LEAST}`}</span>
       </div>
     </details>
   );

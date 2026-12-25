@@ -26,11 +26,11 @@ interface WorkflowSelectorProps {
 }
 
 const KIND_STYLE: Record<EventKind, { icon: LucideIcon; color: string }> = {
-  write: { icon: Database, color: "text-[#10B981]" },
-  ask: { icon: Search, color: "text-[#60A5FA]" },
-  decide: { icon: UserCheck, color: "text-[#F59E0B]" },
-  failed: { icon: XCircle, color: "text-[#F87171]" },
-  other: { icon: CircleDot, color: "text-[#A1A1AA]" },
+  write: { icon: Database, color: "text-yes" },
+  ask: { icon: Search, color: "text-main" },
+  decide: { icon: UserCheck, color: "text-warn" },
+  failed: { icon: XCircle, color: "text-no" },
+  other: { icon: CircleDot, color: "text-quiet" },
 };
 
 /** What a run was, in words, and where its text came from. */
@@ -83,16 +83,16 @@ export default function WorkflowSelector({
   return (
     <div className="flex flex-col h-full">
       {/* Filters */}
-      <div className="p-3 border-b border-[#2A2A35] space-y-2">
+      <div className="p-3 border-b border-line space-y-2">
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#8B93A3]" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-quiet" />
           <input
             type="text"
             aria-label="Search the loaded entries"
             placeholder="Search the loaded entries…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 bg-[#0A0A0F] border border-[#2A2A35] rounded-lg text-xs text-[#E4E4E7] placeholder-[#8B93A3] focus:outline-none focus:border-[#3B82F6]/50 transition-colors"
+            className="w-full pl-8 pr-3 py-1.5 bg-ground border border-line rounded-lg text-xs text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
           />
         </div>
       </div>
@@ -101,11 +101,11 @@ export default function WorkflowSelector({
       <div className="flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center py-12">
-            <div className="w-5 h-5 rounded-full border-2 border-[#3B82F6]/30 border-t-[#3B82F6] animate-spin" />
+            <div className="w-5 h-5 rounded-full border-2 border-main/30 border-t-main animate-spin" />
           </div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-12 px-4">
-            <p className="text-xs text-[#8B93A3]">
+            <p className="text-xs text-quiet">
               {failed
                 ? "The run list could not be loaded. See the message above."
                 : runs.length === 0
@@ -124,26 +124,26 @@ export default function WorkflowSelector({
                   key={run.id}
                   onClick={() => onSelectRun(run)}
                   className={cn(
-                    "text-left px-3 py-2.5 border-b border-[#2A2A35]/50 transition-all",
+                    "text-left px-3 py-2.5 border-b border-line transition-all",
                     active
-                      ? "bg-[#3B82F6]/10 border-l-2 border-l-[#3B82F6]"
-                      : "hover:bg-white/[0.02] border-l-2 border-l-transparent"
+                      ? "bg-main/10 border-l-2 border-l-main"
+                      : "hover:bg-ink/3 border-l-2 border-l-transparent"
                   )}
                 >
                   <div className="flex items-center gap-2 mb-1">
                     <KindIcon className={cn("w-3.5 h-3.5 flex-shrink-0", color)} />
-                    <span className="text-xs font-medium text-[#E4E4E7] truncate">
+                    <span className="text-xs font-medium text-ink truncate">
                       {titleOf(run)}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 ml-5.5">
-                    <span className="text-[10px] text-[#8B93A3]">
+                    <span className="text-[10px] text-quiet">
                       {[run.by_name, kbName(run)].filter(Boolean).join(" · ")}
                     </span>
-                    <span className="text-[10px] text-[#8B93A3]">
+                    <span className="text-[10px] text-quiet">
                       {formatTime(run.finished_at ?? run.started_at)}
                     </span>
-                    <span className="text-[10px] text-[#8B93A3]">
+                    <span className="text-[10px] text-quiet">
                       {run.event_count} {run.event_count === 1 ? "event" : "events"}
                     </span>
                   </div>
@@ -155,7 +155,7 @@ export default function WorkflowSelector({
         {onMore && !loading && (
           <button
             onClick={onMore}
-            className="w-full px-3 py-2.5 text-xs text-[#60A5FA] hover:bg-white/[0.02] transition-colors"
+            className="w-full px-3 py-2.5 text-xs text-main hover:bg-ink/3 transition-colors"
           >
             Load older entries
           </button>

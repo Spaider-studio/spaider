@@ -48,7 +48,7 @@ export default function ReviewSettings({
   const current = MODES.find((item) => item.id === mode);
 
   return (
-    <details className="mb-5 rounded border border-white/10 p-3 text-sm">
+    <details className="mb-5 rounded border border-line p-3 text-sm">
       <summary className="cursor-pointer font-medium">
         Who has to wait: {current?.label ?? mode}
       </summary>
@@ -66,19 +66,19 @@ export default function ReviewSettings({
                 onChange={() => void change(item.id)}
               />
               <span>
-                {item.label} <span className="block text-xs text-zinc-400">{item.who}</span>
+                {item.label} <span className="block text-xs text-quiet">{item.who}</span>
               </span>
             </label>
           ))}
         </fieldset>
       ) : (
-        <p className="mt-2 text-xs text-zinc-400">{current?.who} Only stewards can change this.</p>
+        <p className="mt-2 text-xs text-quiet">{current?.who} Only stewards can change this.</p>
       )}
       {mayEdit && (
-        <div className="mt-4 border-t border-white/10 pt-3">
+        <div className="mt-4 border-t border-line pt-3">
           {/* It follows the choice above until somebody sets it, so read it again. */}
           <SupersessionToggle key={mode} agentId={agentId} />
-          <p className="mt-2 text-xs text-zinc-400">
+          <p className="mt-2 text-xs text-quiet">
             With Working, a new fact can replace an older one it contradicts. What is certain happens without asking and
             can be undone here, everything else waits as a dispute.
           </p>

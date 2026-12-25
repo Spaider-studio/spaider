@@ -4,6 +4,8 @@ import { useEffect, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import type { GraphNode, GraphEdge } from "@/lib/types";
 import { flatFit, gather, hasPlace, NameLayer, NOTHING_COVERED, type DrawnNode, type Inset, type Placed } from "@/lib/graphView";
+import { paint } from "@/lib/paint";
+import { useDark } from "@/hooks/useDark";
 import { graphColor } from "@/lib/utils";
 
 type Look = { x: number; y: number; zoom: number };
@@ -37,6 +39,7 @@ export default function GraphCanvas2D({
   covered = NOTHING_COVERED,
   shown = "",
 }: Props) {
+  const dark = useDark();
   const containerRef = useRef<HTMLDivElement>(null);
   const namesRef = useRef<HTMLDivElement>(null);
   const coveredRef = useRef(covered);
@@ -61,7 +64,7 @@ export default function GraphCanvas2D({
         ...placesRef.current.get(n.id),
         fx: n.fx ?? undefined,
         fy: n.fy ?? undefined,
-        __color: dimmed ? "#1f2937" : graphColor(n),
+        __color: paint(dimmed ? "var(--graph-dim)" : graphColor(n)),
         __dimmed: dimmed,
         __size: size,
       };
@@ -144,11 +147,11 @@ export default function GraphCanvas2D({
           graphData={data}
           width={container.clientWidth}
           height={container.clientHeight}
-          backgroundColor="#0A0A0F"
+          backgroundColor={paint("var(--ground)")}
           nodeLabel={(n) => `${n.label} (${n.type})`}
           nodeColor={(n) => n.__color}
           nodeVal={(n) => n.__size}
-          linkColor={() => "rgba(107,114,128,0.5)"}
+          linkColor={() => paint("var(--graph-link)")}
           linkDirectionalArrowLength={4}
           linkDirectionalArrowRelPos={0.9}
           linkLabel={(l) => l.relation}
@@ -184,7 +187,7 @@ export default function GraphCanvas2D({
       const root = drawn;
       if (root) setTimeout(() => root.unmount(), 0);
     };
-  }, [nodes, edges, highlightedIds]); // eslint-disable-line
+  }, [nodes, edges, highlightedIds, dark]); // eslint-disable-line
 
   return (
     <div className="relative w-full h-full">

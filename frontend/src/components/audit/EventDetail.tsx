@@ -41,7 +41,7 @@ export default function EventDetail({ event }: EventDetailProps) {
   if (!event) {
     return (
       <div className="flex items-center justify-center h-full">
-        <p className="text-xs text-[#8B93A3]">
+        <p className="text-xs text-quiet">
           Choose an event for its details.
         </p>
       </div>
@@ -56,48 +56,48 @@ export default function EventDetail({ event }: EventDetailProps) {
       {/* Event identity */}
       <div className="mb-5">
         <div className="flex items-center gap-2 mb-3">
-          <FileText className="w-4 h-4 text-[#F59E0B]" />
-          <h2 className="text-sm font-semibold text-[#E4E4E7]">
+          <FileText className="w-4 h-4 text-warn" />
+          <h2 className="text-sm font-semibold text-ink">
             {eventLabel(event.type)}
           </h2>
         </div>
-        <div className="flex flex-col gap-2 text-[11px] text-[#A1A1AA]">
+        <div className="flex flex-col gap-2 text-[11px] text-quiet">
           <span className="flex items-center gap-2">
-            <Hash className="w-3 h-3 text-[#8B93A3]" />
+            <Hash className="w-3 h-3 text-quiet" />
             <span className="font-mono">{event.id}</span>
           </span>
           <span className="flex items-center gap-2">
-            <Clock className="w-3 h-3 text-[#8B93A3]" />
+            <Clock className="w-3 h-3 text-quiet" />
             {new Date(event.timestamp).toLocaleString("en-US")}
           </span>
           {event.by_name && (
             <span className="flex items-center gap-2">
-              <User className="w-3 h-3 text-[#8B93A3]" />
+              <User className="w-3 h-3 text-quiet" />
               {event.by_name}
             </span>
           )}
           <span className="flex items-center gap-2">
-            <Bot className="w-3 h-3 text-[#8B93A3]" />
+            <Bot className="w-3 h-3 text-quiet" />
             {event.agent_name || event.agent_id || "—"}
           </span>
         </div>
       </div>
 
       {/* Recorded payload */}
-      <div className="bg-[#12121A] border border-[#2A2A35] rounded-xl p-4">
-        <h3 className="text-[11px] font-semibold text-[#A1A1AA] uppercase tracking-wide mb-3">
+      <div className="bg-card border border-line rounded-xl p-4">
+        <h3 className="text-[11px] font-semibold text-quiet mb-3">
           Recorded payload
         </h3>
         {entries.length === 0 ? (
-          <p className="text-xs text-[#8B93A3]">No payload recorded for this event.</p>
+          <p className="text-xs text-quiet">No payload recorded for this event.</p>
         ) : (
           <dl className="flex flex-col gap-2.5">
             {entries.map(([key, value]) => (
               <div key={key} className="flex items-start gap-3">
-                <dt className="w-36 flex-shrink-0 text-[11px] text-[#8B93A3]">
+                <dt className="w-36 flex-shrink-0 text-[11px] text-quiet">
                   {FIELD_LABELS[key] ?? key}
                 </dt>
-                <dd className="flex-1 min-w-0 text-[11px] text-[#E4E4E7] whitespace-pre-wrap break-words font-mono">
+                <dd className="flex-1 min-w-0 text-[11px] text-ink whitespace-pre-wrap break-words font-mono">
                   {formatValue(value)}
                 </dd>
               </div>

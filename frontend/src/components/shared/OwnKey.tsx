@@ -42,7 +42,7 @@ export default function OwnKey() {
     <div className="text-sm">
       {secret && <SecretOnce title="Your new key" value={secret} onClose={close} />}
       <ErrorNote message={error} />
-      <p className="mb-3 text-xs leading-relaxed text-zinc-400">
+      <p className="mb-3 text-xs leading-relaxed text-quiet">
         Replace it if someone else may have seen it. The old key stops working at once, in the terminal as well: store the
         new one there with <code>spaider login</code>. Keys of your editors are separate and keep working.
       </p>

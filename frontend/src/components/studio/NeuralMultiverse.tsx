@@ -13,6 +13,7 @@ import { useGraph } from "@/hooks/useGraph";
 import type { GraphNode, GraphEdge } from "@/lib/types";
 import { countKnowledge, totalKnowledge } from "@/lib/graphCounts";
 import { agentColor, cn, formatCount } from "@/lib/utils";
+import { wash } from "@/lib/paint";
 
 /** "1,983 of 5,190", or just "1,983" if that is all. */
 const partOf = (part: number, all: number) =>
@@ -133,12 +134,12 @@ export default function NeuralMultiverse() {
     : null;
 
   return (
-    <div className="relative flex w-full h-full overflow-hidden bg-[#050508]">
+    <div className="relative flex h-full w-full flex-col-reverse overflow-hidden bg-ground md:flex-row">
       {/* ------------------------------------------------------------------ */}
       {/* Left column: agent sidebar + swarm panel                            */}
       {/* ------------------------------------------------------------------ */}
-      <div className="flex flex-col h-full">
-        <div className="flex-1 min-h-0 overflow-hidden">
+      <div className="flex h-1/2 flex-shrink-0 flex-col overflow-y-auto md:h-full md:overflow-hidden">
+        <div className="md:min-h-0 md:flex-1 md:overflow-hidden">
           <AgentSidebar
             agents={agents}
             selectedAgentId={selectedAgentId}
@@ -152,8 +153,7 @@ export default function NeuralMultiverse() {
         </div>
 
         <div
-          className="w-64 border-t border-white/8 bg-black/70 backdrop-blur-xl overflow-y-auto"
-          style={{ maxHeight: "45vh" }}
+          className="border-t border-line bg-card md:max-h-[45vh] md:w-64 md:overflow-y-auto"
         >
           <div className="p-3">
             <SwarmDashboard />
@@ -183,17 +183,17 @@ export default function NeuralMultiverse() {
 
         {/* Loading overlay */}
         {loading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#050508]/80 backdrop-blur-sm z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-ground z-10">
             <div className="flex flex-col items-center gap-3">
-              <div className="w-10 h-10 rounded-full border-2 border-violet-500/30 border-t-violet-500 animate-spin" />
-              <p className="text-white/50 text-sm">Loading all knowledge bases…</p>
+              <div className="w-10 h-10 rounded-full border-2 border-main/30 border-t-main animate-spin" />
+              <p className="text-quiet text-sm">Loading all knowledge bases…</p>
             </div>
           </div>
         )}
 
         {/* Error banner */}
         {error && !loading && (
-          <div role="alert" className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-red-500/10 border border-red-500/30 text-red-300 text-xs px-4 py-2 rounded-lg backdrop-blur-sm">
+          <div role="alert" className="absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-card border border-no/30 text-no text-xs px-4 py-2 rounded-lg">
             {error}
           </div>
         )}
@@ -203,7 +203,7 @@ export default function NeuralMultiverse() {
           <button
             onClick={fetchData}
             disabled={loading}
-            className="flex items-center gap-1.5 bg-black/60 hover:bg-black/80 border border-white/10 text-white/60 hover:text-white/90 text-xs px-3 py-1.5 rounded-lg backdrop-blur-sm transition-colors disabled:opacity-40"
+            className="flex items-center gap-1.5 bg-card hover:bg-raised border border-line text-quiet hover:text-ink text-xs px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40"
             title="Refresh"
           >
             <RefreshCw className={cn("w-3 h-3", loading && "animate-spin")} />
@@ -214,7 +214,7 @@ export default function NeuralMultiverse() {
               handleSelectAgent(null);
               handleSelectSwarm(null);
             }}
-            className="flex items-center gap-1.5 bg-black/60 hover:bg-black/80 border border-white/10 text-white/60 hover:text-white/90 text-xs px-3 py-1.5 rounded-lg backdrop-blur-sm transition-colors"
+            className="flex items-center gap-1.5 bg-card hover:bg-raised border border-line text-quiet hover:text-ink text-xs px-3 py-1.5 rounded-lg transition-colors"
             title="Reset camera to overview"
           >
             <Maximize2 className="w-3 h-3" />
@@ -229,27 +229,26 @@ export default function NeuralMultiverse() {
           return (
             <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20">
               <div
-                className="flex items-center gap-3 bg-black/70 border rounded-xl px-4 py-2 backdrop-blur-md shadow-xl"
-                style={{ borderColor: cluster.color + "44" }}
+                className="flex items-center gap-3 bg-card border rounded-xl px-4 py-2 shadow-xl"
+                style={{ borderColor: wash(cluster.color, 40) }}
               >
                 <span
                   className="w-2.5 h-2.5 rounded-full flex-shrink-0"
                   style={{
                     backgroundColor: cluster.color,
-                    boxShadow: `0 0 8px 2px ${cluster.color}66`,
                   }}
                 />
                 <div>
-                  <p className="text-white/90 text-sm font-semibold leading-tight">
+                  <p className="text-ink text-sm font-semibold leading-tight">
                     {cluster.name}
                   </p>
-                  <p className="text-white/55 text-[10px]">
+                  <p className="text-quiet text-[10px]">
                     {formatCount(cluster.nodeCount)} nodes · {formatCount(cluster.edgeCount)} relations
                   </p>
                 </div>
                 <button
                   onClick={() => handleSelectAgent(null)}
-                  className="ml-2 p-0.5 rounded hover:bg-white/10 text-white/55 hover:text-white/70 transition-colors"
+                  className="ml-2 p-0.5 rounded hover:bg-ink/10 text-quiet hover:text-ink transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -261,35 +260,33 @@ export default function NeuralMultiverse() {
         {/* ── Dual-agent swarm focus banner ── */}
         {selectedSwarm && swarmSourceCluster && swarmTargetCluster && (
           <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20">
-            <div className="flex items-center gap-3 bg-black/70 border border-cyan-400/25 rounded-xl px-4 py-2 backdrop-blur-md shadow-xl shadow-cyan-900/20">
-              <Zap className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
+            <div className="flex items-center gap-3 bg-card border border-main/15 rounded-xl px-4 py-2 shadow-xl">
+              <Zap className="w-3.5 h-3.5 text-main flex-shrink-0" />
               <div className="flex items-center gap-2">
                 <span
                   className="w-2 h-2 rounded-full flex-shrink-0"
                   style={{
                     backgroundColor: swarmSourceCluster.color,
-                    boxShadow: `0 0 6px 2px ${swarmSourceCluster.color}66`,
                   }}
                 />
-                <p className="text-white/90 text-sm font-semibold">
+                <p className="text-ink text-sm font-semibold">
                   {swarmSourceCluster.name}
                 </p>
-                <span className="text-cyan-400/70 text-xs font-bold">➔</span>
+                <span className="text-main text-xs font-bold">➔</span>
                 <span
                   className="w-2 h-2 rounded-full flex-shrink-0"
                   style={{
                     backgroundColor: swarmTargetCluster.color,
-                    boxShadow: `0 0 6px 2px ${swarmTargetCluster.color}66`,
                   }}
                 />
-                <p className="text-white/90 text-sm font-semibold">
+                <p className="text-ink text-sm font-semibold">
                   {swarmTargetCluster.name}
                 </p>
               </div>
-              <p className="text-cyan-400/50 text-[10px] ml-1">Shared connection</p>
+              <p className="text-main text-[10px] ml-1">Shared connection</p>
               <button
                 onClick={() => handleSelectSwarm(null)}
-                className="ml-1 p-0.5 rounded hover:bg-white/10 text-white/55 hover:text-white/70 transition-colors"
+                className="ml-1 p-0.5 rounded hover:bg-ink/10 text-quiet hover:text-ink transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -299,35 +296,35 @@ export default function NeuralMultiverse() {
 
         {/* Node detail tooltip */}
         {hoveredNode && (
-          <div className="absolute bottom-6 right-6 z-20 w-72 bg-black/80 border border-white/10 rounded-xl p-4 backdrop-blur-md shadow-2xl">
+          <div className="absolute bottom-6 right-6 z-20 w-72 bg-card border border-line rounded-xl p-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2 mb-2">
               <div className="flex items-center gap-2">
                 <span
                   className="w-2 h-2 rounded-full flex-shrink-0"
                   style={{ backgroundColor: agentColor(hoveredNode.agent_id) }}
                 />
-                <p className="text-white/90 font-semibold text-sm leading-tight truncate">
+                <p className="text-ink font-semibold text-sm leading-tight truncate">
                   {hoveredNode.label}
                 </p>
               </div>
               <button
                 onClick={() => setHoveredNode(null)}
-                className="p-0.5 text-white/55 hover:text-white/70 transition-colors flex-shrink-0"
+                className="p-0.5 text-quiet hover:text-ink transition-colors flex-shrink-0"
               >
                 <X className="w-3 h-3" />
               </button>
             </div>
-            <p className="text-[10px] text-violet-400 font-mono uppercase mb-2">
+            <p className="text-[10px] text-main font-mono mb-2">
               {hoveredNode.type}
             </p>
             {!!hoveredNode.properties?.description && (
-              <p className="text-white/50 text-xs leading-relaxed line-clamp-3">
+              <p className="text-quiet text-xs leading-relaxed line-clamp-3">
                 {String(hoveredNode.properties.description)}
               </p>
             )}
-            <div className="mt-2 pt-2 border-t border-white/8 flex items-center gap-1.5">
-              <Info className="w-3 h-3 text-white/55 flex-shrink-0" />
-              <p className="text-white/55 text-[10px] truncate">
+            <div className="mt-2 pt-2 border-t border-line flex items-center gap-1.5">
+              <Info className="w-3 h-3 text-quiet flex-shrink-0" />
+              <p className="text-quiet text-[10px] truncate">
                 Agent: {hoveredNode.agent_id ?? "—"}
               </p>
             </div>
@@ -335,7 +332,7 @@ export default function NeuralMultiverse() {
         )}
 
         {/* Bottom-left: status */}
-        <div className="absolute bottom-3 left-3 z-10 text-white/55 text-[10px] font-mono pointer-events-none">
+        <div className="absolute bottom-3 left-3 z-10 text-quiet text-[10px] font-mono pointer-events-none">
           All knowledge bases · {partOf(drawn.nodes, all.nodes)} things · {partOf(drawn.edges, all.edges)} connections · refreshed{" "}
           {lastRefresh.toLocaleTimeString("en-US")}
         </div>

@@ -16,7 +16,7 @@ export default function LoadingSpinner({ size = "md", className }: Props) {
       className={cn(
         sizes[size],
         borders[size],
-        "rounded-full border-gray-700 border-t-accent-blue animate-spin",
+        "rounded-full border-line border-t-main animate-spin",
         className
       )}
     />

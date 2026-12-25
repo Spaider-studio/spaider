@@ -17,6 +17,7 @@ import NodeDetailPanel from "@/components/studio/NodeDetailPanel";
 import SwarmDashboard from "@/components/studio/SwarmDashboard";
 import LivePheromoneStream from "@/components/studio/LivePheromoneStream";
 import Sidebar from "@/components/layout/Sidebar";
+import Logo from "@/components/shared/Logo";
 import CommandPaletteHost from "@/components/layout/CommandPaletteHost";
 import ModelNotice from "@/components/layout/ModelNotice";
 import type { Agent } from "@/lib/types";
@@ -52,10 +53,10 @@ function AgentDropdown({
     <div className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-xs text-white/70 hover:border-white/20 hover:text-white transition-all"
+        className="flex items-center gap-2 px-3 py-1.5 bg-ink/5 border border-line rounded-lg text-xs text-quiet hover:border-edge hover:text-ink transition-all"
       >
         {resolvedId === null ? (
-          <Globe2 className="w-3 h-3 text-cyan-400" />
+          <Globe2 className="w-3 h-3 text-main" />
         ) : (
           <span
             className="w-2 h-2 rounded-full flex-shrink-0"
@@ -67,20 +68,20 @@ function AgentDropdown({
       </button>
 
       {open && (
-        <div className="absolute top-full mt-1 right-0 w-52 max-h-[60vh] overflow-y-auto bg-[#0d0d14] border border-white/10 rounded-xl shadow-2xl z-[60] backdrop-blur-md">
+        <div className="absolute top-full mt-1 right-0 w-52 max-h-[60vh] overflow-y-auto bg-card border border-line rounded-xl shadow-2xl z-[60] ">
           {/* Multiverse option */}
           {overview && <button
             onClick={() => { onChange(null); setOpen(false); }}
             className={cn(
               "w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors",
-              resolvedId === null ? "bg-cyan-500/15 text-cyan-300" : "text-white/60 hover:bg-white/5 hover:text-white"
+              resolvedId === null ? "bg-main/15 text-main" : "text-quiet hover:bg-ink/5 hover:text-ink"
             )}
           >
-            <Globe2 className="w-3.5 h-3.5 text-cyan-400" />
+            <Globe2 className="w-3.5 h-3.5 text-main" />
             <span>All knowledge bases</span>
           </button>}
 
-          <div className="border-t border-white/5 my-1" />
+          <div className="border-t border-line my-1" />
 
           {/* Agent list */}
           {agents.map((a) => (
@@ -89,7 +90,7 @@ function AgentDropdown({
               onClick={() => { onChange(a.id); setOpen(false); }}
               className={cn(
                 "w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors",
-                agentId === a.id ? "bg-white/10 text-white" : "text-white/60 hover:bg-white/5 hover:text-white"
+                agentId === a.id ? "bg-ink/10 text-ink" : "text-quiet hover:bg-ink/5 hover:text-ink"
               )}
             >
               <span
@@ -97,12 +98,12 @@ function AgentDropdown({
                 style={{ background: agentColor(a.id) }}
               />
               <span className="truncate flex-1 text-left">{a.name}</span>
-              {agentId === a.id && <span className="text-white/55 text-[10px]">active</span>}
+              {agentId === a.id && <span className="text-quiet text-[10px]">active</span>}
             </button>
           ))}
 
           {agents.length === 0 && (
-            <p className="px-3 py-2 text-xs text-white/55">No knowledge bases yet</p>
+            <p className="px-3 py-2 text-xs text-quiet">No knowledge bases yet</p>
           )}
         </div>
       )}
@@ -134,13 +135,13 @@ function LODToggle({
   return (
     <div
       title={tooltip}
-      className="flex items-center bg-white/5 border border-white/10 rounded-lg overflow-hidden"
+      className="flex items-center bg-ink/5 border border-line rounded-lg overflow-hidden"
     >
       <button
         onClick={() => onChange("auto")}
         className={cn(
           "flex items-center gap-1 px-2.5 py-1.5 text-[11px] transition-colors",
-          mode === "auto" ? "bg-cyan-500/20 text-cyan-300" : "text-white/55 hover:text-white/70"
+          mode === "auto" ? "bg-main/15 text-main" : "text-quiet hover:text-ink"
         )}
       >
         Auto
@@ -149,7 +150,7 @@ function LODToggle({
         onClick={() => onChange("clusters")}
         className={cn(
           "px-2.5 py-1.5 text-[11px] transition-colors",
-          mode === "clusters" ? "bg-cyan-500/20 text-cyan-300" : "text-white/55 hover:text-white/70"
+          mode === "clusters" ? "bg-main/15 text-main" : "text-quiet hover:text-ink"
         )}
       >
         Cluster
@@ -158,7 +159,7 @@ function LODToggle({
         onClick={() => onChange("full")}
         className={cn(
           "px-2.5 py-1.5 text-[11px] transition-colors",
-          mode === "full" ? "bg-cyan-500/20 text-cyan-300" : "text-white/55 hover:text-white/70"
+          mode === "full" ? "bg-main/15 text-main" : "text-quiet hover:text-ink"
         )}
       >
         Full
@@ -338,31 +339,31 @@ export default function StudioPage() {
 
   const whyEmpty = (
     <>
-      <p className="text-white/50 text-sm mb-1 font-medium">
+      <p className="text-quiet text-sm mb-1 font-medium">
         {error ? "The memory could not be loaded" : filteredOut ? "Nothing matches the filters" : "Nothing here yet"}
       </p>
       {error ? (
-        <p role="alert" className="text-white/55 text-xs">
+        <p role="alert" className="text-quiet text-xs">
           {error}
           {agentId === null && " Choose a knowledge base at the top."}
         </p>
       ) : filteredOut ? (
-        <button onClick={() => setFilters(NO_FILTERS)} className="text-cyan-400 hover:text-cyan-300 text-xs underline">
+        <button onClick={() => setFilters(NO_FILTERS)} className="text-main hover:text-main-strong text-xs underline">
           Show everything
         </button>
       ) : agentId === null && agents.length === 0 ? (
-        <p className="text-white/55 text-xs">
+        <p className="text-quiet text-xs">
           There is no knowledge base yet.{" "}
-          <a href="/agents" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+          <a href="/agents" className="text-main hover:text-main-strong underline underline-offset-2">
             Create the first one
           </a>
         </p>
       ) : (
-        <p className="text-white/55 text-xs">
+        <p className="text-quiet text-xs">
           {agentId === null
             ? "Choose a knowledge base to add something."
             : "Add a text in the left panel, or let your agent write."}{" "}
-          <Link href="/start" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+          <Link href="/start" className="text-main hover:text-main-strong underline underline-offset-2">
             First steps
           </Link>
         </p>
@@ -375,11 +376,11 @@ export default function StudioPage() {
   const askAll = agentId === null ? overview === true : everywhere && agents.length > 1;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#050508]">
+    <div className="flex h-dvh flex-col-reverse overflow-hidden bg-ground md:flex-row">
       <Sidebar />
       <CommandPaletteHost />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ModelNotice />
         <div className="flex-1 relative overflow-hidden">
           {/* ── Full-bleed graph canvas ── */}
@@ -387,13 +388,7 @@ export default function StudioPage() {
             {displayNodes.length === 0 && !isLoading ? (
               <div className="absolute inset-0 flex items-center justify-center">
                 <div className="text-center">
-                  <div className="w-20 h-20 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md flex items-center justify-center mx-auto mb-5 shadow-2xl">
-                    <svg viewBox="0 0 24 24" className="w-10 h-10 text-white/55" fill="none" stroke="currentColor" strokeWidth="1">
-                      <circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
-                      <line x1="12" y1="2" x2="12" y2="22" /><line x1="2" y1="12" x2="22" y2="12" />
-                      <line x1="4.9" y1="4.9" x2="19.1" y2="19.1" /><line x1="19.1" y1="4.9" x2="4.9" y2="19.1" />
-                    </svg>
-                  </div>
+                  <Logo className="mx-auto mb-5 h-16 w-16 text-quiet" />
                   {whyEmpty}
                 </div>
               </div>
@@ -416,35 +411,35 @@ export default function StudioPage() {
           )}
 
           {/* ── Toolbar ── */}
-          <div className="absolute top-0 left-0 right-0 h-10 z-20 backdrop-blur-md bg-black/40 border-b border-white/10 flex items-center px-2 gap-2 md:px-4 md:gap-3">
+          <div className="absolute top-0 left-0 right-0 h-10 z-20 bg-ground border-b border-line flex items-center px-2 gap-2 md:px-4 md:gap-3">
             <button
               onClick={() => setPanelOpen(!panelOpen)}
               aria-expanded={panelOpen}
-              className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/70 hover:text-white"
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-ink/5 px-3 py-1.5 text-xs text-quiet hover:text-ink"
             >
               <PanelLeft className="h-3 w-3" />
               {narrow ? (panelOpen ? "Picture" : "Ask and add") : panelOpen ? "Hide panel" : "Show panel"}
             </button>
-            <div className="hidden items-center gap-1.5 text-xs text-white/55 lg:flex">
+            <div className="hidden items-center gap-1.5 text-xs text-quiet lg:flex">
               <Layers className="w-3.5 h-3.5" />
-              <span className="text-blue-400 font-mono font-medium">{formatCount(count.nodes)}</span>
+              <span className="text-main font-mono font-medium">{formatCount(count.nodes)}</span>
               <span>{showClusters ? "groups" : "things"}</span>
-              <span className="text-white/55 mx-0.5">/</span>
-              <span className="text-emerald-400 font-mono font-medium">{formatCount(count.edges)}</span>
+              <span className="text-quiet mx-0.5">/</span>
+              <span className="text-yes font-mono font-medium">{formatCount(count.edges)}</span>
               <span>connections</span>
               {showClusters && totalNodeCount > 0 && (
                 <>
-                  <span className="text-white/55 mx-0.5">·</span>
-                  <span className="text-purple-400/80">
+                  <span className="text-quiet mx-0.5">·</span>
+                  <span className="text-main">
                     {formatCount(totalNodeCount)} things in total
                   </span>
                 </>
               )}
               {isTruncated && !showClusters && (
                 <>
-                  <span className="text-white/55 mx-0.5">·</span>
+                  <span className="text-quiet mx-0.5">·</span>
                   <span
-                    className="text-amber-400/80"
+                    className="text-warn"
                     title={`This memory has ${formatCount(serverNodeCount)} things. A part of them is loaded, with the connections between them.`}
                   >
                     of {formatCount(serverNodeCount)} in total
@@ -452,7 +447,7 @@ export default function StudioPage() {
                 </>
               )}
               {highlightedIds.size > 0 && (
-                <><span className="text-white/55 mx-0.5">·</span><span className="text-amber-400">{highlightedIds.size} highlighted</span></>
+                <><span className="text-quiet mx-0.5">·</span><span className="text-warn">{highlightedIds.size} highlighted</span></>
               )}
             </div>
 
@@ -472,19 +467,19 @@ export default function StudioPage() {
             )}
 
             {/* 2D/3D toggle */}
-            <div className={cn("flex items-center bg-white/5 border border-white/10 rounded-lg overflow-hidden", narrow && "hidden")}>
-              <button onClick={() => setIs3D(true)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", is3D ? "bg-violet-500/20 text-violet-300" : "text-white/55 hover:text-white/70")}>
+            <div className={cn("flex items-center bg-ink/5 border border-line rounded-lg overflow-hidden", narrow && "hidden")}>
+              <button onClick={() => setIs3D(true)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", is3D ? "bg-main/15 text-main" : "text-quiet hover:text-ink")}>
                 <Box className="w-3 h-3" />3D
               </button>
-              <button onClick={() => setIs3D(false)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", !is3D ? "bg-violet-500/20 text-violet-300" : "text-white/55 hover:text-white/70")}>
+              <button onClick={() => setIs3D(false)} className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors", !is3D ? "bg-main/15 text-main" : "text-quiet hover:text-ink")}>
                 <Grid2X2 className="w-3 h-3" />2D
               </button>
             </div>
 
-            <button onClick={handleRefresh} disabled={isLoading} className="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-xs text-white/50 hover:text-white/80 hover:border-white/20 transition-all disabled:opacity-40 backdrop-blur-sm">
+            <button onClick={handleRefresh} disabled={isLoading} className="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-ink/5 border border-line rounded-lg text-xs text-quiet hover:text-ink hover:border-edge transition-all disabled:opacity-40 ">
               <RefreshCw className={cn("w-3 h-3", isLoading && "animate-spin")} />Refresh
             </button>
-            <button onClick={handleClear} disabled={isLoading} className="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-xs text-white/50 hover:text-white hover:border-white/20 transition-all backdrop-blur-sm disabled:opacity-40">
+            <button onClick={handleClear} disabled={isLoading} className="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-ink/5 border border-line rounded-lg text-xs text-quiet hover:text-ink hover:border-edge transition-all disabled:opacity-40">
               <RotateCcw className="w-3 h-3" />Reset view
             </button>
           </div>
@@ -492,19 +487,19 @@ export default function StudioPage() {
           {/* ── Left panel ── */}
           <div
             hidden={!panelOpen}
-            className="absolute top-10 left-0 bottom-0 z-10 w-full overflow-y-auto border-r border-white/10 bg-black/90 backdrop-blur-md md:w-[285px] md:bg-black/50"
+            className="absolute top-10 left-0 bottom-0 z-10 w-full overflow-y-auto border-r border-line bg-card md:w-[285px] md:bg-card"
           >
-            <div className="flex flex-col divide-y divide-white/5">
+            <div className="flex flex-col divide-y divide-line">
               {narrow && stuck && <div className="p-4">{whyEmpty}</div>}
               <div className="flex flex-col gap-3 p-4">
                 {agentId !== null && agents.length > 1 && (
-                  <div role="group" aria-label="Where to look" className="flex gap-0.5 rounded-lg border border-white/10 bg-white/5 p-0.5 text-xs">
+                  <div role="group" aria-label="Where to look" className="flex gap-0.5 rounded-lg border border-line bg-ink/5 p-0.5 text-xs">
                     {[false, true].map((all) => (
                       <button
                         key={String(all)}
                         aria-pressed={everywhere === all}
                         onClick={() => setEverywhere(all)}
-                        className={cn("flex-1 rounded-md py-1", everywhere === all ? "bg-white/10 text-white" : "text-white/55 hover:text-white")}
+                        className={cn("flex-1 rounded-md py-1", everywhere === all ? "bg-ink/10 text-ink" : "text-quiet hover:text-ink")}
                       >
                         {all ? "All I can open" : "This one"}
                       </button>
@@ -522,14 +517,14 @@ export default function StudioPage() {
 
           {/* ── Right detail panel ── */}
           <div className={cn(
-            "absolute top-10 right-0 bottom-0 z-10 backdrop-blur-md bg-black/50 border-l border-white/10 overflow-y-auto transition-all duration-300",
-            detailOpen ? "w-full bg-black/90 md:w-[320px] md:bg-black/50" : "w-0 overflow-hidden border-l-0"
+            "absolute top-10 right-0 bottom-0 z-10 bg-card border-l border-line overflow-y-auto transition-all duration-300",
+            detailOpen ? "w-full bg-card md:w-[320px] md:bg-card" : "w-0 overflow-hidden border-l-0"
           )}>
             {selectedNode && detailOpen && (
               <div className="p-4">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-semibold text-white/55 uppercase tracking-wider">Details</span>
-                  <button onClick={() => setSelectedNode(null)} className="text-white/55 hover:text-white/70 transition-colors">
+                  <span className="text-xs font-semibold text-quiet">Details</span>
+                  <button onClick={() => setSelectedNode(null)} className="text-quiet hover:text-ink transition-colors">
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>

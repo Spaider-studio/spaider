@@ -47,7 +47,7 @@ async function world(mode: "off" | "contributors", supersede = false, agentName 
 async function reviewsFor(page: Page, key: string) {
   await loginWithKey(page, key);
   await counter(page).click();
-  await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /review/i })).toBeVisible();
 }
 
 async function second(browser: Browser): Promise<Page> {

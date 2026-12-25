@@ -60,17 +60,17 @@ export default function SupersessionToggle({
       title="Replace: a newer fact takes the place of the old one, and answers use only the new one. Keep both: the full history stays."
     >
       {on ? (
-        <Zap className="w-3.5 h-3.5 flex-shrink-0 text-amber-400" />
+        <Zap className="w-3.5 h-3.5 flex-shrink-0 text-warn" />
       ) : (
-        <History className="w-3.5 h-3.5 flex-shrink-0 text-[#8B93A3]" />
+        <History className="w-3.5 h-3.5 flex-shrink-0 text-quiet" />
       )}
-      <span className="text-[11px] text-[#A1A1AA]">When a fact changes</span>
+      <span className="text-[11px] text-quiet">When a fact changes</span>
 
       <div
         className={`flex items-center gap-0.5 rounded-lg border p-0.5 transition-all duration-300 ${
           on
-            ? "border-amber-500/50 bg-amber-950/30 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
-            : "border-[#2A2A35] bg-[#1A1A25]"
+            ? "border-warn/50 bg-warn/10"
+            : "border-line bg-raised"
         }`}
       >
         <button
@@ -79,8 +79,8 @@ export default function SupersessionToggle({
           disabled={busy || !ready}
           className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 ${
             ready && !on
-              ? "bg-[#2A2A35] text-[#E4E4E7]"
-              : "text-[#8B93A3] hover:text-[#A1A1AA]"
+              ? "bg-line text-ink"
+              : "text-quiet hover:text-ink"
           }`}
         >
           Keep both
@@ -91,8 +91,8 @@ export default function SupersessionToggle({
           disabled={busy || !ready}
           className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 ${
             on
-              ? "bg-amber-700 text-white shadow-[0_0_8px_rgba(245,158,11,0.5)]"
-              : "text-[#8B93A3] hover:text-[#A1A1AA]"
+              ? "bg-warn text-on"
+              : "text-quiet hover:text-ink"
           }`}
         >
           {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : null}

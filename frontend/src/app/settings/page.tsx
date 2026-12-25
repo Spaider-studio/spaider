@@ -73,17 +73,17 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#0A0A0F]">
+    <div className="flex h-dvh flex-col-reverse overflow-hidden bg-ground md:flex-row">
       <Sidebar />
-      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-2xl mx-auto">
             {/* Header */}
             <div className="mb-8">
-              <h1 className="text-2xl font-bold text-[#E4E4E7] mb-1">Settings</h1>
-              <p className="text-sm text-[#A1A1AA]">
+              <h1 className="text-2xl font-extrabold tracking-tight md:text-3xl mb-1">Settings</h1>
+              <p className="text-sm text-quiet">
                 See how this server runs, and erase what should not be kept
               </p>
             </div>
@@ -93,8 +93,8 @@ export default function SettingsPage() {
               <div className="grid grid-cols-2 gap-4">
                 {about(health).map((item) => (
                   <div key={item.label} className="flex flex-col gap-0.5">
-                    <span className="text-xs text-[#8B93A3]">{item.label}</span>
-                    <span className="text-sm text-[#E4E4E7] font-mono">{item.value}</span>
+                    <span className="text-xs text-quiet">{item.label}</span>
+                    <span className="text-sm text-ink font-mono">{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -126,7 +126,7 @@ export default function SettingsPage() {
                 href="https://github.com/Spaider-studio/spaider"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-4 flex items-center gap-2 text-xs text-[#3B82F6] hover:text-[#60A5FA] transition-colors"
+                className="mt-4 flex items-center gap-2 text-xs text-main hover:text-main-strong transition-colors"
               >
                 View documentation <ExternalLink className="w-3 h-3" />
               </a>
@@ -137,12 +137,12 @@ export default function SettingsPage() {
               title="Erase data (GDPR)"
               icon={<Shield className="w-4 h-4" />}
             >
-              <div className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg p-4 mb-4">
+              <div className="bg-ground border border-line rounded-lg p-4 mb-4">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-4 h-4 text-[#F59E0B] flex-shrink-0 mt-0.5" />
-                  <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-warn flex-shrink-0 mt-0.5" />
+                  <p className="text-xs text-quiet leading-relaxed">
                     This deletes a knowledge base with everything stored for it: facts, original texts, proposals, datasets,
-                    keys and its audit log. It <strong className="text-[#E4E4E7]">cannot be undone</strong>. One
+                    keys and its audit log. It <strong className="text-ink">cannot be undone</strong>. One
                     entry stays that says when it was erased and by whom, without content.
                     <br />
                     Not reached from here: backups and exports, what another knowledge base copied, what was sent to a
@@ -156,11 +156,11 @@ export default function SettingsPage() {
 
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm text-[#E4E4E7] font-medium">Choose what to erase</span>
+                  <span className="text-sm text-ink font-medium">Choose what to erase</span>
                   <button
                     onClick={loadAgents}
                     disabled={loadingAgents}
-                    className="flex items-center gap-1.5 text-xs text-[#8B93A3] hover:text-[#A1A1AA] transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 text-xs text-quiet hover:text-ink transition-colors disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${loadingAgents ? "animate-spin" : ""}`} />
                     Refresh
@@ -172,7 +172,7 @@ export default function SettingsPage() {
                     <LoadingSpinner size="sm" />
                   </div>
                 ) : agents.length === 0 ? (
-                  <div className="flex items-center gap-2 py-3 text-xs text-[#8B93A3]">
+                  <div className="flex items-center gap-2 py-3 text-xs text-quiet">
                     <Bot className="w-4 h-4" />
                     {readable.length === 0 ? "There is no knowledge base" : "Only stewards can erase a knowledge base"}
                   </div>
@@ -181,18 +181,18 @@ export default function SettingsPage() {
                     {agents.map((agent) => (
                       <div
                         key={agent.id}
-                        className="flex items-center justify-between py-3 px-4 bg-[#0A0A0F] border border-[#2A2A35] rounded-lg"
+                        className="flex items-center justify-between py-3 px-4 bg-ground border border-line rounded-lg"
                       >
                         <div className="flex items-center gap-3">
-                          <Bot className="w-4 h-4 text-[#8B93A3]" />
+                          <Bot className="w-4 h-4 text-quiet" />
                           <div>
-                            <div className="text-sm text-[#E4E4E7]">{agent.name}</div>
-                            <div className="text-[11px] text-[#8B93A3] font-mono">{agent.id}</div>
+                            <div className="text-sm text-ink">{agent.name}</div>
+                            <div className="text-[11px] text-quiet font-mono">{agent.id}</div>
                           </div>
                         </div>
                         <button
                           onClick={() => setDeleteTarget(agent)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-[#EF4444]/10 hover:bg-[#EF4444]/20 border border-[#EF4444]/20 hover:border-[#EF4444]/40 text-[#EF4444] text-xs rounded-lg transition-all"
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-no/10 hover:bg-no/15 border border-no/15 hover:border-no/30 text-no text-xs rounded-lg transition-all"
                         >
                           <Trash2 className="w-3 h-3" />
                           Erase All Data
@@ -222,11 +222,11 @@ export default function SettingsPage() {
                   <div
                     key={s.key}
                     className={`flex items-center justify-between py-2.5 ${
-                      i < arr.length - 1 ? "border-b border-[#1A1A25]" : ""
+                      i < arr.length - 1 ? "border-b border-line" : ""
                     }`}
                   >
-                    <span className="text-sm text-[#A1A1AA]">{s.description}</span>
-                    <kbd className="px-2 py-0.5 bg-[#1A1A25] border border-[#2A2A35] rounded text-xs font-mono text-[#A1A1AA]">
+                    <span className="text-sm text-quiet">{s.description}</span>
+                    <kbd className="px-2 py-0.5 bg-raised border border-line rounded text-xs font-mono text-quiet">
                       {s.key}
                     </kbd>
                   </div>
@@ -288,10 +288,10 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mb-6 bg-[#12121A] border border-[#2A2A35] rounded-xl overflow-hidden">
-      <div className="flex items-center gap-2 px-5 py-3 border-b border-[#2A2A35] bg-[#0D0D15]">
-        <span className="text-[#8B93A3]">{icon}</span>
-        <span className="text-sm font-semibold text-[#E4E4E7]">{title}</span>
+    <div className="mb-6 bg-card border border-line rounded-xl overflow-hidden">
+      <div className="flex items-center gap-2 px-5 py-3 border-b border-line bg-ground">
+        <span className="text-quiet">{icon}</span>
+        <span className="text-sm font-semibold text-ink">{title}</span>
       </div>
       <div className="p-5">{children}</div>
     </div>
@@ -302,12 +302,12 @@ function ConfigRow({ label, value, hint }: { label: string; value: string; hint?
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between">
-        <span className="text-xs text-[#A1A1AA]">{label}</span>
-        <code className="text-xs text-[#3B82F6] font-mono bg-[#3B82F6]/10 px-2 py-0.5 rounded">
+        <span className="text-xs text-quiet">{label}</span>
+        <code className="text-xs text-main font-mono bg-main/10 px-2 py-0.5 rounded">
           {value}
         </code>
       </div>
-      {hint && <span className="text-[10px] text-[#8B93A3]">{hint}</span>}
+      {hint && <span className="text-[10px] text-quiet">{hint}</span>}
     </div>
   );
 }

@@ -67,8 +67,8 @@ describe("names", () => {
 });
 
 it("a node has one color, in every view and in the legend", () => {
-  expect(graphColor({ type: "PRODUCT", properties: {} })).toBe("#EC4899");
-  expect(graphColor({ type: "CLUSTER", properties: { original_type: "PRODUCT" } })).toBe("#EC4899");
-  expect(graphColor({ type: "WHATEVER" as never, properties: {} })).toBe("#6B7280");
+  expect(graphColor({ type: "PRODUCT", properties: {} })).toBe("var(--type-product)");
+  expect(graphColor({ type: "CLUSTER", properties: { original_type: "PRODUCT" } })).toBe("var(--type-product)");
+  expect(graphColor({ type: "WHATEVER" as never, properties: {} })).toBe("var(--type-other)");
   expect(graphColor({ type: "agent_core" as never, properties: {}, agent_id: "kb-1" })).toBe(agentColor("kb-1"));
 });

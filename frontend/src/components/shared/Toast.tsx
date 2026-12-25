@@ -37,15 +37,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const icons = {
-    success: <CheckCircle2 className="w-4 h-4 text-green-400" />,
-    error: <AlertCircle className="w-4 h-4 text-red-400" />,
-    info: <Info className="w-4 h-4 text-blue-400" />,
+    success: <CheckCircle2 className="w-4 h-4 text-yes" />,
+    error: <AlertCircle className="w-4 h-4 text-no" />,
+    info: <Info className="w-4 h-4 text-main" />,
   };
 
   const styles = {
-    success: "border-green-500/30 bg-green-500/10",
-    error: "border-red-500/30 bg-red-500/10",
-    info: "border-blue-500/30 bg-[#12121A]",
+    success: "border-yes/30 bg-yes/10",
+    error: "border-no/30 bg-no/10",
+    info: "border-main/30 bg-card",
   };
 
   return (
@@ -62,11 +62,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             )}
           >
             {icons[t.variant]}
-            <ToastPrimitive.Description className="text-sm text-gray-200 flex-1">
+            <ToastPrimitive.Description className="text-sm text-ink flex-1">
               {t.message}
             </ToastPrimitive.Description>
             <ToastPrimitive.Close asChild>
-              <button className="text-gray-400 hover:text-gray-300 transition-colors">
+              <button className="text-quiet hover:text-ink transition-colors">
                 <X className="w-3.5 h-3.5" />
               </button>
             </ToastPrimitive.Close>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, ErrorNote, reason } from "@/components/shared/ui";
 import { createKpr, recall, type Hit } from "@/lib/api";
 
-const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
+const FIELD = "rounded border border-line bg-ground px-2 py-1 text-sm";
 
 /** Look for something in another knowledge base, tick it, and propose it here. */
 export default function ProposeKnowledge({
@@ -53,7 +53,7 @@ export default function ProposeKnowledge({
 
   const picked = Object.entries(chosen);
   return (
-    <details className="mb-3 rounded border border-white/10 p-3 text-sm">
+    <details className="mb-3 rounded border border-line p-3 text-sm">
       <summary className="cursor-pointer font-medium">Propose knowledge from another knowledge base</summary>
       <div className="mt-3">
         <ErrorNote message={error} />
@@ -64,7 +64,7 @@ export default function ProposeKnowledge({
             void search();
           }}
         >
-          <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-zinc-400">
+          <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-quiet">
             Copy from
             <select
               value={source}
@@ -83,7 +83,7 @@ export default function ProposeKnowledge({
               ))}
             </select>
           </label>
-          <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-zinc-400">
+          <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-quiet">
             What about?
             <input value={words} onChange={(event) => setWords(event.target.value)} placeholder="deploying the shop" className={FIELD} />
           </label>
@@ -91,7 +91,7 @@ export default function ProposeKnowledge({
             Search
           </Button>
         </form>
-        {hits?.length === 0 && <p className="mt-3 text-zinc-400">Nothing stored there fits this.</p>}
+        {hits?.length === 0 && <p className="mt-3 text-quiet">Nothing stored there fits this.</p>}
         {!!hits?.length && (
           <ul className="mt-3 grid gap-1">
             {hits.map((hit) => (
@@ -118,13 +118,13 @@ export default function ProposeKnowledge({
         )}
         {picked.length > 0 && (
           <form
-            className="mt-3 flex flex-wrap items-end gap-2 border-t border-white/10 pt-3"
+            className="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3"
             onSubmit={(event) => {
               event.preventDefault();
               void propose();
             }}
           >
-            <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-zinc-400">
+            <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-quiet">
               Title of the proposal
               <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} className={FIELD} />
             </label>

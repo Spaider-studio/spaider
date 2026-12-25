@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
-import { Button, ErrorNote, reason as messageOf } from "@/components/shared/ui";
+import { Button, ErrorNote, PRIMARY, reason as messageOf } from "@/components/shared/ui";
 import {
   acceptReview,
   getReview,
@@ -13,13 +13,13 @@ import {
   type Review,
   type ReviewAction,
 } from "@/lib/api";
-import { formatAge, formatDate } from "@/lib/utils";
+import { cn, formatAge, formatDate } from "@/lib/utils";
 
 const POLL_MS = 2_000;
 const SETTLE_MS = 1000;
 // Beyond this, one block of text is lighter for the browser than a list.
 const MAX_LISTED = 200;
-const BOX = "max-h-80 overflow-y-auto whitespace-pre-wrap rounded border border-white/10 bg-black/30 p-3 text-sm [overflow-wrap:anywhere]";
+const BOX = "max-h-80 overflow-y-auto whitespace-pre-wrap rounded border border-line bg-ground p-3 text-sm [overflow-wrap:anywhere]";
 
 const DECIDED: Partial<Record<Review["status"], string>> = {
   accepted: "Accepted",
@@ -70,13 +70,13 @@ function Outcome({ review }: { review: Review }) {
       {lines.map(([label, texts]) =>
         texts?.length ? (
           <div key={label}>
-            <p className="mb-1 text-xs text-zinc-400">{label}</p>
+            <p className="mb-1 text-xs text-quiet">{label}</p>
             <Statements label={label} texts={texts} />
           </div>
         ) : null
       )}
       {!!result.disputes?.length && (
-        <p className="text-sm text-amber-200">
+        <p className="text-sm text-warn">
           It contradicts something else. {result.disputes.length === 1 ? "A new dispute is" : `${result.disputes.length} new disputes are`}{" "}
           waiting.
         </p>
@@ -205,53 +205,55 @@ export default function ReviewCard({
   const related = (review.related ?? []).filter((item) => !item.same);
 
   return (
-    <li className="rounded-lg border border-white/10 bg-white/[0.02]">
+    <li className={cn("rounded-lg border", open ? "border-transparent bg-card" : "border-line")}>
       <button
         ref={heading}
         onClick={toggle}
         aria-expanded={open}
         aria-controls={`${id}-body`}
-        className="block w-full rounded-lg px-4 py-3 text-left hover:bg-white/5"
+        className="block w-full rounded-lg px-4 py-3 text-left hover:bg-ink/5"
       >
-        <span className="line-clamp-2 text-sm text-zinc-100 [overflow-wrap:anywhere]">{title}</span>
-        <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-zinc-400">
-          <span className={dispute && waiting ? "text-amber-300" : undefined}>
+        <span className={cn("[overflow-wrap:anywhere]", open && waiting ? "line-clamp-6 text-xl font-bold" : "line-clamp-2 text-base")}>
+          <span className={open && waiting ? "marked" : undefined}>{title}</span>
+        </span>
+        <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-quiet">
+          <span className={dispute && waiting ? "text-warn" : undefined}>
             {outcome ?? (writing ? "Being written" : dispute ? "Contradicts an older statement" : "Proposal")}
           </span>
-          {!!review.conflicts && waiting && !dispute && <span className="text-amber-300">contradicts something current</span>}
+          {!!review.conflicts && waiting && !dispute && <span className="text-warn">contradicts something current</span>}
           {more > 0 && <span>and {more} more</span>}
           <span className="[overflow-wrap:anywhere]">
             written by {review.created_by_name ?? "someone unknown"}, <When at={review.created_at} />
           </span>
           {review.source && <span className="[overflow-wrap:anywhere]">source: {review.source}</span>}
           {review.clearance > 1 && <span>clearance {review.clearance}</span>}
-          {review.error && <span className="text-red-400">could not be written</span>}
+          {review.error && <span className="text-no">could not be written</span>}
         </span>
       </button>
 
-      <div id={`${id}-body`} hidden={!open} className="space-y-3 border-t border-white/10 px-4 py-3">
+      <div id={`${id}-body`} hidden={!open} className="space-y-3 border-t border-line px-4 py-3">
         <ErrorNote message={error} />
-        {!complete && !error && <p className="text-sm text-zinc-400">Loading…</p>}
+        {!complete && !error && <p className="text-sm text-quiet">Loading…</p>}
         {complete && (
           <>
             {review.erased ? (
-              <p className="text-sm text-zinc-400">The text was deleted. The decision stays on record.</p>
+              <p className="text-sm text-quiet">The text was deleted. The decision stays on record.</p>
             ) : (
               <div>
-                {dispute && <p className="mb-1 text-xs text-zinc-400">New</p>}
+                {dispute && <p className="mb-1 text-xs text-quiet">New</p>}
                 <Statements label={dispute ? "New statement" : "Proposed text"} texts={review.statements} />
               </div>
             )}
             {!!review.against?.length && (
               <div>
-                <p className="mb-1 text-xs text-zinc-400">{waiting ? "The memory says now" : "Older statement"}</p>
+                <p className="mb-1 text-xs text-quiet">{waiting ? "The memory says now" : "Older statement"}</p>
                 {review.against.map((text, index) => {
                   const written = review.against_written?.[index];
                   return (
                     <div key={index} className="mb-2">
                       <Statements label="Older statement" texts={[text]} />
                       {written?.at && (
-                        <p className="mt-1 text-xs text-zinc-400 [overflow-wrap:anywhere]">
+                        <p className="mt-1 text-xs text-quiet [overflow-wrap:anywhere]">
                           written by {written.by_name ?? "someone unknown"}, <When at={written.at} />
                         </p>
                       )}
@@ -262,29 +264,29 @@ export default function ReviewCard({
             )}
 
             {review.error && review.status === "open" && (
-              <p role="alert" className="text-sm text-red-400">
+              <p role="alert" className="text-sm text-no">
                 Nothing was written ({review.error}). Check that the language model can be reached, then accept it again.
               </p>
             )}
             {writing && (
-              <p role="status" className="flex items-center gap-2 text-sm text-amber-200">
+              <p role="status" className="flex items-center gap-2 text-sm text-warn">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Being written. The language model is at work, you can leave this page.
               </p>
             )}
             {review.status === "applying" && !writing && (
-              <p className="text-sm text-amber-200">Writing this was interrupted, so it has to be decided again.</p>
+              <p className="text-sm text-warn">Writing this was interrupted, so it has to be decided again.</p>
             )}
             {!!review.rejected_before && (
-              <p className="text-sm text-amber-200">The same text was rejected before.</p>
+              <p className="text-sm text-warn">The same text was rejected before.</p>
             )}
             {review.related?.some((item) => item.same) && (
-              <p className="text-sm text-zinc-400">The memory already says the same.</p>
+              <p className="text-sm text-quiet">The memory already says the same.</p>
             )}
 
             {may("accept") && !dispute && (
               <fieldset className="space-y-2">
-                <legend className="text-xs text-zinc-400">
+                <legend className="text-xs text-quiet">
                   Does it replace something? Tick what is no longer true with it.
                 </legend>
                 {related.map((item) => (
@@ -300,10 +302,10 @@ export default function ReviewCard({
                       }
                     />
                     <span className="[overflow-wrap:anywhere]">
-                      {item.text}
-                      <span className="block text-xs text-zinc-400">
+                      <span className={replaces.includes(item.ref) ? "line-through decoration-no decoration-2" : undefined}>{item.text}</span>
+                      <span className="block text-xs text-quiet">
                         {item.conflicts && (
-                          <span className="text-amber-300">Contradicts it{item.written_at ? ", " : ""}</span>
+                          <span className="text-warn">Contradicts it{item.written_at ? ", " : ""}</span>
                         )}
                         {item.written_at && (
                           <>
@@ -315,19 +317,19 @@ export default function ReviewCard({
                     </span>
                   </label>
                 ))}
-                <label className="block text-xs text-zinc-400">
+                <label className="block text-xs text-quiet">
                   {related.length ? "Another sentence, word for word" : "Nothing similar was found. If you know a sentence, enter it word for word"}
                   <input
                     value={other}
                     onChange={(event) => setOther(event.target.value)}
-                    className="mt-1 block w-full rounded border border-white/10 bg-black/30 px-2 py-1 text-sm text-zinc-100"
+                    className="mt-1 block w-full rounded border border-line bg-ground px-2 py-1 text-sm text-ink"
                   />
                 </label>
               </fieldset>
             )}
 
             {!waiting && (
-              <p className="text-sm text-zinc-400 [overflow-wrap:anywhere]">
+              <p className="text-sm text-quiet [overflow-wrap:anywhere]">
                 {outcome}
                 {review.decided_by_name && ` by ${review.decided_by_name}`}
                 {review.decided_at && (
@@ -342,7 +344,7 @@ export default function ReviewCard({
             <Outcome review={review} />
 
             {review.actions.length === 0 && review.status === "open" && (
-              <p className="text-sm text-zinc-400">Someone else has to decide this.</p>
+              <p className="text-sm text-quiet">Someone else has to decide this.</p>
             )}
             {rejecting ? (
               <form
@@ -352,14 +354,14 @@ export default function ReviewCard({
                   void decide(rejectReview(review.id, why.trim()));
                 }}
               >
-                <label className="block text-xs text-zinc-400">
+                <label className="block text-xs text-quiet">
                   Reason, shown to whoever wrote it (optional)
                   <input
                     autoFocus
                     maxLength={1000}
                     value={why}
                     onChange={(event) => setWhy(event.target.value)}
-                    className="mt-1 block w-full rounded border border-white/10 bg-black/30 px-2 py-1 text-sm text-zinc-100"
+                    className="mt-1 block w-full rounded border border-line bg-ground px-2 py-1 text-sm text-ink"
                   />
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -374,7 +376,7 @@ export default function ReviewCard({
             ) : (
               <div className="flex flex-wrap gap-2">
                 {may("accept") && (
-                  <Button disabled={busy || settling} onClick={accept} className="!bg-emerald-700 hover:!bg-emerald-600">
+                  <Button disabled={busy || settling} onClick={accept} className={PRIMARY}>
                     {dispute ? "Use the new one" : "Accept"}
                   </Button>
                 )}

@@ -19,16 +19,16 @@ function PerDay({ title, unit, color, days }: { title: string; unit: string; col
   const total = days.reduce((sum, item) => sum + item.n, 0);
   const shown = at === null ? null : days[at];
   return (
-    <figure className="rounded border border-white/10 p-4">
+    <figure className="rounded border border-line p-4">
       <figcaption className="mb-3">
-        <span className="block text-sm text-zinc-300">{title}</span>
+        <span className="block text-sm text-quiet">{title}</span>
         <span className="text-2xl font-semibold">{(shown?.n ?? total).toLocaleString()}</span>{" "}
-        <span className="text-xs text-zinc-400">{shown ? `on ${dayLabel(shown.day)}` : unit}</span>
+        <span className="text-xs text-quiet">{shown ? `on ${dayLabel(shown.day)}` : unit}</span>
       </figcaption>
       <div
         role="img"
         aria-label={`${title}: ${total} in ${days.length} days, at most ${most} on one day`}
-        className="flex h-28 items-end gap-0.5 border-b border-white/20"
+        className="flex h-28 items-end gap-0.5 border-b border-edge"
         onPointerLeave={() => setAt(null)}
       >
         {days.map((item, index) => (
@@ -49,7 +49,7 @@ function PerDay({ title, unit, color, days }: { title: string; unit: string; col
           </div>
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-xs text-zinc-400">
+      <div className="mt-1 flex justify-between text-xs text-quiet">
         <span>{dayLabel(days[0].day)}</span>
         <span>{dayLabel(days[days.length - 1].day)}</span>
       </div>
@@ -84,16 +84,16 @@ function UsageOf({ agentId }: { agentId: string }) {
   const used = usage?.people.length;
   return (
     <>
-      <p className="mb-4 max-w-2xl text-sm text-zinc-400">
+      <p className="mb-4 max-w-2xl text-sm text-quiet">
         How often agents and people wrote to this knowledge base and asked it, counted from the audit log. No text is kept
         for this.
       </p>
-      <label className="mb-4 flex items-center gap-2 text-xs text-zinc-400">
+      <label className="mb-4 flex items-center gap-2 text-xs text-quiet">
         Time
         <select
           value={days}
           onChange={(event) => setDays(Number(event.target.value))}
-          className="rounded border border-white/10 bg-black/30 px-2 py-1 text-sm"
+          className="rounded border border-line bg-ground px-2 py-1 text-sm"
         >
           {RANGES.map((range) => (
             <option key={range} value={range}>
@@ -104,7 +104,7 @@ function UsageOf({ agentId }: { agentId: string }) {
       </label>
       <ErrorNote message={error} />
       {usage && !usage.complete && (
-        <p role="status" className="mb-3 max-w-2xl rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
+        <p role="status" className="mb-3 max-w-2xl rounded border border-warn/30 bg-warn/10 p-2 text-sm">
           A part of the audit log did not answer, so these numbers are too low.
         </p>
       )}
@@ -112,14 +112,14 @@ function UsageOf({ agentId }: { agentId: string }) {
       {usage && !!used && (
         <>
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
-            <PerDay title="Written" unit="texts and notes" color="#3987e5" days={usage.days.map((item) => ({ day: item.day, n: item.written }))} />
-            <PerDay title="Asked" unit="questions and searches" color="#199e70" days={usage.days.map((item) => ({ day: item.day, n: item.asked }))} />
+            <PerDay title="Written" unit="texts and notes" color="var(--type-person)" days={usage.days.map((item) => ({ day: item.day, n: item.written }))} />
+            <PerDay title="Asked" unit="questions and searches" color="var(--type-organization)" days={usage.days.map((item) => ({ day: item.day, n: item.asked }))} />
           </div>
           <h2 className="mb-1 text-sm font-medium">By whom</h2>
           <div className="overflow-x-auto">
             <table className="w-full max-w-2xl text-left text-sm">
-              <thead className="text-xs text-zinc-400">
-                <tr className="border-b border-white/10">
+              <thead className="text-xs text-quiet">
+                <tr className="border-b border-line">
                   <th className="py-1 pr-4 font-normal">Person or agent</th>
                   <th className="py-1 pr-4 text-right font-normal">Written</th>
                   <th className="py-1 pr-4 text-right font-normal">Asked</th>
@@ -128,7 +128,7 @@ function UsageOf({ agentId }: { agentId: string }) {
               </thead>
               <tbody className="tabular-nums">
                 {usage.people.map((person) => (
-                  <tr key={person.id ?? "unknown"} className="border-b border-white/5">
+                  <tr key={person.id ?? "unknown"} className="border-b border-line">
                     <td className="py-1.5 pr-4">{person.name ?? (person.id ? "Someone who was removed" : "Not recorded")}</td>
                     <td className="py-1.5 pr-4 text-right">{person.written}</td>
                     <td className="py-1.5 pr-4 text-right">{person.asked}</td>
@@ -139,9 +139,9 @@ function UsageOf({ agentId }: { agentId: string }) {
             </table>
           </div>
           <details className="mt-4 text-sm">
-            <summary className="cursor-pointer text-zinc-400">Every day as a table</summary>
+            <summary className="cursor-pointer text-quiet">Every day as a table</summary>
             <table className="mt-2 text-left tabular-nums">
-              <thead className="text-xs text-zinc-400">
+              <thead className="text-xs text-quiet">
                 <tr>
                   <th className="pr-6 font-normal">Day</th>
                   <th className="pr-6 text-right font-normal">Written</th>

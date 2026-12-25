@@ -22,21 +22,21 @@ import { CLEARANCE_LEVELS, ROLES, roleLabel } from "@/lib/access";
 import { useKbMay, useMe, useOrgMay } from "@/hooks/useAccess";
 import Groups from "./Groups";
 
-const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
+const FIELD = "rounded border border-line bg-ground px-2 py-1 text-sm";
 
 function RoleGuide() {
   return (
-    <details className="mb-4 rounded border border-white/10 p-3 text-sm" open>
+    <details className="mb-4 rounded border border-line p-3 text-sm" open>
       <summary className="cursor-pointer font-medium">What each role can do</summary>
       <dl className="mt-2 grid gap-1 sm:grid-cols-[7rem_1fr]">
         {ROLES.map((role) => (
           <div key={role.id} className="contents">
-            <dt className="text-zinc-200">{role.label}</dt>
-            <dd className="text-zinc-400">{role.can}</dd>
+            <dt className="text-ink">{role.label}</dt>
+            <dd className="text-quiet">{role.can}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-2 text-xs text-zinc-400">
+      <p className="mt-2 text-xs text-quiet">
         Roles apply to this knowledge base only. Clearance is separate: it caps how sensitive a piece of knowledge
         someone can see, in every knowledge base.
       </p>
@@ -107,7 +107,7 @@ function AddMember({
   const ready = mode === "person" ? Boolean(personId) : Boolean(name.trim());
 
   return (
-    <section className="mb-6 rounded border border-white/10 p-3">
+    <section className="mb-6 rounded border border-line p-3">
       <h2 className="mb-2 text-sm font-medium">Add to this knowledge base</h2>
       {secret && <SecretOnce title={secret.title} value={secret.value} onClose={() => setSecret(null)} />}
       <ErrorNote message={error} />
@@ -129,7 +129,7 @@ function AddMember({
       </div>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
         {mode === "person" && (
-          <label className="flex flex-col gap-1 text-xs text-zinc-400">
+          <label className="flex flex-col gap-1 text-xs text-quiet">
             Person
             <select value={personId} onChange={(e) => setPersonId(e.target.value)} className={FIELD}>
               <option value="">{candidates.length ? "Choose…" : "Everyone is already a member"}</option>
@@ -143,7 +143,7 @@ function AddMember({
           </label>
         )}
         {mode !== "person" && (
-          <label className="flex flex-col gap-1 text-xs text-zinc-400">
+          <label className="flex flex-col gap-1 text-xs text-quiet">
             {mode === "new" ? "Name" : "What will use this key?"}
             <input
               value={name}
@@ -154,12 +154,12 @@ function AddMember({
           </label>
         )}
         {mode === "new" && (
-          <label className="flex flex-col gap-1 text-xs text-zinc-400">
+          <label className="flex flex-col gap-1 text-xs text-quiet">
             Email (optional)
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={FIELD} />
           </label>
         )}
-        <label className="flex flex-col gap-1 text-xs text-zinc-400">
+        <label className="flex flex-col gap-1 text-xs text-quiet">
           Role
           <select value={role} onChange={(e) => setRole(e.target.value)} className={FIELD}>
             {ROLES.map((item) => (
@@ -170,7 +170,7 @@ function AddMember({
           </select>
         </label>
         {mode !== "person" && (
-          <label className="flex flex-col gap-1 text-xs text-zinc-400">
+          <label className="flex flex-col gap-1 text-xs text-quiet">
             Clearance
             <select value={clearance} onChange={(e) => setClearance(Number(e.target.value))} className={FIELD}>
               {CLEARANCE_LEVELS.map((item) => (
@@ -222,13 +222,13 @@ function Accounts({ added, onChanged }: { added: number; onChanged: () => void }
   return (
     <section className="mt-8">
       <h2 className="mb-1 text-sm font-medium">Accounts in your organization</h2>
-      <p className="mb-2 text-xs text-zinc-400">
+      <p className="mb-2 text-xs text-quiet">
         Clearance caps how sensitive a piece of knowledge someone can see, in every knowledge base. Disabling an account
         ends its keys and its sessions at once, and keeps its roles.
       </p>
       {secret && <SecretOnce title={secret.title} value={secret.value} onClose={() => setSecret(null)} />}
       <ErrorNote message={error} />
-      <ul aria-label="Accounts" className="divide-y divide-white/10">
+      <ul aria-label="Accounts" className="divide-y divide-line">
         {people?.map((person) => {
           const own = person.id === me?.id;
           const why = own ? "Someone else has to change your own account." : undefined;
@@ -236,11 +236,11 @@ function Accounts({ added, onChanged }: { added: number; onChanged: () => void }
             <li key={person.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
               <span className="min-w-0 truncate">
                 {label(person)}{" "}
-                <span className="text-xs text-zinc-400">
+                <span className="text-xs text-quiet">
                   {KINDS[person.kind] ?? person.kind}
                   {own && ", you"}
                 </span>
-                {person.disabled && <span className="ml-2 rounded bg-amber-500/15 px-1.5 text-xs text-amber-300">disabled</span>}
+                {person.disabled && <span className="ml-2 rounded bg-warn/15 px-1.5 text-xs text-warn">disabled</span>}
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 <select
@@ -328,7 +328,7 @@ function Members({ agentId }: { agentId: string }) {
     return (
       <>
         <RoleGuide />
-        <p role="note" className="text-sm text-zinc-400">
+        <p role="note" className="text-sm text-quiet">
           Only stewards of this knowledge base can see and change who has access.
         </p>
       </>
@@ -342,12 +342,12 @@ function Members({ agentId }: { agentId: string }) {
       <h2 className="mb-1 text-sm font-medium">Who has access</h2>
       <ErrorNote message={error} />
       {members?.length === 0 && <Empty>Nobody has a role on this knowledge base yet.</Empty>}
-      <ul aria-label="Who has access" className="divide-y divide-white/10">
+      <ul aria-label="Who has access" className="divide-y divide-line">
         {members?.map((member) => (
           <li key={member.id} className="flex items-center justify-between gap-3 py-2 text-sm">
             <span className="min-w-0 truncate">
               {member.name || member.id}{" "}
-              <span className="text-xs text-zinc-400">
+              <span className="text-xs text-quiet">
                 {KINDS[member.kind ?? "user"] ?? "person"}
                 {member.clearance_level ? `, sees up to ${clearanceLabel(member.clearance_level)}` : ""}
                 {member.disabled ? ", disabled" : ""}

@@ -27,39 +27,39 @@ export default function GraphStats() {
 
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+      <h3 className="text-xs font-semibold text-quiet">
         In numbers
       </h3>
 
       <div className="grid grid-cols-2 gap-2">
-        <div className="bg-[#12121A] border border-[#2A2A35] rounded-lg p-3 text-center">
-          <div className="text-2xl font-bold text-accent-blue">{formatNumber(nodeCount)}</div>
-          <div className="text-xs text-gray-400 mt-0.5">Things</div>
+        <div className="bg-card border border-line rounded-lg p-3 text-center">
+          <div className="text-2xl font-bold text-main">{formatNumber(nodeCount)}</div>
+          <div className="text-xs text-quiet mt-0.5">Things</div>
         </div>
-        <div className="bg-[#12121A] border border-[#2A2A35] rounded-lg p-3 text-center">
-          <div className="text-2xl font-bold text-accent-green">{formatNumber(edgeCount)}</div>
-          <div className="text-xs text-gray-400 mt-0.5">Connections</div>
+        <div className="bg-card border border-line rounded-lg p-3 text-center">
+          <div className="text-2xl font-bold text-yes">{formatNumber(edgeCount)}</div>
+          <div className="text-xs text-quiet mt-0.5">Connections</div>
         </div>
       </div>
 
       {isTruncated && !stats && topTypes.length > 0 && (
-        <p className="text-xs text-gray-400">Types of the things that are loaded:</p>
+        <p className="text-xs text-quiet">Types of the things that are loaded:</p>
       )}
       {topTypes.length > 0 && (
         <div className="flex flex-col gap-1.5">
           {topTypes.map(([type, count]) => {
-            const color = NODE_TYPE_COLORS[type] ?? "#6B7280";
+            const color = NODE_TYPE_COLORS[type] ?? NODE_TYPE_COLORS.OTHER;
             const pct = (count / maxCount) * 100;
             return (
               <div key={type} className="flex items-center gap-2">
-                <span className="text-xs text-gray-400 w-20 truncate">{type}</span>
-                <div className="flex-1 bg-[#0A0A0F] rounded-full h-1.5 overflow-hidden">
+                <span className="text-xs text-quiet w-20 truncate">{type}</span>
+                <div className="flex-1 bg-ground rounded-full h-1.5 overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-500"
                     style={{ width: `${pct}%`, backgroundColor: color }}
                   />
                 </div>
-                <span className="text-xs text-gray-400 min-w-6 text-right">{formatNumber(count)}</span>
+                <span className="text-xs text-quiet min-w-6 text-right">{formatNumber(count)}</span>
               </div>
             );
           })}
@@ -67,7 +67,7 @@ export default function GraphStats() {
       )}
 
       {stats && (
-        <div className="text-xs text-gray-400 text-right">
+        <div className="text-xs text-quiet text-right">
           density: {(stats.density * 100).toFixed(3)}%
         </div>
       )}

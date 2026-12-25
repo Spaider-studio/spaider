@@ -5,7 +5,7 @@ import ReviewCard from "@/components/reviews/ReviewCard";
 import ReviewSettings from "@/components/reviews/ReviewSettings";
 import StillTrue from "@/components/reviews/StillTrue";
 import KbPage from "@/components/shared/KbPage";
-import { Button, Empty, ErrorNote, reason } from "@/components/shared/ui";
+import { Button, CHOSEN, Empty, ErrorNote, reason } from "@/components/shared/ui";
 import { useGraph } from "@/hooks/useGraph";
 import { useLatestRequest } from "@/hooks/useLatestRequest";
 import { useWaitingReviews } from "@/hooks/useWaitingReviews";
@@ -23,7 +23,7 @@ function Elsewhere({ agentId }: { agentId: string }) {
   const others = useWaitingReviews((state) => state.knowledge_bases).filter((kb) => kb.agent_id !== agentId);
   if (others.length === 0) return null;
   return (
-    <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-zinc-400">
+    <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-quiet">
       Also waiting for you:
       {others.map((kb) => (
         <Button key={kb.agent_id} onClick={() => setAgentId(kb.agent_id)}>
@@ -108,7 +108,7 @@ function List({
         </Button>
       )}
       {news && (
-        <p role="status" className="mb-3 flex items-center gap-2 text-sm text-amber-200">
+        <p role="status" className="mb-3 flex items-center gap-2 text-sm text-warn">
           Something new is waiting.
           <Button disabled={busy} onClick={() => void again()}>
             Show it
@@ -156,7 +156,7 @@ export function Reviews({ agentId }: { agentId: string }) {
 
   return (
     <div className="max-w-3xl">
-      <p className="mb-4 text-sm text-zinc-400">
+      <p className="mb-4 text-sm text-quiet">
         {mayDecide === false
           ? "What you proposed, and what became of it. Someone with edit rights decides."
           : "Decide what the memory may believe. Until you accept a proposal, no answer, search or export contains it."}
@@ -177,7 +177,7 @@ export function Reviews({ agentId }: { agentId: string }) {
             key={item.id}
             aria-pressed={shown === item.id}
             onClick={() => setShown(item.id)}
-            className={shown === item.id ? "!border-amber-400 text-amber-200" : ""}
+            className={shown === item.id ? CHOSEN : ""}
           >
             {item.label}
           </Button>
@@ -185,7 +185,7 @@ export function Reviews({ agentId }: { agentId: string }) {
         <Button
           aria-pressed={shown === "old"}
           onClick={() => setShown("old")}
-          className={shown === "old" ? "!border-amber-400 text-amber-200" : ""}
+          className={shown === "old" ? CHOSEN : ""}
         >
           Still true?
         </Button>
@@ -200,5 +200,8 @@ export function Reviews({ agentId }: { agentId: string }) {
 }
 
 export default function ReviewsPage() {
-  return <KbPage title="Reviews">{(agentId) => <Reviews key={agentId} agentId={agentId} />}</KbPage>;
+    const agentId = useGraph((state) => state.agentId);
+  const waiting = useWaitingReviews((state) => state.knowledge_bases.find((kb) => kb.agent_id === agentId)?.waiting ?? 0);
+  const title = waiting === 0 ? "Reviews" : waiting === 1 ? "1 review waits for you" : `${waiting} reviews wait for you`;
+  return <KbPage title={title}>{(agentId) => <Reviews key={agentId} agentId={agentId} />}</KbPage>;
 }

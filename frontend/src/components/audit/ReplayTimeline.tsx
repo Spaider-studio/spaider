@@ -13,11 +13,11 @@ interface ReplayTimelineProps {
 }
 
 const KIND_STYLE: Record<EventKind, { icon: LucideIcon; color: string }> = {
-  write: { icon: Database, color: "#10B981" },
-  ask: { icon: Search, color: "#60A5FA" },
-  decide: { icon: UserCheck, color: "#F59E0B" },
-  failed: { icon: AlertTriangle, color: "#F87171" },
-  other: { icon: CircleDot, color: "#A1A1AA" },
+  write: { icon: Database, color: "var(--yes)" },
+  ask: { icon: Search, color: "var(--main)" },
+  decide: { icon: UserCheck, color: "var(--warn)" },
+  failed: { icon: AlertTriangle, color: "var(--no)" },
+  other: { icon: CircleDot, color: "var(--quiet)" },
 };
 
 export default function ReplayTimeline({
@@ -29,7 +29,7 @@ export default function ReplayTimeline({
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
-        <div className="w-5 h-5 rounded-full border-2 border-[#3B82F6]/30 border-t-[#3B82F6] animate-spin" />
+        <div className="w-5 h-5 rounded-full border-2 border-main/30 border-t-main animate-spin" />
       </div>
     );
   }
@@ -37,7 +37,7 @@ export default function ReplayTimeline({
   if (events.length === 0) {
     return (
       <div className="flex items-center justify-center h-full">
-        <p className="text-xs text-[#8B93A3]">
+        <p className="text-xs text-quiet">
           Choose an entry to see what happened.
         </p>
       </div>
@@ -58,7 +58,7 @@ export default function ReplayTimeline({
     <div className="flex flex-col h-full overflow-y-auto p-4">
       <div className="relative">
         {/* Vertical line */}
-        <div className="absolute left-[15px] top-2 bottom-2 w-px bg-[#2A2A35]" />
+        <div className="absolute left-[15px] top-2 bottom-2 w-px bg-line" />
 
         <div className="flex flex-col gap-1">
           {events.map((event, idx) => {
@@ -72,8 +72,8 @@ export default function ReplayTimeline({
                 className={cn(
                   "relative flex items-start gap-3 text-left pl-0 pr-3 py-2 rounded-lg transition-all group",
                   active
-                    ? "bg-white/[0.04]"
-                    : "hover:bg-white/[0.02]"
+                    ? "bg-ink/10"
+                    : "hover:bg-ink/3"
                 )}
               >
                 {/* Timeline dot */}
@@ -82,7 +82,7 @@ export default function ReplayTimeline({
                     "relative z-10 flex-shrink-0 w-[31px] h-[31px] rounded-full flex items-center justify-center border-2 transition-all",
                     active
                       ? "border-current bg-current/10"
-                      : "border-[#2A2A35] bg-[#12121A] group-hover:border-current/50"
+                      : "border-line bg-card group-hover:border-current/50"
                   )}
                   style={{ color: color }}
                 >
@@ -98,17 +98,17 @@ export default function ReplayTimeline({
                     >
                       {eventLabel(event.type)}
                     </span>
-                    <span className="text-[10px] text-[#8B93A3]">
+                    <span className="text-[10px] text-quiet">
                       {formatTimestamp(event.timestamp)}
                     </span>
                     {event.agent_name && (
-                      <span className="text-[10px] text-[#A1A1AA] px-1.5 py-0.5 bg-white/[0.03] rounded">
+                      <span className="text-[10px] text-quiet px-1.5 py-0.5 bg-ink/3 rounded">
                         {event.agent_name}
                       </span>
                     )}
                   </div>
                   {typeof event.metadata?.answer === "string" && (
-                    <p className="text-[11px] text-[#A1A1AA] leading-relaxed truncate">
+                    <p className="text-[11px] text-quiet leading-relaxed truncate">
                       {(event.metadata.answer as string).slice(0, 120)}
                       {(event.metadata.answer as string).length > 120 ? "..." : ""}
                     </p>
@@ -116,7 +116,7 @@ export default function ReplayTimeline({
                 </div>
 
                 {/* Step number */}
-                <span className="text-[10px] text-[#8B93A3] font-mono flex-shrink-0 pt-1">
+                <span className="text-[10px] text-quiet font-mono flex-shrink-0 pt-1">
                   #{idx + 1}
                 </span>
               </button>

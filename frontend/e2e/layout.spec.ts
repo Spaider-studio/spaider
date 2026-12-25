@@ -16,8 +16,9 @@ const PAGES = ["/studio", "/multiverse", "/agents", "/reviews", "/synthesizer", 
 // brought to zero (low contrast, unnamed buttons, sliders and selects). A new finding fails.
 const KNOWN: Record<string, number> = {};
 
-for (const route of PAGES) {
-  test(`${route} has no serious accessibility findings beyond the recorded ones`, async ({ page }) => {
+for (const colorScheme of ["light", "dark"] as const) for (const route of PAGES) {
+  test(`${route} has no serious accessibility findings beyond the recorded ones, in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
     await login(page, "owner");
     await page.goto(route);
     await page.waitForLoadState("networkidle");
@@ -75,6 +76,36 @@ for (const width of [1440, 375]) {
     }
   });
 }
+
+test("the Studio follows the device from light to dark, and so does the graph", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await login(page, "owner");
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "2D" }).click();
+  await expect(page.getByTestId("graph-names")).toHaveAttribute("data-settled", "true", { timeout: 30_000 });
+  const colors = () =>
+    page.evaluate(() => {
+      const under = (element: Element) => getComputedStyle(element).backgroundColor;
+      return { page: under(document.body), graph: under(document.querySelector("canvas")!) };
+    });
+  const light = await colors();
+  expect(light.graph).toBe(light.page);
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => (await colors()).graph).not.toBe(light.graph);
+  const dark = await colors();
+  expect(dark.graph).toBe(dark.page);
+});
+
+test("on a phone everything that is not on the bar is behind More", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  await login(page, "owner");
+  await page.goto("/reviews");
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings\/?$/);
+  await expect(page.getByRole("link", { name: "Settings" })).toBeHidden();
+});
 
 test("on a phone the memory page asks first, and shows the picture on request", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 });

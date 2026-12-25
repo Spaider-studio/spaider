@@ -23,7 +23,7 @@ export default function ModelNotice() {
   const over = day <= new Date();
   const date = day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
   return (
-    <p role="status" className="border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-100">
+    <p role="status" className="border-b border-warn/30 bg-warn/10 px-4 py-2 text-sm text-warn">
       {over
         ? `The provider switched ${ends.model} off on ${date}. Nothing new is learned until you change the model:`
         : `The provider switches ${ends.model} off on ${date}. After that, nothing new is learned. Change it before:`}{" "}

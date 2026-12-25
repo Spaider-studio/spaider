@@ -35,50 +35,50 @@ export default function KeyRevealDialog({
     <Dialog.Root open={open}>
       <Dialog.Portal>
         <Dialog.Overlay
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 data-[state=open]:animate-fade-in"
+          className="fixed inset-0 bg-veil/60 backdrop-blur-sm z-50 data-[state=open]:animate-fade-in"
           onClick={(e) => e.preventDefault()}
         />
         <Dialog.Content
-          className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg bg-[#12121A] border border-[#2A2A35] rounded-xl p-6 shadow-2xl data-[state=open]:animate-fade-in"
+          className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-lg bg-card border border-line rounded-xl p-6 shadow-2xl data-[state=open]:animate-fade-in"
           onEscapeKeyDown={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
         >
           <div className="flex items-start gap-3 mb-4">
-            <div className="flex-shrink-0 w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5 text-emerald-400" />
+            <div className="flex-shrink-0 w-10 h-10 rounded-full bg-yes/10 flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5 text-yes" />
             </div>
             <div className="flex-1 min-w-0">
-              <Dialog.Title className="text-base font-semibold text-gray-100">
+              <Dialog.Title className="text-base font-semibold text-ink">
                 {title}
               </Dialog.Title>
               {agentName && (
-                <Dialog.Description className="mt-1 text-sm text-gray-400">
-                  Agent: <span className="text-gray-200">{agentName}</span>
+                <Dialog.Description className="mt-1 text-sm text-quiet">
+                  Agent: <span className="text-ink">{agentName}</span>
                 </Dialog.Description>
               )}
             </div>
           </div>
 
-          <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
-            <p className="text-xs text-amber-200 leading-relaxed">
+          <div className="mb-4 rounded-lg border border-warn/30 bg-warn/10 p-3 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-warn flex-shrink-0 mt-0.5" />
+            <p className="text-xs text-warn leading-relaxed">
               This is the only time this key will be shown. Copy it now and
               store it securely — it cannot be retrieved later.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 bg-[#0A0A0F] border border-[#2A2A35] rounded-lg p-3 mb-5">
-            <code className="flex-1 text-xs text-[#E4E4E7] font-mono break-all select-all">
+          <div className="flex items-center gap-2 bg-ground border border-line rounded-lg p-3 mb-5">
+            <code className="flex-1 text-xs text-ink font-mono break-all select-all">
               {apiKey}
             </code>
             <button
               onClick={copy}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#E4E4E7] bg-[#1A1A25] hover:bg-[#2A2A35] border border-[#2A2A35] rounded-md transition-colors flex-shrink-0"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ink bg-raised hover:bg-line border border-line rounded-md transition-colors flex-shrink-0"
             >
               {copied ? (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-yes" />
                   Copied
                 </>
               ) : (
@@ -93,7 +93,7 @@ export default function KeyRevealDialog({
           <div className="flex justify-end">
             <button
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-white bg-accent-blue hover:bg-blue-500 rounded-lg transition-colors"
+              className="px-4 py-2 text-sm font-medium text-on bg-main hover:bg-main-strong rounded-lg transition-colors"
             >
               I&apos;ve saved it
             </button>
