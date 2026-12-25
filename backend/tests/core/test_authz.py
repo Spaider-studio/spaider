@@ -466,3 +466,15 @@ async def test_groups_are_listed_with_their_members_and_can_be_deleted(auth_worl
     assert (await auth_world.client.delete(f"/api/v1/groups/{group['id']}", headers=headers)).status_code == 404
     # A person is no group.
     assert (await auth_world.client.delete(f"/api/v1/groups/{user['id']}", headers=headers)).status_code == 404
+
+
+async def test_a_good_key_is_not_called_wrong_while_the_database_is_away(auth_world, monkeypatch):
+    from neo4j.exceptions import ServiceUnavailable
+
+    async def away(*_args):
+        raise ServiceUnavailable("Couldn't connect to localhost:7687")
+
+    monkeypatch.setattr(type(auth_world.identity), "resolve_key", away)
+    response = await auth_world.client.get("/api/v1/agents", headers=auth_world.headers(auth_world.owner_key))
+    assert response.status_code == 503
+    assert "database can't be reached" in response.json()["detail"]

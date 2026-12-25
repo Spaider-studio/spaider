@@ -29,6 +29,7 @@ from app.core.kv import get_kv
 from app.core.net_guard import BlockedTarget, PolicyRefused, check_image_url
 from app.core.secret_guard import refuse_secrets, texts_of
 from app.core.throttled_log import warn_throttled
+from app.lib.outage import failure, outage
 from app.models.requests import IngestRequest
 from app.models.responses import IngestQueuedResponse, IngestSyncResponse, SlimEdge, SlimNode
 from app.models.schemas import Edge, GraphPayload, Node
@@ -318,7 +319,7 @@ async def ingest_text_async(request: IngestRequest, auth: Principal = Depends(ge
         )
     except Exception as exc:
         logger.error("Failed to queue ingest message: %s", exc)
-        raise HTTPException(status_code=500, detail=f"Failed to queue message: {exc}")
+        raise failure(exc, "Failed to queue message: {}")
 
     return IngestQueuedResponse(
         status="queued",
@@ -445,6 +446,7 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
         return response
 
     except ExtractionError as exc:
+        failed = exc  # the name below is taken again
         logger.warning(
             "Sync ingest EXTRACTION_FAILED: agent=%s attempts=%d last_error=%s",
             request.agent_id, exc.attempts, exc.last_error,
@@ -470,11 +472,13 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
                 )
         except Exception as exc:  # noqa: BLE001
             warn_throttled(logger, "analytics_record", "Analytics recording failed: %s", exc)
+        if outage(failed):
+            raise failure(failed)
         raise HTTPException(
             status_code=422,
             detail=(
-                f"Extraction failed after {exc.attempts} attempts: "
-                f"{exc.last_error or exc}"
+                f"Extraction failed after {failed.attempts} attempts: "
+                f"{failed.last_error or failed}"
             ),
         )
     except ValueError as exc:
@@ -482,7 +486,7 @@ async def ingest_text_sync(request: IngestRequest, auth: Principal = Depends(get
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Unexpected error during sync ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 # ---------------------------------------------------------------------------
@@ -575,12 +579,14 @@ async def ingest_image_sync(request: ImageIngestRequest, auth: Principal = Depen
         )
     except ExtractionError as exc:
         logger.warning("Image ingest EXTRACTION_FAILED: agent=%s last_error=%s", request.agent_id, exc.last_error)
+        if outage(exc):
+            raise failure(exc)
         raise HTTPException(status_code=422, detail=f"Vision extraction failed: {exc.last_error or exc}")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Unexpected error during image ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 # ---------------------------------------------------------------------------
@@ -681,6 +687,8 @@ async def _run_stream_ingest(request: IngestRequest, job_id: str, author: Option
         )
 
     except ExtractionError as exc:
+        away = outage(exc)
+        failed = exc  # the name below is taken again
         logger.warning(
             "Stream ingest EXTRACTION_FAILED job=%s agent=%s attempts=%d last_error=%s",
             job_id, request.agent_id, exc.attempts, exc.last_error,
@@ -711,9 +719,8 @@ async def _run_stream_ingest(request: IngestRequest, job_id: str, author: Option
             {
                 "type": "error",
                 "job_id": job_id,
-                "message": (
-                    f"Extraction failed after {exc.attempts} attempts: "
-                    f"{exc.last_error or exc}"
+                "message": str(away) if away else (
+                    f"Extraction failed after {failed.attempts} attempts: {failed.last_error or failed}"
                 ),
                 "reason": "extraction_failed",
             },
@@ -722,7 +729,7 @@ async def _run_stream_ingest(request: IngestRequest, job_id: str, author: Option
         logger.exception("Stream ingest job %s failed", job_id)
         await ws_manager.broadcast(
             request.agent_id,
-            {"type": "error", "job_id": job_id, "message": str(exc)},
+            {"type": "error", "job_id": job_id, "message": str(outage(exc) or exc)},
         )
 
 
@@ -1408,7 +1415,7 @@ async def ingest_graph(
         raise
     except Exception as exc:
         logger.exception("Unexpected error during BYOV graph ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
 
 class _BatchBody(_BaseModel):
@@ -1510,4 +1517,4 @@ async def ingest_graph_batch(
         raise
     except Exception as exc:
         logger.exception("Unexpected error during BYOV batch graph ingest")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)

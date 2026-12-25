@@ -4,15 +4,17 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from neo4j.exceptions import ServiceUnavailable
 
 from app.api.v1 import ingest as ingest_module
-from app.core.jobs import drain_background
+from app.core.jobs import drain_background, get_job_queue
 from app.core.kv import cache_generation
+from app.lib.outage import KEPT, Outage
 from app.models.schemas import Edge, GraphPayload, Node
 from app.services import supersession
 from app.services.compressor import ExtractionError
 from app.services.graph_service import get_graph_service
-from app.services.ingest_pipeline import IngestPipeline
+from app.services.ingest_pipeline import IngestPipeline, enqueue_text
 
 
 class _Compressor:
@@ -139,6 +141,71 @@ async def test_background_ingest_works_without_kafka(auth_world, stubs, monkeypa
     await get_job_queue().stop(drain=True, timeout=10)
     reset_job_queue()
     assert await _facts(auth_world, kb["id"]) == ["Queued fact."]
+
+
+async def test_what_was_queued_is_kept_if_nobody_gets_to_it(auth_world, stubs, monkeypatch):
+    """The queue is in memory. A restart empties it, and "queued" was already the answer."""
+    async def no_producer():
+        return None
+
+    async def stopped(*_args, **_kwargs):
+        return "job"
+
+    monkeypatch.setattr(ingest_module, "_get_kafka_producer", no_producer)
+    monkeypatch.setattr("app.core.jobs.JobQueue.submit", stopped)
+    kb = await auth_world.create_kb()
+    response = await _post(auth_world, kb, "", {"text": "Said just before the restart."})
+    assert response.status_code == 202, response.text
+    assert await _episode_status(auth_world, kb["id"]) == ["new"]
+
+
+async def test_queued_is_only_said_once_the_text_is_stored(auth_world, stubs, monkeypatch):
+    async def no_producer():
+        return None
+
+    async def broken(*_args, **_kwargs):
+        raise ServiceUnavailable("gone")
+
+    monkeypatch.setattr(ingest_module, "_get_kafka_producer", no_producer)
+    kb = await auth_world.create_kb()
+    monkeypatch.setattr("app.services.episode_store.EpisodeStore.write_batch", broken)
+    with pytest.raises(ServiceUnavailable):  # the app itself turns it into a 503
+        await _post(auth_world, kb, "", {"text": "Never stored."})
+
+
+async def test_a_text_that_is_sent_again_is_processed_again(auth_world, stubs, monkeypatch):
+    """The same words later on mean that it is true again."""
+    extracted = []
+
+    class Counting(_Compressor):
+        async def extract(self, text, context=None):
+            extracted.append(text)
+            return await super().extract(text, context)
+
+    kb = await auth_world.create_kb()
+    monkeypatch.setattr("app.services.compressor.SemanticCompressor", Counting)
+    for status in ("extracted", "failed"):
+        jobs = get_job_queue()
+        await enqueue_text(kb["id"], "The owner is Ada.", None)
+        await jobs._queue.join()
+        assert extracted == ["The owner is Ada."], status
+        extracted.clear()
+        await _rows(auth_world, "MATCH (e:Episode {agent_id: $kb}) SET e.status = $status RETURN e.id", kb=kb["id"], status=status)
+    await enqueue_text(kb["id"], "The owner is Ada.", None)
+    await get_job_queue()._queue.join()
+    assert extracted == ["The owner is Ada."]
+
+
+async def test_a_model_that_is_away_is_named_and_the_text_is_kept(auth_world, stubs, monkeypatch):
+    async def away(text, context=None):
+        raise ExtractionError("no credit", attempts=1) from Outage("The account has no credit left.")
+
+    monkeypatch.setattr(stubs, "extract", away)
+    kb = await auth_world.create_kb()
+    response = await _post(auth_world, kb, "/sync", {"text": "Survives an empty account."})
+    assert response.status_code == 503
+    assert response.json()["detail"] == f"The account has no credit left. {KEPT}"
+    assert await _episode_status(auth_world, kb["id"]) == ["new"]
 
 
 # ── Supersession ordering ─────────────────────────────────────────────────

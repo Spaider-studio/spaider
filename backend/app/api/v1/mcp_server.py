@@ -79,6 +79,7 @@ from app.core.authz import Action, Principal, authorize, resolve_token
 from app.core.relevance import Question
 from app.core.review_mode import ReviewMode, get_review_mode
 from app.core.secret_guard import find_secret, refuse_secrets
+from app.lib.outage import Outage, outage
 from app.services.embedding_service import EmbeddingService
 from app.services.episode_store import EpisodeInput, EpisodeStore
 from app.services.graph_service import GraphService, get_graph_service
@@ -752,7 +753,7 @@ async def _on_call_tool(
         return mcp_types.CallToolResult(content=content)
     except Exception as exc:  # noqa: BLE001 — surface as a tool error, not a crash
         return mcp_types.CallToolResult(
-            content=[mcp_types.TextContent(type="text", text=f"Error: {exc}")],
+            content=[mcp_types.TextContent(type="text", text=f"Error: {outage(exc) or exc}")],
             isError=True,
         )
 
@@ -899,16 +900,16 @@ def _bearer_token_from_scope(scope: dict) -> Optional[str]:
     return None
 
 
-async def _send_json_401(send, detail: str) -> None:
-    """Emit a 401 straight onto the ASGI channel (no Starlette Request needed)."""
+async def _send_json(send, status: int, detail: str) -> None:
+    """Emit an error straight onto the ASGI channel (no Starlette Request needed)."""
     body = json.dumps({"detail": detail}).encode()
     await send({
         "type": "http.response.start",
-        "status": 401,
+        "status": status,
         "headers": [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),
-            (b"www-authenticate", b"Bearer"),
+            *([(b"www-authenticate", b"Bearer")] if status == 401 else []),
         ],
     })
     await send({"type": "http.response.body", "body": body})
@@ -936,15 +937,19 @@ async def mcp_app(scope, receive, send) -> None:
 
     token = _bearer_token_from_scope(scope)
     if not token:
-        await _send_json_401(send, "Missing Bearer token")
+        await _send_json(send, 401, "Missing Bearer token")
         return
-    principal = await resolve_token(token)
+    try:
+        principal = await resolve_token(token)
+    except Outage as exc:
+        await _send_json(send, 503, str(exc))
+        return
     if principal is None:
-        await _send_json_401(send, "Invalid token")
+        await _send_json(send, 401, "Invalid token")
         return
     agent_id = principal.default_kb or ("default" if principal.insecure else None)
     if not agent_id:
-        await _send_json_401(send, "This key has no default knowledge base")
+        await _send_json(send, 401, "This key has no default knowledge base")
         return
 
     principal_token = _PRINCIPAL.set(principal)

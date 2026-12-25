@@ -97,6 +97,16 @@ describe("Sidebar and the audit log", () => {
   });
 });
 
+describe("Sidebar for an auditor", () => {
+  it("leads to the audit log, though the knowledge base itself is not in their list", async () => {
+    useGraph.setState({ agentId: null, agents: [], agentsLoaded: true });
+    vi.mocked(whoAmI).mockResolvedValue({ org_actions: [], may_audit: true } as never);
+    render(<Sidebar />);
+    await waitFor(() => expect(whoAmI).toHaveBeenCalled());
+    expect(screen.getByRole("link", { name: "Activity" }).getAttribute("href")).toBe("/audit");
+  });
+});
+
 describe("Signing out", () => {
   it("says so if it did not work, and offers to try again", async () => {
     vi.mocked(whoAmI).mockResolvedValue({ name: "Ada", org_actions: [] } as never);

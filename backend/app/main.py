@@ -19,6 +19,7 @@ from app import studio_files
 from app.api.router import api_router
 from app.config import settings
 from app.lib import model_rules
+from app.lib.outage import Outage, outage
 from app.logging_config import configure_logging
 from app.middleware.logging_middleware import RequestLoggingMiddleware
 from app.middleware.rate_limiter import RateLimiterMiddleware
@@ -754,6 +755,11 @@ async def vector_index_unavailable_handler(
     )
 
 
+@app.exception_handler(Outage)
+async def outage_handler(request: Request, exc: Outage) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc), "type": "Outage"})
+
+
 @app.exception_handler(ValueError)
 async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": str(exc), "type": "ValueError"})
@@ -775,6 +781,9 @@ async def key_error_handler(request: Request, exc: KeyError) -> JSONResponse:
 @app.exception_handler(Exception)
 async def generic_error_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("Unhandled exception on %s %s", request.method, request.url)
+    away = outage(exc)
+    if away:
+        return JSONResponse(status_code=503, content={"detail": str(away), "type": "Outage"})
     return JSONResponse(
         status_code=500,
         content={"detail": "An internal server error occurred.", "type": type(exc).__name__},

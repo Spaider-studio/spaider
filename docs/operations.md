@@ -205,3 +205,15 @@ Wire it into cron / k8s `CronJob` / systemd timer: same passes, same env-var tun
 | `MAINTENANCE_DAG_SCHEDULE` | `0 3 * * 0` | Airflow cron. `0 3 * * *` = daily; `0 * * * *` = hourly. (CLI ignores this.) |
 | `ORPHAN_MIN_AGE_DAYS` | `7` | Minimum age (days) before an orphan is eligible for pruning. |
 | `MERGE_SIMILARITY_THRESHOLD` | `0.95` | Cosine threshold for merging near-duplicate nodes. |
+
+## When something is away
+
+SpAIder answers with the status 503 and one sentence that says what to do. Nothing that was stored is lost.
+
+| What | What happens |
+|---|---|
+| The model: a refused key, no credit, switched off, not reachable | Asking fails until it is back. New texts are kept as notes, can be found by their words, and become facts when the knowledge base is tidied up. |
+| The database is stopped | Nothing can be read or stored. `spaider up` starts it. |
+| The disk is full | Neo4j stops until somebody restarts it. Make space, then run `spaider down` and `spaider up`. `spaider doctor` warns below 2 GB. |
+
+`spaider doctor` shows what is wrong.

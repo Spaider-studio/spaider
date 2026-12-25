@@ -13,6 +13,7 @@ from app.core.authz import Action, Principal, authorize, get_principal, resolve_
 from app.core.clickhouse import erase_answers
 from app.core.jobs import spawn
 from app.core.kv import bump_cache_generation
+from app.lib.outage import failure
 from app.models.responses import DeleteNodeResponse, NodeResponse
 from app.services.audit_store import AuditStore
 from app.services.retirement import Erased, erase_fact, reembed, remaining_mentions
@@ -94,7 +95,7 @@ async def delete_node(
         node = await graph.get_node_by_id(node_id, agent_id=agent_id)
     except Exception as exc:
         logger.error("Error looking up node %s: %s", node_id, exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
     if not node:
         # Same response as a node the caller may not touch.
@@ -128,7 +129,7 @@ async def delete_node(
         deleted_edges = int(getattr(result, "deleted_edges", result) or 0) + erased.edges
     except Exception as exc:
         logger.exception("Error deleting node %s: %s", node_id, exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise failure(exc)
 
     try:
         # Answers built from this node must not be served from the cache.

@@ -19,6 +19,7 @@ import redis.asyncio as aioredis
 from app.config import settings
 from app.core.kv import get_kv
 from app.lib.litellm_retry import acompletion_with_retry
+from app.lib.outage import outage
 from app.models.schemas import Edge, GraphPayload, Node, RelationType
 
 # ---------------------------------------------------------------------------
@@ -563,6 +564,11 @@ class SemanticCompressor:
                     else:
                         all_payloads.append(r[0])
 
+            for failed in chunk_failures:
+                if outage(failed):
+                    # The rest of the text would be missing, and nobody would come back for it.
+                    raise failed
+
             # If every single chunk failed we must not silently return an
             # empty payload — escalate so the caller can 422 / DLQ. Partial
             # success is still tolerated: losing one chunk out of many is a
@@ -923,6 +929,10 @@ class SemanticCompressor:
                 logger.error(
                     "LLM call failed on attempt %d/%d: %s", attempt, _MAX_RETRIES, exc
                 )
+                away = outage(exc)
+                if away:
+                    # Tried again already where that helps. The text is not the problem.
+                    raise ExtractionError(str(away), attempts=attempt, last_error=str(away)) from away
                 last_error = str(exc)
                 last_raw = ""
                 if attempt == _MAX_RETRIES:

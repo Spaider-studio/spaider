@@ -20,6 +20,7 @@ from typing import Iterable, Optional
 from fastapi import Header, HTTPException, Request, status
 
 from app.config import settings
+from app.lib.outage import Outage, outage
 from app.logging_context import agent_id_var
 
 logger = logging.getLogger(__name__)
@@ -148,12 +149,15 @@ async def get_principal(
     x_api_key: Optional[str] = Header(default=None, alias="X-Api-Key"),
     authorization: Optional[str] = Header(default=None),
 ) -> Principal:
-    """FastAPI dependency: the authenticated caller, or 401."""
+    """FastAPI dependency: the authenticated caller, or 401. 503 while nobody can look a key up."""
     if settings.spaider_insecure_dev:
         request.state.principal = INSECURE_PRINCIPAL
         return INSECURE_PRINCIPAL
 
-    principal = await _caller(request, x_api_key, authorization)
+    try:
+        principal = await _caller(request, x_api_key, authorization)
+    except Outage as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     if principal is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -166,7 +170,7 @@ async def get_principal(
 
 
 async def resolve_token(token: Optional[str]) -> Optional[Principal]:
-    """Principal for a raw API key, None if absent, unknown or unusable."""
+    """Principal for a raw API key, None if absent, unknown or unusable. Raises ``Outage`` if nobody can look it up."""
     if settings.spaider_insecure_dev:
         return INSECURE_PRINCIPAL
     if not token:
@@ -177,6 +181,10 @@ async def resolve_token(token: Optional[str]) -> Optional[Principal]:
         return await get_identity_service().resolve_key(token)
     except Exception as exc:  # noqa: BLE001 — fail closed on any lookup error
         logger.warning("API key lookup failed: %s", type(exc).__name__)
+        away = outage(exc)
+        if away:
+            # Closed as well, but a good key must not be called a wrong one.
+            raise away from exc
         return None
 
 
