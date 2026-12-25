@@ -11,9 +11,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "SpAIder Neural Studio",
-  description: "Memory Infrastructure for AI Agents — 3D Knowledge Graph Visualization",
-  keywords: ["knowledge graph", "AI", "agents", "Neo4j", "neural", "memory"],
+  title: "SpAIder Studio",
+  description: "What your agents remember, and what you approve",
+  keywords: ["knowledge graph", "AI", "agents", "memory"],
 };
 
 export const viewport: Viewport = {

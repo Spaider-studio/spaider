@@ -309,7 +309,7 @@ function SwarmSection({ swarmHealth }: SwarmSectionProps) {
 
   return (
     <SectionBlock
-      title="Swarm Intelligence"
+      title="Background workers"
       icon={<Activity className="w-3 h-3" />}
     >
       {!hasWorkers ? (
@@ -319,8 +319,8 @@ function SwarmSection({ swarmHealth }: SwarmSectionProps) {
             <Activity className="w-3.5 h-3.5 text-[#8B93A3]" />
           </div>
           <p className="text-xs text-[#8B93A3] leading-relaxed">
-            No active swarm workers detected.{" "}
-            <span className="text-[#8B93A3]">System in standby.</span>
+            No background workers are running.{" "}
+            <span className="text-[#8B93A3]">A single machine does not need any.</span>
           </p>
         </div>
       ) : (

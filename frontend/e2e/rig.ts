@@ -70,8 +70,8 @@ export async function loginWithKey(page: Page, key: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("API key").fill(key);
   await page.getByRole("button", { name: "Sign in" }).click();
-  // The graph, or the first steps for someone whose memory is empty.
-  await expect(page).toHaveURL(/\/(studio|start)\/?$/);
+  // What waits for them, else the memory, or the first steps while it is empty.
+  await expect(page).toHaveURL(/\/(reviews|studio|start)\/?$/);
 }
 
 /** Calls the rig's API directly, to set up what a test is about. */

@@ -48,7 +48,7 @@ export default function FilterBar({
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
           <SlidersHorizontal className="w-3 h-3" />
-          Filters
+          Find and filter
         </h3>
         {isFiltering(filters) && (
           <button
@@ -62,9 +62,9 @@ export default function FilterBar({
       </div>
 
       <input
-        aria-label="Search nodes"
+        aria-label="Find by name"
         className="w-full bg-[#12121A] border border-[#2A2A35] rounded-lg px-3 py-1.5 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-accent-blue transition-colors"
-        placeholder="Search nodes..."
+        placeholder="Find by name"
         value={filters.search}
         onChange={(e) => onChange({ ...filters, search: e.target.value })}
       />

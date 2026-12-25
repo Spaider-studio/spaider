@@ -22,9 +22,9 @@ test("J1/J2: create a knowledge base, add knowledge, ask, and rate the answer", 
 
   // J1: a new knowledge base, and its key, shown once.
   await page.goto("/agents");
-  await page.getByRole("button", { name: "New Agent" }).click();
-  await page.getByPlaceholder("e.g. research-agent-01").fill(name);
-  await page.getByRole("button", { name: "Create Agent" }).click();
+  await page.getByRole("button", { name: "New knowledge base" }).click();
+  await page.getByPlaceholder("for example, shop-website").fill(name);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   // The new knowledge base is listed with a way to copy its key.
   const card = page.locator("div", { hasText: name }).filter({ has: page.getByRole("button", { name: "Copy API key" }) }).last();
   await expect(card.getByRole("button", { name: "Copy API key" })).toBeVisible();
@@ -32,10 +32,10 @@ test("J1/J2: create a knowledge base, add knowledge, ask, and rate the answer", 
   // The Studio starts on "all knowledge bases", where adding knowledge makes no sense. It has to say so.
   await page.goto("/studio");
   await page.waitForLoadState("networkidle");
-  await expect(page.getByText(/Select a specific agent to ingest knowledge/)).toBeVisible();
+  await expect(page.getByText(/Choose one knowledge base at the top/)).toBeVisible();
 
   // Choose the new knowledge base in the Studio's own picker.
-  await page.getByRole("button", { name: /Multiverse/ }).click();
+  await page.getByRole("button", { name: /^All knowledge bases$/ }).click();
   await page.getByRole("button", { name: name, exact: true }).click();
 
   // Add knowledge.
@@ -43,7 +43,7 @@ test("J1/J2: create a knowledge base, add knowledge, ask, and rate the answer", 
     "Mara Quist leads project Orion at Nordlicht. Project Orion uses the Atlas robot arm in Hall 7."
   );
   const ingested = page.waitForResponse((r) => r.url().includes("/ingest") && r.request().method() === "POST");
-  await page.getByRole("button", { name: "Ingest", exact: true }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   expect((await ingested).status()).toBeLessThan(300);
 
   // The graph for that knowledge base has nodes now.
@@ -66,14 +66,13 @@ test("J1/J2: create a knowledge base, add knowledge, ask, and rate the answer", 
     .toBeGreaterThan(0);
 
   // J2: ask, see the evidence, rate the answer.
-  const question = page.getByPlaceholder("Ask anything about the graph...");
+  const question = page.getByPlaceholder("What do you want to know?");
   await question.fill("Who leads project Orion?");
   const asked = page.waitForResponse((r) => /\/query(\/stream)?$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
   await question.press("Enter");
   expect((await asked).status()).toBe(200);
-  // With Synaptic Memory off the panel asks "Was this right?", with it on the Hebbian panel shows
-  // the strength of the facts used. Either one carries the rating.
-  await expect(page.getByText(/Was this right\?|Hebbian update:/)).toBeVisible({ timeout: 90_000 * SLOW });
+  // Whether the memory learns from use or not, the panel asks whether the answer was right.
+  await expect(page.getByText(/Was this right\?/)).toBeVisible({ timeout: 90_000 * SLOW });
   if (REAL) {
     // The name is also in the graph, so the page proves nothing. Ask the API again, worded
     // differently so the answer cache does not answer, and check the answer and its evidence.
@@ -88,9 +87,9 @@ test("J1/J2: create a knowledge base, add knowledge, ask, and rate the answer", 
   }
 
   const rated = page.waitForResponse((r) => r.url().includes("/system/feedback"));
-  await page.getByRole("button", { name: /^(Yes|Good)$/ }).click();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
   expect((await rated).status()).toBeLessThan(300);
-  await expect(page.getByText(/Thanks, feedback saved\.|Synapses reinforced/)).toBeVisible();
+  await expect(page.getByText(/Thanks, feedback saved\.|It comes up more easily now/)).toBeVisible();
 
   expect(seen.failedRequests, "failed API calls").toEqual([]);
   expect(seen.consoleErrors, "console errors").toEqual([]);

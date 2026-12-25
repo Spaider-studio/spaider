@@ -41,7 +41,7 @@ test("J4: add a person, see the key once, change the role, and remove them", asy
   await other.goto("/login");
   await other.getByLabel("API key").fill(key);
   await other.getByRole("button", { name: "Sign in" }).click();
-  await expect(other).toHaveURL(/\/(studio|start)/);
+  await expect(other).toHaveURL(/\/(reviews|studio|start)/);
   await other.goto("/members");
   await other.waitForLoadState("networkidle");
   await expect(other.locator('a[href="/studio"]').first()).toBeVisible();

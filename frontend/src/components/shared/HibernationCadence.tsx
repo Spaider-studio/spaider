@@ -58,7 +58,7 @@ export default function HibernationCadence({
       const confirmed = await setConsolidationConfig(agentId, next);
       setHours(confirmed);
     } catch {
-      toast("Could not update consolidation cadence.", "error");
+      toast("The schedule could not be saved.", "error");
     } finally {
       setSaving(false);
     }
@@ -68,11 +68,11 @@ export default function HibernationCadence({
     setRunning(true);
     try {
       const r = await consolidateNow(agentId);
-      const parts = [`pruned ${r.pruned}`, `fused ${r.fused}`, `decayed ${r.decayed}`];
-      if (r.proposed) parts.push(`proposed ${r.proposed}`);
-      toast(`Consolidation complete — ${parts.join(", ")}.`, "success");
+      const parts = [`${r.pruned} removed`, `${r.fused} joined`, `${r.decayed} faded`];
+      if (r.proposed) parts.push(`${r.proposed} proposed`);
+      toast(`Tidied up: ${parts.join(", ")}.`, "success");
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Consolidation failed.", "error");
+      toast(e instanceof Error ? e.message : "Tidying up failed.", "error");
     } finally {
       setRunning(false);
     }
@@ -83,14 +83,14 @@ export default function HibernationCadence({
   return (
     <div className="flex items-center gap-2">
       <Moon className="w-3 h-3 text-[#8B93A3] flex-shrink-0" />
-      <span className="text-[11px] text-[#8B93A3]">Consolidate</span>
+      <span className="text-[11px] text-[#8B93A3]">How often</span>
       <select
         value={ready ? String(hours) : "0"}
         disabled={!ready || saving}
         onChange={(e) => onChange(Number(e.target.value))}
         className="bg-[#12121A] border border-[#2A2A35] text-[#E4E4E7] text-[11px] rounded-lg px-2 py-1 focus:outline-none focus:border-[#3B82F6] cursor-pointer disabled:opacity-40 transition-colors"
-        aria-label="How often this agent consolidates"
-        title="How often this agent autonomously consolidates (prune, fuse, decay)."
+        aria-label="How often this knowledge base is tidied up"
+        title="Joins duplicates, removes loose ends, lets fade what nobody uses."
       >
         {OPTIONS.map((o) => (
           <option key={o.hours} value={o.hours}>
@@ -106,10 +106,10 @@ export default function HibernationCadence({
           bg-[#1A1A25] border border-[#2A2A35] text-[#A1A1AA]
           hover:text-[#E4E4E7] hover:border-[#3A3A45]
           disabled:opacity-40 disabled:cursor-not-allowed transition-all"
-        title="Run a consolidation pass for this agent right now"
+        title="Join duplicates and remove loose ends right now"
       >
         {running ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />}
-        {running ? "Consolidating…" : "Consolidate now"}
+        {running ? "Tidying up…" : "Tidy up now"}
       </button>
     </div>
   );

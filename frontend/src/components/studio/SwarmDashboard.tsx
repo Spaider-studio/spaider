@@ -45,7 +45,7 @@ export default function SwarmDashboard() {
         }, SWARM_CLEAR_DELAY_MS);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Swarm query failed");
+      setError(err instanceof Error ? err.message : "The question could not be answered");
     } finally {
       setLoading(false);
     }
@@ -77,17 +77,17 @@ export default function SwarmDashboard() {
           className="text-xs font-bold tracking-widest uppercase"
           style={{ color: "#06B6D4", textShadow: "0 0 8px rgba(6,182,212,0.6)" }}
         >
-          Swarm Intelligence
+          Ask all knowledge bases
         </span>
         {highlightActive && (
           <div className="ml-auto flex items-center gap-1.5">
             <span className="text-[10px] font-medium text-amber-400">
-              {result?.source_node_ids.length} nodes lit
+              {result?.source_node_ids.length} highlighted
             </span>
             <button
               onClick={handleClear}
               className="text-white/55 hover:text-white/70 transition-colors"
-              title="Clear spotlight"
+              title="Remove the highlight"
             >
               <X className="w-3 h-3" />
             </button>
@@ -101,9 +101,10 @@ export default function SwarmDashboard() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleSubmit(e);
+            // As in the field that asks one knowledge base: Enter sends, Shift and Enter makes a line.
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) handleSubmit(e);
           }}
-          placeholder="Ask the entire multiverse…"
+          placeholder="What do you want to know?"
           rows={3}
           className={cn(
             "w-full resize-none rounded-lg px-3 py-2 text-xs text-white/80",
@@ -132,12 +133,12 @@ export default function SwarmDashboard() {
           {loading ? (
             <>
               <Loader2 className="w-3 h-3 animate-spin" />
-              Querying swarm…
+              Asking…
             </>
           ) : (
             <>
               <Sparkles className="w-3 h-3" />
-              Ask the Swarm
+              Ask all
             </>
           )}
         </button>
@@ -177,7 +178,7 @@ export default function SwarmDashboard() {
                 </span>
               ))}
               <span className="flex items-center px-2 py-0.5 text-[10px] text-white/55">
-                {result.source_node_ids.length} source nodes
+                {result.source_node_ids.length} sources
               </span>
             </div>
           )}
@@ -186,7 +187,7 @@ export default function SwarmDashboard() {
           </p>
           {highlightActive && (
             <p className="text-[10px] text-amber-400">
-              ⚡ Source nodes highlighted in the graph
+              The sources are highlighted in the picture
             </p>
           )}
         </div>

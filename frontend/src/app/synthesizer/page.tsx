@@ -72,7 +72,7 @@ export default function SynthesizerPage() {
   async function handleSynthesize(e: React.FormEvent) {
     e.preventDefault();
     if (!config.agent_id) {
-      toast("Please select an agent", "error");
+      toast("Choose a knowledge base first", "error");
       return;
     }
     setLoading(true);
@@ -173,9 +173,9 @@ export default function SynthesizerPage() {
           <div className="max-w-3xl mx-auto">
             {/* Page header */}
             <div className="mb-8">
-              <h1 className="text-2xl font-bold text-[#E4E4E7] mb-1">Model Synthesizer</h1>
+              <h1 className="text-2xl font-bold text-[#E4E4E7] mb-1">Training data</h1>
               <p className="text-sm text-[#A1A1AA]">
-                Generate JSONL training datasets from your knowledge graph using multiple synthesis
+                Make examples for training a model from what a knowledge base knows, using multiple synthesis
                 strategies.
               </p>
             </div>
@@ -209,7 +209,7 @@ export default function SynthesizerPage() {
               <div className="grid grid-cols-2 gap-4 mb-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs text-[#A1A1AA] font-medium" htmlFor="synth-field-1">
-                    Agent <span className="text-[#EF4444]">*</span>
+                    Knowledge base <span className="text-[#EF4444]">*</span>
                   </label>
                   <select id="synth-field-1"
                     value={config.agent_id}
@@ -217,7 +217,7 @@ export default function SynthesizerPage() {
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-[#3B82F6]/50 transition-colors"
                     required
                   >
-                    <option value="">Select agent…</option>
+                    <option value="">Choose a knowledge base…</option>
                     {agents.map((a) => (
                       <option key={a.id} value={a.id} disabled={!mayGenerate(a.id)}>
                         {a.name}
@@ -337,7 +337,7 @@ export default function SynthesizerPage() {
               <p className="text-xs text-[#8B93A3] mb-5 leading-relaxed">
                 Uses a strong Teacher LLM to synthesise realistic 5-turn{" "}
                 <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">tool_call</code>{" "}
-                trajectories from random facts of the chosen agent. Trains small models to autonomously call{" "}
+                trajectories from random facts of the chosen knowledge base. Trains small models to autonomously call{" "}
                 <code className="text-violet-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">query_spaider</code>.
               </p>
 
@@ -352,7 +352,7 @@ export default function SynthesizerPage() {
                     onChange={(e) => setAgenticAgentId(e.target.value)}
                     className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] focus:outline-none focus:border-violet-500/40 transition-colors"
                   >
-                    <option value="">{everything ? "🌌 All Agents — Multiverse" : "Select agent…"}</option>
+                    <option value="">{everything ? "All knowledge bases" : "Choose a knowledge base…"}</option>
                     {agents.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}
@@ -442,11 +442,11 @@ export default function SynthesizerPage() {
                   <>
                     Stream <code className="text-cyan-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">{`{prompt, chosen, rejected}`}</code> preference
                     pairs labelled by the graph&apos;s own usage signal (RLHG) — high-energy paths become <em>chosen</em>, dead ends become <em>rejected</em>.
-                    Needs an agent that has actually been queried; a fresh graph has no signal yet.
+                    Needs a knowledge base that has been asked something. A fresh one has nothing to learn from yet.
                   </>
                 ) : (
                   <>
-                    Stream the knowledge graph as a <code className="text-cyan-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">.jsonl</code> fine-tuning file — one ChatML record per node, direct from Neo4j.
+                    Download what is known as a <code className="text-cyan-400/80 bg-[#0A0A0F] px-1 py-0.5 rounded text-[11px]">.jsonl</code> fine-tuning file — one ChatML record per node, direct from Neo4j.
                     Memory footprint O(1); safe for arbitrarily large graphs.
                   </>
                 )}
@@ -477,10 +477,10 @@ export default function SynthesizerPage() {
                   >
                     {/* DPO traverses one agent's usage signal — no multiverse export */}
                     {exportFormat === "chatml" && everything && (
-                      <option value="">🌌 All Agents — Multiverse Export</option>
+                      <option value="">All knowledge bases</option>
                     )}
                     {(exportFormat === "dpo" || !everything) && !exportAgentId && (
-                      <option value="">Select an agent…</option>
+                      <option value="">Choose a knowledge base…</option>
                     )}
                     {agents.map((a) => (
                       <option key={a.id} value={a.id}>
@@ -514,13 +514,13 @@ export default function SynthesizerPage() {
                 {(exportFormat === "dpo"
                   ? [
                       { label: "Format", value: "DPO — prompt/chosen/rejected" },
-                      { label: "Signal", value: "RLHG — graph usage, no human labels" },
+                      { label: "Signal", value: "What was used and what was not, no ratings by people" },
                       { label: "Trainer", value: "TRL DPOTrainer, Unsloth, Axolotl" },
                     ]
                   : [
                       { label: "Format", value: "ChatML / OpenAI" },
                       { label: "Streaming", value: "Yes — O(1) RAM" },
-                      { label: "Skips", value: "Empty nodes, SystemAgents" },
+                      { label: "Skips", value: "Empty entries" },
                     ]
                 ).map((item) => (
                   <div

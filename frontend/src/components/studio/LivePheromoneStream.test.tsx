@@ -119,7 +119,7 @@ describe("LivePheromoneStream", () => {
 
     act(() => FakeEventSource.all[0].onopen?.());
 
-    expect(screen.getByText("Awaiting swarm events…")).toBeTruthy();
+    expect(screen.getByText("Nothing yet")).toBeTruthy();
   });
 
   it("still says whether it is connected once events have arrived", async () => {

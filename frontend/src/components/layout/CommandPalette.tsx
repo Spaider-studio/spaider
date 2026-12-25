@@ -2,8 +2,10 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Network, Users, Database, Settings, Search, ArrowRight, ClipboardCheck } from "lucide-react";
+import { ArrowRight, Search } from "lucide-react";
+import { useOrgMay } from "@/hooks/useAccess";
 import { useGraph } from "@/hooks/useGraph";
+import { ADVANCED, PLACES } from "./places";
 import { truncate } from "@/lib/utils";
 import { NODE_TYPE_COLORS } from "@/lib/constants";
 
@@ -35,48 +37,19 @@ export default function CommandPalette({ open, onClose }: Props) {
     [router, onClose]
   );
 
-  const pages: CommandItem[] = [
-    {
-      id: "studio",
-      label: "Neural Studio",
-      description: "3D Knowledge Graph visualization",
-      icon: <Network className="w-4 h-4 text-[#3B82F6]" />,
-      onSelect: () => navigate("/studio"),
-      category: "Pages",
-    },
-    {
-      id: "agents",
-      label: "Agents",
-      description: "Manage AI agents and API keys",
-      icon: <Users className="w-4 h-4 text-[#8B5CF6]" />,
-      onSelect: () => navigate("/agents"),
-      category: "Pages",
-    },
-    {
-      id: "reviews",
-      label: "Reviews",
-      description: "Decide what the memory may believe",
-      icon: <ClipboardCheck className="w-4 h-4 text-[#FBBF24]" />,
-      onSelect: () => navigate("/reviews"),
-      category: "Pages",
-    },
-    {
-      id: "synthesizer",
-      label: "Synthesizer",
-      description: "Generate training datasets",
-      icon: <Database className="w-4 h-4 text-[#10B981]" />,
-      onSelect: () => navigate("/synthesizer"),
-      category: "Pages",
-    },
-    {
-      id: "settings",
-      label: "Settings",
-      description: "API keys, GDPR, swarm connections",
-      icon: <Settings className="w-4 h-4 text-[#A1A1AA]" />,
-      onSelect: () => navigate("/settings"),
-      category: "Pages",
-    },
-  ];
+  const overview = useOrgMay("org.admin");
+  const pages: CommandItem[] = [...PLACES, ...ADVANCED]
+    .filter((place) => !place.needs || overview)
+    .flatMap(({ icon: Icon, color, pages }) =>
+      pages.map((page) => ({
+        id: page.href,
+        label: page.label,
+        description: page.about,
+        icon: <Icon className="w-4 h-4" style={{ color }} />,
+        onSelect: () => navigate(page.href),
+        category: "Pages",
+      }))
+    );
 
   const nodeItems: CommandItem[] = nodes
     .filter(
@@ -100,7 +73,7 @@ export default function CommandPalette({ open, onClose }: Props) {
         navigate("/studio");
         setSelectedNode(n);
       },
-      category: "Nodes",
+      category: "In the memory",
     }));
 
   const filteredPages = query
@@ -165,7 +138,7 @@ export default function CommandPalette({ open, onClose }: Props) {
           <input
             autoFocus
             className="flex-1 bg-transparent text-[#E4E4E7] placeholder-[#8B93A3] text-sm focus:outline-none"
-            placeholder="Search pages, nodes, actions..."
+            placeholder="Search pages and what is known"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}

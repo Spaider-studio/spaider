@@ -73,13 +73,14 @@ describe("Sidebar and roles", () => {
   it("offers the overview of everything only to administrators", async () => {
     const { unmount } = render(<Sidebar />);
     await waitFor(() => expect(whoAmI).toHaveBeenCalled());
-    expect(screen.queryByText("Multiverse")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.queryByText("All knowledge bases")).toBeNull();
     unmount();
 
     useMe.getState().forget();
     vi.mocked(whoAmI).mockResolvedValue({ org_actions: ["org.admin"] } as never);
     render(<Sidebar />);
-    expect(await screen.findByText("Multiverse")).toBeTruthy();
+    expect(await screen.findByText("All knowledge bases")).toBeTruthy();
   });
 });
 

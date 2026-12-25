@@ -211,5 +211,5 @@ function Train({ agentId }: { agentId: string }) {
 }
 
 export default function TrainPage() {
-  return <KbPage title="Train">{(agentId) => <Train key={agentId} agentId={agentId} />}</KbPage>;
+  return <KbPage title="Training">{(agentId) => <Train key={agentId} agentId={agentId} />}</KbPage>;
 }

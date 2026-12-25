@@ -91,7 +91,7 @@ docker exec spaider-backend-api python -m app.scripts.retire_superseded --apply 
 
 `spaider review undo` takes back a single one afterwards.
 
-**Facts that 0.5 never compared.** If **Supersede updates** and hibernation are both on, the sleep cycle now also
+**Facts that 0.5 never compared.** If **Supersede updates** and tidying up are both on, the sleep cycle now also
 looks at older facts such as "The owner of the billing service is Team Falcon", oldest first. What it replaces
 is in `spaider review list --status automatic`. A fact in which 0.5 recognised nothing at all is still left out.
 Write it again to have it compared.

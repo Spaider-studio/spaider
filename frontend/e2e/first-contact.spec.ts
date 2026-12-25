@@ -137,5 +137,5 @@ test("a key that is pasted before the page has loaded can be used", async ({ pag
   load();
 
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/(studio|start)\/?$/);
+  await expect(page).toHaveURL(/\/(reviews|studio|start)\/?$/);
 });

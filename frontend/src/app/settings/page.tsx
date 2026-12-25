@@ -105,12 +105,12 @@ export default function SettingsPage() {
             </Section>
 
             {/* Service Connectivity */}
-            <Section title="Service Connectivity" icon={<Activity className="w-4 h-4" />}>
+            <Section title="Services" icon={<Activity className="w-4 h-4" />}>
               <ServiceConnectivityPanel />
             </Section>
 
             {/* API Configuration */}
-            <Section title="API Configuration" icon={<Settings className="w-4 h-4" />}>
+            <Section title="Address" icon={<Settings className="w-4 h-4" />}>
               <div className="flex flex-col gap-3">
                 <ConfigRow
                   label="API Endpoint"
@@ -141,11 +141,11 @@ export default function SettingsPage() {
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-4 h-4 text-[#F59E0B] flex-shrink-0 mt-0.5" />
                   <p className="text-xs text-[#A1A1AA] leading-relaxed">
-                    This deletes an agent with everything stored for it: facts, original texts, proposals, datasets,
+                    This deletes a knowledge base with everything stored for it: facts, original texts, proposals, datasets,
                     keys and its audit log. It <strong className="text-[#E4E4E7]">cannot be undone</strong>. One
                     entry stays that says when it was erased and by whom, without content.
                     <br />
-                    Not reached from here: backups and exports, knowledge another agent copied, what was sent to a
+                    Not reached from here: backups and exports, what another knowledge base copied, what was sent to a
                     language model or training provider
                     {health?.services?.kafka && health.services.kafka !== "disabled" &&
                       ", and messages in Kafka, which it drops after its retention time (7 days by default)"}
@@ -156,7 +156,7 @@ export default function SettingsPage() {
 
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm text-[#E4E4E7] font-medium">Agent Data Erasure</span>
+                  <span className="text-sm text-[#E4E4E7] font-medium">Choose what to erase</span>
                   <button
                     onClick={loadAgents}
                     disabled={loadingAgents}
@@ -174,7 +174,7 @@ export default function SettingsPage() {
                 ) : agents.length === 0 ? (
                   <div className="flex items-center gap-2 py-3 text-xs text-[#8B93A3]">
                     <Bot className="w-4 h-4" />
-                    {readable.length === 0 ? "No agents registered" : "Only stewards can erase an agent"}
+                    {readable.length === 0 ? "There is no knowledge base" : "Only stewards can erase a knowledge base"}
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2">
@@ -205,7 +205,7 @@ export default function SettingsPage() {
             </Section>
 
             {/* Autonomous Systems */}
-            <Section title="Autonomous Systems" icon={<Brain className="w-4 h-4" />}>
+            <Section title="Tidying up" icon={<Brain className="w-4 h-4" />}>
               <NeedsOrgRight right="org.admin">
                 <SystemSettingsToggle />
               </NeedsOrgRight>
@@ -215,9 +215,9 @@ export default function SettingsPage() {
             <Section title="Keyboard Shortcuts" icon={<ChevronRight className="w-4 h-4" />}>
               <div className="flex flex-col gap-0">
                 {[
-                  { key: "⌘K / Ctrl+K", description: "Open command palette" },
-                  { key: "Esc", description: "Close the command palette or a dialog" },
-                  { key: "Enter", description: "Submit query" },
+                  { key: "⌘K / Ctrl+K", description: "Search everything" },
+                  { key: "Esc", description: "Close the search or a dialog" },
+                  { key: "Enter", description: "Ask" },
                 ].map((s, i, arr) => (
                   <div
                     key={s.key}
@@ -243,7 +243,7 @@ export default function SettingsPage() {
           if (!open && !deleting) setDeleteTarget(null);
         }}
         title={`Erase all data for "${deleteTarget?.name}"?`}
-        description="Everything stored for this agent is deleted, and its keys stop working. This cannot be undone."
+        description="Everything stored in this knowledge base is deleted, and its keys stop working. This cannot be undone."
         confirmLabel="Erase All Data"
         onConfirm={handleDelete}
         destructive

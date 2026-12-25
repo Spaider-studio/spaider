@@ -26,7 +26,7 @@ export default function SwarmConnectionManager() {
     try {
       setLinks(await listSwarmLinks());
     } catch {
-      toast("Failed to load synaptic bridges", "error");
+      toast("The links could not be loaded", "error");
     } finally {
       setLoading(false);
     }
@@ -46,10 +46,10 @@ export default function SwarmConnectionManager() {
           (l) => !(l.source_id === link.source_id && l.target_id === link.target_id)
         )
       );
-      toast(`Bridge "${link.source_name} → ${link.target_name}" removed`, "success");
+      toast(`Link "${link.source_name} → ${link.target_name}" removed`, "success");
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Failed to disconnect agents",
+        err instanceof Error ? err.message : "It could not be disconnected",
         "error"
       );
     } finally {
@@ -64,7 +64,7 @@ export default function SwarmConnectionManager() {
         <div className="flex items-center gap-2">
           <Zap className="w-4 h-4 text-cyan-400" />
           <h3 className="text-sm font-semibold text-[#E4E4E7]">
-            Active Synaptic Bridges
+            Links between knowledge bases
           </h3>
           {!loading && (
             <span className="text-[10px] px-1.5 py-0.5 bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 rounded-full">
@@ -90,7 +90,7 @@ export default function SwarmConnectionManager() {
       ) : links.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 gap-2">
           <Unlink className="w-8 h-8 text-[#3A3A45]" />
-          <p className="text-xs text-[#8B93A3]">No active bridges</p>
+          <p className="text-xs text-[#8B93A3]">No links</p>
           <p className="text-[10px] text-[#8B93A3]">
             Request access to another knowledge base under Sharing
           </p>
@@ -107,12 +107,12 @@ export default function SwarmConnectionManager() {
                 className="flex items-center justify-between bg-white/[0.03] border border-white/[0.06] rounded-lg px-4 py-3 group hover:border-white/[0.12] transition-colors"
               >
                 <div className="flex items-center gap-2 text-sm text-[#E4E4E7] min-w-0">
-                  <span className="shrink-0">🤖</span>
+                  
                   <span className="font-medium truncate">{link.source_name}</span>
                   <span className="shrink-0 text-cyan-400 text-xs font-bold mx-1">
                     ➔
                   </span>
-                  <span className="shrink-0">🤖</span>
+                  
                   <span className="font-medium truncate">{link.target_name}</span>
                 </div>
 

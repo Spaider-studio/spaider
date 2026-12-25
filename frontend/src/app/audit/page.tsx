@@ -55,10 +55,10 @@ export default function AuditPage() {
           </div>
           <div>
             <h1 className="text-lg font-bold text-[#E4E4E7]">
-              Audit Log
+              Audit log
             </h1>
             <p className="text-xs text-[#8B93A3]">
-              Every ingest, question and decision, and who made it
+              Everything that was added, asked and decided, and by whom
             </p>
           </div>
           {selectedRun && (

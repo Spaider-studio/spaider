@@ -5,12 +5,12 @@ const replace = vi.fn();
 const router = { replace };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/api", () => ({
-  getAgents: vi.fn(), getGraphStats: vi.fn(), getReviewMode: vi.fn(), listMembers: vi.fn(), listReviews: vi.fn(), setReviewMode: vi.fn(),
+  countReviews: vi.fn(), getAgents: vi.fn(), getGraphStats: vi.fn(), getReviewMode: vi.fn(), listMembers: vi.fn(), listReviews: vi.fn(), setReviewMode: vi.fn(),
 }));
 vi.mock("@/components/layout/DashboardShell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
 import { useGraph } from "@/hooks/useGraph";
-import { getAgents, getGraphStats, getReviewMode, listMembers, listReviews, setReviewMode } from "@/lib/api";
+import { countReviews, getAgents, getGraphStats, getReviewMode, listMembers, listReviews, setReviewMode } from "@/lib/api";
 import HomePage from "../page";
 import StartPage from "./page";
 
@@ -28,6 +28,7 @@ const done = () => screen.queryAllByLabelText("Done").length;
 
 beforeEach(() => {
   replace.mockReset();
+  vi.mocked(countReviews).mockResolvedValue({ waiting: 0, knowledge_bases: [] });
   as("kb.read", "kb.manage");
 });
 afterEach(() => vi.useRealTimers());
@@ -78,4 +79,11 @@ it.each([
   world({ nodes });
   render(<HomePage />);
   await waitFor(() => expect(replace).toHaveBeenCalledWith(page));
+});
+
+it("someone lands on the reviews when something waits for them", async () => {
+  world({ nodes: 3 });
+  vi.mocked(countReviews).mockResolvedValue({ waiting: 2, knowledge_bases: [] });
+  render(<HomePage />);
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/reviews"));
 });

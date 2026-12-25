@@ -71,6 +71,6 @@ describe("Settings", () => {
   it("lists only shortcuts that do something", async () => {
     await show({});
     for (const gone of ["Focus search", "Refresh graph", "Clear selection / close panels"]) expect(screen.queryByText(gone)).toBeNull();
-    expect(screen.getByText("Open command palette")).toBeTruthy();
+    expect(screen.getByText("Search everything")).toBeTruthy();
   });
 });

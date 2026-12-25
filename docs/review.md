@@ -65,7 +65,7 @@ spaider review accept 3f2a --replaces "We deploy with Heroku."
 
 ## Disputes
 
-If **Supersede updates** is on for the knowledge base, new facts are compared with older ones about the same. In a knowledge base made with 0.7 or later it is on while reviews are. In older ones it stays as it was. A switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`, sets it either way.
+If **When a fact changes** is set to **Replace** for the knowledge base, new facts are compared with older ones about the same. In a knowledge base made with 0.7 or later that is so while reviews are on. In older ones it stays as it was. A switch in the Studio, or `POST /api/v1/agents/{agent_id}/supersession`, sets it either way.
 
 First the wording decides whether a question is worth asking. The new sentence says that something changed ("now", "no longer", "instead of", "moved to", "since May", "rewritten", "has a new number: …", "we left …", "allowed again"), or it differs from the old one in one value: "Refunds take 10 days" and "Refunds take 5 days". Two people with the same job, two projects described in the same words, a sentence that begins with "It" or "They", and something that somebody once did are not compared. Then a language model says which of the old ones are outdated, which takes one request per new fact that has any. Whatever it suggests is either replaced or asked about. Nothing it finds disappears silently.
 

@@ -7,10 +7,10 @@ type Graph = { nodes: { label: string; type: string }[]; node_count: number; edg
 async function openStudio(page: Page, kbName: string) {
   await page.goto("/agents");
   await page.getByLabel("Knowledge base", { exact: true }).selectOption({ label: kbName });
-  await page.getByRole("navigation").getByRole("link", { name: "Neural Studio" }).click();
-  await expect(page.getByPlaceholder("Search nodes...")).toBeVisible();
+  await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Memory", exact: true }).click();
+  await expect(page.getByPlaceholder("Find by name")).toBeVisible();
 }
-const toolbar = (page: Page) => page.locator("div", { has: page.getByText("edges", { exact: true }) }).last();
+const toolbar = (page: Page) => page.locator("div", { has: page.getByText("connections", { exact: true }) }).last();
 
 test("search and type filters work on the types that are in the data", async ({ page }) => {
   const { keys, kbs } = rig();
@@ -21,24 +21,24 @@ test("search and type filters work on the types that are in the data", async ({ 
   const facts = graph.nodes.filter((node) => node.type === "FACT").length;
   await login(page, "owner");
   await openStudio(page, "rig-alpha");
-  await expect(toolbar(page)).toContainText(`${graph.node_count}nodes/${graph.edge_count}edges`);
+  await expect(toolbar(page)).toContainText(`${graph.node_count}things/${graph.edge_count}connections`);
 
-  await page.getByPlaceholder("Search nodes...").fill(wanted);
-  await expect(toolbar(page)).toContainText(`${matching}nodes`);
-  await page.getByPlaceholder("Search nodes...").fill("zzzz-no-such-thing");
+  await page.getByPlaceholder("Find by name").fill(wanted);
+  await expect(toolbar(page)).toContainText(`${matching}things`);
+  await page.getByPlaceholder("Find by name").fill("zzzz-no-such-thing");
   await expect(page.getByText("Nothing matches the filters")).toBeVisible();
   await page.getByRole("button", { name: "Show everything" }).click();
-  await expect(toolbar(page)).toContainText(`${graph.node_count}nodes`);
+  await expect(toolbar(page)).toContainText(`${graph.node_count}things`);
 
   await expect(page.getByRole("button", { name: "PERSON", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "FACT", exact: true }).click();
-  await expect(toolbar(page)).toContainText(`${graph.node_count - facts}nodes`);
+  await expect(toolbar(page)).toContainText(`${graph.node_count - facts}things`);
 });
 
 test("the button that asks is not cut off by the panel", async ({ page }) => {
   await login(page, "owner");
   await openStudio(page, "rig-alpha");
-  const button = await page.getByRole("button", { name: "Ask the knowledge graph" }).boundingBox();
+  const button = await page.getByRole("button", { name: "Ask", exact: true }).boundingBox();
   const heading = await page.getByPlaceholder("Paste text, articles").boundingBox();
   // Both end where the padding of the panel begins.
   expect(button!.x + button!.width).toBeLessThanOrEqual(heading!.x + heading!.width + 1);
@@ -50,16 +50,16 @@ test("the numbers beside each other are the same numbers", async ({ page }) => {
   const graph = await api<Graph>("GET", `/graph?agent_id=${kbs["rig-beta"]}`, keys.owner);
   await login(page, "owner");
   await openStudio(page, "rig-beta");
-  await expect(toolbar(page)).toContainText(`${graph.node_count}nodes/${graph.edge_count}edges`);
-  const stats = page.locator("div", { has: page.getByRole("heading", { name: "Graph Stats" }) }).last();
-  await expect(stats).toContainText(`${graph.node_count}Nodes`);
-  await expect(stats).toContainText(`${graph.edge_count}Edges`);
+  await expect(toolbar(page)).toContainText(`${graph.node_count}things/${graph.edge_count}connections`);
+  const stats = page.locator("div", { has: page.getByRole("heading", { name: "In numbers" }) }).last();
+  await expect(stats).toContainText(`${graph.node_count}Things`);
+  await expect(stats).toContainText(`${graph.edge_count}Connections`);
 
   await page.goto("/multiverse");
-  const footer = page.getByText(/^Neural Multiverse · \d/);
-  await expect(footer).not.toContainText("· 0 nodes"); // still loading
-  const [nodes, edges] = (await footer.innerText()).match(/[\d,]+(?= (?:nodes|edges))/g)!;
-  await expect(page.getByText(`${nodes}nodes`).or(page.getByText(`${nodes} nodes`)).first()).toBeVisible();
+  const footer = page.getByText(/^All knowledge bases · \d/);
+  await expect(footer).not.toContainText("· 0 things"); // still loading
+  const [nodes, edges] = (await footer.innerText()).match(/[\d,]+(?= (?:things|connections))/g)!;
+  await expect(page.getByText(`${nodes}things`).or(page.getByText(`${nodes} things`)).first()).toBeVisible();
   expect(Number(nodes)).toBeGreaterThanOrEqual(graph.node_count);
   expect(Number(edges)).toBeGreaterThanOrEqual(graph.edge_count);
 });
@@ -81,9 +81,10 @@ test("nothing keeps drawing after the graph pages are left", async ({ page }) =>
     return (await count()) - before;
   };
   await login(page, "owner");
-  const menu = page.getByRole("navigation");
-  for (const graphPage of ["Neural Studio", "Multiverse", "Neural Studio"]) {
-    await menu.getByRole("link", { name: graphPage }).click();
+  const menu = page.getByRole("navigation", { name: "Menu" });
+  for (const graphPage of ["Memory", "All knowledge bases", "Memory"]) {
+    if (graphPage !== "Memory") await menu.getByRole("button", { name: "Advanced" }).click();
+    await menu.getByRole("link", { name: graphPage, exact: true }).click();
     await expect(page.locator("canvas").first()).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     await menu.getByRole("link", { name: "Settings" }).click();
@@ -103,7 +104,7 @@ test("someone who may not see everything starts with their own knowledge base", 
   // Reached by its address, a page says why it stays empty instead of claiming that there is nothing.
   await page.goto("/multiverse");
   await expect(page.getByRole("note")).toContainText("Only administrators");
-  await expect(page.getByText("No agents yet.")).toHaveCount(0);
+  await expect(page.getByText("No knowledge bases yet.")).toHaveCount(0);
   await page.goto("/members");
   await expect(page.getByRole("note")).toContainText("Only stewards of this knowledge base");
   await expect(page.getByText("Nobody has a role on this knowledge base yet.")).toHaveCount(0);
@@ -144,7 +145,7 @@ for (const view of ["3D", "2D"]) {
     await expect(names).toHaveAttribute("data-settled", "true", { timeout: 40_000 });
     await expect(names).toHaveAttribute("data-in-view", "11");
     expect((await names.locator("span").allInnerTexts()).sort()).toEqual(["Fly.io", "Lea Brandt", "Meilisearch", "Mira Koch", "Newsletter", "Porto office", "Webshop"]);
-    await expect(page.getByRole("list", { name: "Colors of the nodes" }).getByRole("listitem")).toHaveText(["Fact", "Person", "Product", "Concept", "Location", "Project"]);
+    await expect(page.getByRole("list", { name: "What the colors mean" }).getByRole("listitem")).toHaveText(["Fact", "Person", "Product", "Concept", "Location", "Project"]);
 
     // Whoever takes the camera keeps it.
     const canvas = page.locator("canvas").first();

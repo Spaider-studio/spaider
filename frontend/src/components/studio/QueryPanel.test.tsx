@@ -21,7 +21,7 @@ describe("QueryPanel", () => {
     vi.mocked(authFetch).mockResolvedValue({ ok: true, body } as never);
     render(<QueryPanel />);
 
-    const question = screen.getByPlaceholderText("Ask anything about the graph...");
+    const question = screen.getByPlaceholderText("What do you want to know?");
     fireEvent.change(question, { target: { value: "What is there?" } });
     fireEvent.keyDown(question, { key: "Enter" });
 

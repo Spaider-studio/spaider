@@ -44,9 +44,9 @@ it("speaks of a part only where a part is shown", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Full" }));
 
   expect(await screen.findByText("canvas with 4")).toBeTruthy();
-  expect(screen.getByText(/^4 of 5,000 nodes are loaded\./).textContent).toContain("The cluster view covers all of them.");
-  fireEvent.change(screen.getByLabelText("Search nodes"), { target: { value: "fact 2" } });
-  expect(screen.getByText(/^4 of 5,000 nodes are loaded\./).textContent).toContain("Search and filters cover only those.");
+  expect(screen.getByText(/^4 of 5,000 things are loaded\./).textContent).toContain("The cluster view covers all of them.");
+  fireEvent.change(screen.getByLabelText("Find by name"), { target: { value: "fact 2" } });
+  expect(screen.getByText(/^4 of 5,000 things are loaded\./).textContent).toContain("Search and filters cover only those.");
 });
 
 it("does not recommend the cluster view for all knowledge bases together", async () => {
@@ -54,7 +54,7 @@ it("does not recommend the cluster view for all knowledge bases together", async
   await screen.findByText("canvas with 1");
   await act(async () => useGraph.getState().setAgentId(null));
 
-  expect((await screen.findByText(/^4 of 5,000 nodes are loaded\./)).textContent).toContain("Choose a knowledge base to see more of it.");
+  expect((await screen.findByText(/^4 of 5,000 things are loaded\./)).textContent).toContain("Choose a knowledge base to see more of it.");
   expect(screen.queryByRole("button", { name: "Cluster" })).toBeNull();
 });
 

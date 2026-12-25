@@ -59,14 +59,14 @@ export default function MemoryModeToggle({
   return (
     <div
       className="flex items-center gap-2"
-      title="Synaptic memory for this agent. On: retrieval learns from usage (reinforce on use, decay on disuse). Off: classic retrieval."
+      title="On: what helped comes up first, and what nobody uses fades. Off: only the fit to the question counts."
     >
       <Brain
         className={`w-3.5 h-3.5 flex-shrink-0 transition-colors ${
           isOn ? "text-purple-400" : "text-[#8B93A3]"
         }`}
       />
-      <span className="text-[11px] text-[#A1A1AA]">Synaptic Memory</span>
+      <span className="text-[11px] text-[#A1A1AA]">Learn from use</span>
 
       <div
         className={`flex items-center gap-0.5 rounded-lg border p-0.5 transition-all duration-300 ${

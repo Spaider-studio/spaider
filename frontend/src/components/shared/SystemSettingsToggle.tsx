@@ -94,21 +94,21 @@ export default function SystemSettingsToggle() {
         <div className="flex flex-col gap-0.5 min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-[#E4E4E7]">
-              Autonomous Reflection Engine
+              Tidy up by itself
             </span>
 
             {/* Pulsing active badge */}
             {enabled && (
               <span className="flex items-center gap-1 text-[10px] text-green-400 animate-pulse">
                 <span className="w-1.5 h-1.5 rounded-full bg-green-400 inline-block" />
-                🧠 Autonomous Consolidation Active
+                On
               </span>
             )}
           </div>
           <p className="text-[11px] text-[#8B93A3] leading-tight">
             {enabled
-              ? "Scheduled consolidation is active — pruning orphans, fusing duplicates, and decaying unused synapses."
-              : "Hippocampus is dormant. Enable to begin scheduled memory consolidation."}
+              ? "Joins duplicates, removes loose ends, and lets fade what nobody uses, on the schedule of each knowledge base."
+              : "Off. You can still tidy up each knowledge base by hand."}
           </p>
           {saveError && (
             <p role="alert" className="text-[11px] text-red-400">
@@ -121,7 +121,7 @@ export default function SystemSettingsToggle() {
       {/* Right: animated pill toggle */}
       <button
         role="switch"
-        aria-label="Autonomous Reflection Engine"
+        aria-label="Tidy up by itself"
         aria-checked={enabled ?? false}
         onClick={handleToggle}
         disabled={toggling}
@@ -132,7 +132,7 @@ export default function SystemSettingsToggle() {
             : "bg-[#2A2A35] focus-visible:ring-[#6B7280]",
           toggling ? "opacity-60 cursor-not-allowed" : "cursor-pointer",
         ].join(" ")}
-        title={enabled ? "Disable Reflection Engine" : "Enable Reflection Engine"}
+        title={enabled ? "Switch off" : "Switch on"}
       >
         {/* Track glow when active */}
         {enabled && (

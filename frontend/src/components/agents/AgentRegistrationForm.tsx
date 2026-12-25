@@ -74,7 +74,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
       const agent = await createAgent(payload);
       onSuccess(agent);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create agent");
+      setError(err instanceof Error ? err.message : "It could not be created");
     } finally {
       setCreating(false);
     }
@@ -84,7 +84,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
     <div className="mb-6 bg-[#12121A] border border-[#2A2A35] rounded-xl overflow-hidden">
       {/* ── Header ───────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between px-5 py-3 border-b border-[#2A2A35] bg-[#0D0D15]">
-        <h2 className="text-sm font-semibold text-[#E4E4E7]">Register New Agent</h2>
+        <h2 className="text-sm font-semibold text-[#E4E4E7]">New knowledge base</h2>
         <button
           onClick={onClose}
           className="text-[#8B93A3] hover:text-[#A1A1AA] transition-colors"
@@ -98,13 +98,13 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
         {/* ── Agent Name ─────────────────────────────────────────────────── */}
         <div className="flex flex-col gap-1.5">
           <label className="text-xs text-[#A1A1AA] font-medium">
-            Agent Name <span className="text-[#EF4444]">*</span>
+            Name <span className="text-[#EF4444]">*</span>
           </label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. research-agent-01"
+            placeholder="for example, shop-website"
             className="bg-[#0A0A0F] border border-[#2A2A35] rounded-lg px-3 py-2 text-sm text-[#E4E4E7] placeholder-[#8B93A3] focus:outline-none focus:border-[#3B82F6]/50 transition-colors"
             required
             autoFocus
@@ -144,17 +144,17 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
           </div>
         </div>
 
-        {/* ── Security Clearance Level ────────────────────────────────────── */}
+        {/* ── Highest confidentiality level ────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
           <label className="text-xs text-[#A1A1AA] font-medium flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Security Clearance Level
+            Highest confidentiality level
           </label>
 
           {/* Segmented selector — 5 buttons, one per level */}
           <div
             role="radiogroup"
-            aria-label="Security clearance level"
+            aria-label="Highest confidentiality level"
             className="grid grid-cols-5 gap-1.5"
           >
             {CLEARANCE_LEVELS.map((lvl) => {
@@ -199,12 +199,12 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
             </span>
             <span className="ml-auto text-[10px] text-[#8B93A3]">
               {clearanceLevel <= 2
-                ? "Nodes up to this level visible"
+                ? "Everyday knowledge"
                 : clearanceLevel <= 3
-                ? "Restricted access granted"
+                ? "Restricted knowledge, too"
                 : clearanceLevel === 4
-                ? "Sensitive data access"
-                : "Full classified access"}
+                ? "Sensitive knowledge, too"
+                : "Everything"}
             </span>
           </div>
         </div>
@@ -224,7 +224,7 @@ export default function AgentRegistrationForm({ onSuccess, onClose }: Props) {
             className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
           >
             {creating ? <LoadingSpinner size="sm" /> : <Plus className="w-3.5 h-3.5" />}
-            {creating ? "Creating..." : "Create Agent"}
+            {creating ? "Creating..." : "Create"}
           </button>
           <button
             type="button"
