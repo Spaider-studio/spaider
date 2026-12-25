@@ -335,8 +335,8 @@ def _start_with_docker(repo: Path, provider_overrides: dict[str, str], skip_dock
 # a wrong value silently breaks the Neo4j vector index.
 _PROVIDERS = ("openai", "anthropic", "ollama")
 _LLM_DEFAULT_MODEL = {
-    "openai": "gpt-4o",
-    "anthropic": "claude-sonnet-4-5",
+    "openai": "gpt-6-luna",
+    "anthropic": "claude-haiku-5-5",
     "ollama": "llama3.1",
 }
 _OLLAMA_DEFAULT_URL = "http://host.docker.internal:11434"

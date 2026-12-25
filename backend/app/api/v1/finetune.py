@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -46,7 +46,6 @@ class Evaluate(BaseModel):
 async def list_providers(auth: Principal = Depends(get_principal)):
     """Which providers have an API key set. Never returns the keys."""
     return [
-        {"id": "openai", "configured": bool(settings.finetune_openai_api_key), "env_var": "FINETUNE_OPENAI_API_KEY"},
         {
             "id": "together",
             "configured": bool(settings.finetune_together_api_key),
@@ -58,6 +57,11 @@ async def list_providers(auth: Principal = Depends(get_principal)):
 
 @router.post("/jobs", status_code=201)
 async def create_job(body: CreateJob, auth: Principal = Depends(get_principal)):
+    if body.provider == "openai":
+        # Models that it trained earlier can still be used until their base model ends.
+        raise HTTPException(
+            status.HTTP_410_GONE, detail="OpenAI stopped training models on 2026-12-15. Use together or tinker."
+        )
     return await _service().create_job(auth, **body.model_dump())
 
 

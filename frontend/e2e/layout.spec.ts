@@ -57,3 +57,21 @@ test("a long knowledge base name does not break the header or the list", async (
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+for (const width of [1440, 375]) {
+  test(`a model that ends is announced on every kind of page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.route("**/api/health", async (route) => {
+      const response = await route.fetch();
+      const model_ends = { model: "gpt-4o-mini", on: "2999-01-14", use: "gpt-6-luna", setting: "LLM_MODEL" };
+      await route.fulfill({ response, json: { ...(await response.json()), model_ends } });
+    });
+    await login(page, "owner");
+    for (const path of ["/studio", "/agents", "/train"]) {
+      await page.goto(path);
+      await expect(page.getByText("spaider model gpt-6-luna")).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+    }
+  });
+}

@@ -80,7 +80,7 @@ class OpenAIStub:
         everything = f"{system} {user}"
         if "superseded_ids" in user:
             # The worst small model there is: whatever it is shown is outdated.
-            existing = user.split("EXISTING facts:")[-1]
+            existing = user.split("EXISTING statements:")[-1]
             return json.dumps({"superseded_ids": re.findall(r"- id=([^:\s]+):", existing)})
         if "is_sufficient" in everything:
             return json.dumps({"is_sufficient": True, "confidence": 0.95, "next_search_query": None, "feedback": []})

@@ -197,7 +197,7 @@ async def test_a_fact_with_a_relation_is_shown_to_the_judge_once(direct, judge, 
     monkeypatch.setattr(ingest_module, "_compressor", _NamesOnly(FALCON))
     for text in (FALCON, HERON):
         await direct.ingest(text, who="editor", expect=200)
-    (shown,) = [prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]
+    (shown,) = [prompt for prompt in judge.prompts if "EXISTING statements:" in prompt]
     assert shown.count(FALCON) == 1
 
 
@@ -250,7 +250,7 @@ async def test_a_longer_text_is_not_hidden_for_one_sentence(direct, judge, monke
     await direct.ingest(text, who="editor", expect=200)
     await direct.ingest(HERON, who="editor", expect=200)
     assert await _facts(direct.world, direct.kb) == {text: False, HERON: False}
-    assert not [prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]
+    assert not [prompt for prompt in judge.prompts if "EXISTING statements:" in prompt]
 
 
 async def test_what_the_author_may_not_read_stays_out_of_the_comparison(direct, judge, monkeypatch):
@@ -535,7 +535,7 @@ async def test_a_change_told_as_something_that_happened_replaces_the_old_fact(di
     (done,) = await direct.open(status="automatic")
     assert done["statements"] == [new] and done["against"] == [old]
     # One sentence is one question to the model, however many relations were cut from it.
-    assert len([prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]) == 1
+    assert len([prompt for prompt in judge.prompts if "EXISTING statements:" in prompt]) == 1
     assert (await direct.decide(done["id"], "revert"))["result"]["restored"] == [old]
 
 
@@ -708,7 +708,7 @@ async def test_nothing_is_asked_about_two_sentences_that_have_nothing_in_common(
     for text in (FALCON, "We deploy with Heroku.", "Mira is on vacation in May."):
         await direct.ingest(text, who="editor", expect=200)
     assert await direct.open() == [] and await direct.open(status="automatic") == []
-    assert not [prompt for prompt in judge.prompts if "EXISTING facts:" in prompt]
+    assert not [prompt for prompt in judge.prompts if "EXISTING statements:" in prompt]
 
 
 async def test_vectors_that_do_not_fit_the_index_do_not_stop_the_comparison(direct, judge, monkeypatch):

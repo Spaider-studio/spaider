@@ -11,6 +11,36 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-25
+
+It still works after 14 January: OpenAI switches `gpt-4o-mini` and `gpt-4o` off on that day, and SpAIder used them by
+default.
+
+**Upgrading:** no data migration. Then run `spaider doctor`. If it names your model, `spaider model gpt-6-luna` changes
+it. See [docs/upgrading.md](docs/upgrading.md).
+
+### Added
+
+- **SpAIder says when your model ends.** `spaider doctor`, the Studio (for administrators) and `/health` name the day and
+  the model to use instead.
+- **`spaider model` shows and changes the model** and starts SpAIder again with it. It asks the provider first whether
+  your key has that model.
+
+### Changed
+
+- **New default models:** `gpt-6-luna` for OpenAI and `claude-haiku-5-5` for Anthropic. Models that think before they
+  answer, or take no temperature, work now. Before, every call to them failed. The one for Anthropic follows its
+  documentation and is not measured by us yet.
+- **Fewer needless questions about outdated statements.** In our test with `gpt-6-luna`, 9 of 41 pairs that belong next
+  to each other led to a question, instead of 33 with `gpt-4o-mini`. It found 85 of 105 updates, instead of 90.
+- **Training no longer offers OpenAI,** which stopped training models on 15 December 2026. Together and Tinker stay. What
+  OpenAI has trained for you can be used until its base model ends.
+
+### Fixed
+
+- **`spaider init` with Anthropic works again.** It set up `claude-sonnet-4-5`, which was switched off on 30 November.
+- **`spaider agent list` shows IDs in one piece.**
+
 ## [0.8.0] - 2026-12-25
 
 For everyone who works alone with agents: the memory is not empty at the start, not off after a restart, and not at risk

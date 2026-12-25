@@ -354,7 +354,7 @@ async def test_facts_above_the_authors_clearance_are_untouched_and_unseen(auth_w
     facts = await _facts(auth_world, kb)
     assert facts[OLD] is False and facts[seen] is True
     # The instructions name them as an example.
-    shown = " ".join(prompt.split("EXISTING facts:")[-1] for prompt in judge.prompts)
+    shown = " ".join(prompt.split("EXISTING statements:")[-1] for prompt in judge.prompts)
     assert seen in shown and "Idris" not in shown
     assert "zephyr" not in [node["id"] for node in body["nodes"]]
 

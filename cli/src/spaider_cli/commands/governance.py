@@ -102,7 +102,7 @@ def kpr_revert(kpr_id: str) -> None:
 @finetune.command("create")
 def finetune_create(
     agent: str,
-    provider: str = typer.Option(..., "--provider", help="openai, together or tinker."),
+    provider: str = typer.Option(..., "--provider", help="together or tinker."),
     base_model: str = typer.Option(..., "--base-model"),
     data_clearance: int = typer.Option(1, "--data-clearance"),
 ) -> None:

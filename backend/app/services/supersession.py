@@ -467,12 +467,9 @@ def _is_settled(quote: str, item: dict, texts: dict[str, str]) -> bool:
 
 
 def _parse_superseded_ids(content: str, valid: set[str]) -> set[str]:
-    try:
-        m = re.search(r"\{.*\}", content or "", re.DOTALL)
-        data = json.loads(m.group(0)) if m else {}
-        return {i for i in data.get("superseded_ids", []) if i in valid}
-    except Exception:
-        return set()
+    """Only the list is read: a stray quote in what the model says before it must not lose the answer."""
+    lists = re.findall(r'"superseded_ids"\s*:\s*\[(.*?)\]', content or "", re.DOTALL)
+    return valid.intersection(re.findall(r'"([^"]+)"', lists[-1])) if lists else set()
 
 
 _LLM_FAILURES: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar(
@@ -503,54 +500,34 @@ async def _llm_json(prompt: str) -> str:
 
 
 async def _judge(new_text: str, candidates: list[dict]) -> set[str]:
-    """Ask the LLM which candidate facts the new fact replaces. Conservative."""
+    """Ask the LLM which statements the new one replaces. A person decides what the wording alone does not settle."""
     numbered = "\n".join(f'- id={c["edge_id"]}: {c["text"]}' for c in candidates)
+    # Comparing before deciding is what makes a model that does not think first as good as one that does.
+    # Measured with tests/eval/run_replacing.py: measure again before changing a word.
     prompt = (
-        "You maintain a knowledge graph. A NEW fact just arrived. Below are EXISTING "
-        "facts that share an entity with it. Decide which existing facts (if any) the "
-        "new fact makes OUTDATED. Superseding a fact DELETES it, so be very "
-        "conservative.\n\n"
-        "A fact is outdated ONLY when the new fact states the SAME persistent, "
-        "single-valued ATTRIBUTE of the SAME entity with a CHANGED value — something "
-        "where only one value can be current at a time: current CEO/leader, current "
-        "headquarters/location, current employer, current job title, current status, "
-        "current version, current owner.\n\n"
-        "NEVER mark a fact outdated if it is:\n"
-        "  - an EVENT that happened at a point in time (a merge, a review, a "
-        "deployment, a meeting, a decision made on a date, a hire, a release, a bug "
-        "found, a config change). Later events NEVER supersede earlier ones, even "
-        "about the same person, repo, or thing.\n"
-        "  - a MULTI-VALUED relation where several values coexist (products a company "
-        "makes, PRs a person merged, people on a team, skills, customers, tickets, "
-        "languages someone speaks, formats or platforms something supports, offices "
-        "and branches).\n"
-        "  - merely about the same entity without stating the same single-valued "
-        "attribute.\n\n"
-        "If you cannot name the single-valued attribute that changed, return nothing.\n\n"
-        "Examples:\n"
-        '  NEW "Priya Nair is the CEO of Zephyr" vs "Idris Kane is the CEO of Zephyr" '
-        "-> outdated (current CEO changed).\n"
-        '  NEW "Zephyr is now headquartered in Berlin" vs "Zephyr is headquartered in '
-        'Lisbon" -> outdated (current HQ changed).\n'
-        '  NEW "The owner of the search service is Team Kite" vs "The owner of the '
-        'search service is Team Wren" -> outdated (current owner changed).\n'
-        '  NEW "The status of Project Alder is on hold" vs "The status of Project Alder '
-        'is active" -> outdated (current status changed).\n'
-        '  NEW "Zephyr supports SAML" vs "Zephyr supports LDAP" -> NOT outdated (it '
-        "can support both).\n"
-        '  NEW "Mara speaks Danish" vs "Mara speaks Italian" -> NOT outdated (people '
-        "speak several languages).\n"
-        '  NEW "Zephyr has an office in Oslo" vs "Zephyr has an office in Rome" -> NOT '
-        "outdated (a company can have several offices).\n"
-        '  NEW "Sara merged PR#216" vs "Sara merged PR#205" -> NOT outdated (two '
-        "separate events).\n"
-        '  NEW "Zephyr makes Beam" vs "Zephyr makes Lumen" -> NOT outdated (multiple '
-        "products coexist).\n"
-        '  NEW "Jin reviewed PR#252" vs "Marcus reviewed PR#254" -> NOT outdated '
-        "(separate reviews).\n\n"
-        f"NEW fact: {new_text}\n\n"
-        f"EXISTING facts:\n{numbered}\n\n"
-        'Reply with ONLY JSON: {"superseded_ids": ["<id>", ...]}  (empty list if none).'
+        "An assistant keeps notes. A NEW statement just arrived. Decide which of the EXISTING statements it makes "
+        "OUTDATED. A person checks your answer before anything is removed, so name every statement that can no "
+        "longer be true, or that nobody should act on any more. Do not name statements that can still be true next "
+        "to the new one.\n\n"
+        "OUTDATED, because the same thing now has a different value, or has ended:\n"
+        '  - "Priya Nair is the CEO of Zephyr" replaces "Idris Kane is the CEO of Zephyr".\n'
+        '  - "Zephyr moved to Berlin" replaces "Zephyr is headquartered in Lisbon".\n'
+        '  - "Reports are due on Thursday" replaces "Reports are due on Monday".\n'
+        '  - "We stopped using Beam" replaces "We plan with Beam".\n\n'
+        "NOT outdated, because both can be true:\n"
+        '  - Events at different times: "Sara merged PR#216" and "Sara merged PR#205".\n'
+        '  - Things of which there can be several: "Zephyr supports SAML" and "Zephyr supports LDAP", "Mara speaks '
+        'Danish" and "Mara speaks Italian", an office in Oslo and an office in Rome.\n'
+        '  - Different things, or different sides of one thing: "The guest list is on paper" and "The guest list is '
+        'public".\n\n'
+        'Take the statements as they are: with no other hint, "Omar runs the newsletter" means that Omar runs it '
+        "now, and nobody else does.\n\n"
+        f"NEW statement: {new_text}\n\n"
+        f"EXISTING statements:\n{numbered}\n\n"
+        "Reply with ONLY JSON. For every existing statement, first say in a few words what is asked in both and "
+        "whether the answer changed:\n"
+        '{"compared": [{"id": "<id>", "question": "...", "before": "...", "now": "..."}], '
+        '"superseded_ids": ["<id>", ...]}  (empty list if none).'
     )
     content = await _llm_json(prompt)
     return _parse_superseded_ids(content, {c["edge_id"] for c in candidates})

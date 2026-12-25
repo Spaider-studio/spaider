@@ -22,6 +22,7 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which br
 | `spaider export`, `import` | Copy or restore a knowledge base |
 | `spaider up`, `down`, `status`, `logs` | Run the stack, with Docker or with `--native` |
 | `spaider doctor` | Check the installation without changing it |
+| `spaider model [NAME]` | Show the model that learns and answers, or change it |
 
 `spaider --help` lists the rest.
 

@@ -6,8 +6,9 @@ Usage:
     python -m tests.eval.run_eval --ids tc_001 tc_002
     python -m tests.eval.run_eval --limit 10
 """
-import json
 import argparse
+import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -75,7 +76,7 @@ def run_eval(case_ids: list[str] | None = None, limit: int | None = None):
 
     for case in cases:
         try:
-            payload = compressor.extract(case["text"])
+            payload = asyncio.run(compressor.extract(case["text"]))
             result_nodes = [n.label for n in payload.nodes]
             result_relations = [e.relation for e in payload.edges]
 

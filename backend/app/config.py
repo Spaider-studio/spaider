@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # LLM (via LiteLLM)
     llm_provider: str = "openai"
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str = "gpt-6-luna"
     llm_api_key: str = ""
     llm_base_url: Optional[str] = None
     llm_temperature: float = 0.0
@@ -130,7 +130,7 @@ class Settings(BaseSettings):
 
     # LiteLLM call retry — exponential backoff on transient provider
     # errors (RateLimitError, APIConnectionError, Timeout, 5xx). Without
-    # this, gpt-4o-class models under burst load reliably produce 429s
+    # this, hosted models under burst load reliably produce 429s
     # that propagate as workflow failures. See backend/app/lib/litellm_retry.py.
     litellm_retry_max_attempts: int = Field(
         default=5,
@@ -175,7 +175,7 @@ class Settings(BaseSettings):
     # sub-questions, then performs vector search per sub-question and
     # unions the seed-node sets before traversal. Targets bridge /
     # comparison questions where a single embedding misses an entity.
-    # Adds ~1 LLM call (~$0.001 with gpt-4o-mini) per query; off by
+    # Adds ~1 LLM call per query; off by
     # default so existing deployments are unchanged.
     query_decomposition_enabled: bool = Field(
         default=False,
