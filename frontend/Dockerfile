@@ -1,9 +1,10 @@
-FROM node:24-alpine AS deps
+# Both build steps run on the processor of the machine that builds. On an emulated one npm took minutes, or never ended.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:24-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -20,7 +21,8 @@ ENV BACKEND_API_URL=${BACKEND_API_URL}
 # was opened on, port 8000".
 ARG NEXT_PUBLIC_BACKEND_URL=
 ENV NEXT_PUBLIC_BACKEND_URL=${NEXT_PUBLIC_BACKEND_URL}
-RUN npm run build
+# sharp resizes pictures on the server, for one kind of processor only. The Studio has no such pictures.
+RUN npm run build && rm -rf .next/standalone/node_modules/sharp .next/standalone/node_modules/@img
 
 FROM node:24-alpine AS runner
 WORKDIR /app

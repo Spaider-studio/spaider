@@ -5,6 +5,7 @@ const asFiles = process.env.STUDIO_BUILD === "static";
 /** @type {import('next').NextConfig} */
 const server = {
   output: "standalone",
+  images: { unoptimized: true },
   // route.server.ts files exist only here. With plain files the API answers those paths.
   pageExtensions: ["tsx", "server.ts"],
   async rewrites() {
