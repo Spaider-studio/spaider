@@ -27,17 +27,17 @@ const VARIANT_STYLES: Record<
   default: {
     iconBg: "",
     iconColor: "",
-    confirmBtn: "bg-accent-blue hover:bg-blue-500 text-white",
+    confirmBtn: "bg-main hover:bg-main-strong text-on",
   },
   destructive: {
-    iconBg: "bg-red-500/10",
-    iconColor: "text-red-400",
-    confirmBtn: "bg-red-600 hover:bg-red-500 text-white",
+    iconBg: "bg-no/10",
+    iconColor: "text-no",
+    confirmBtn: "bg-no hover:bg-no text-on",
   },
   warning: {
-    iconBg: "bg-amber-500/10",
-    iconColor: "text-amber-400",
-    confirmBtn: "bg-amber-700 hover:bg-amber-600 text-white",
+    iconBg: "bg-warn/10",
+    iconColor: "text-warn",
+    confirmBtn: "bg-warn hover:bg-warn text-on",
   },
 };
 
@@ -61,8 +61,8 @@ export default function ConfirmDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 data-[state=open]:animate-fade-in" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-md bg-[#12121A] border border-[#2A2A35] rounded-xl p-6 shadow-2xl data-[state=open]:animate-fade-in">
+        <Dialog.Overlay className="fixed inset-0 bg-veil/60 backdrop-blur-sm z-50 data-[state=open]:animate-fade-in" />
+        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-md bg-card border border-line rounded-xl p-6 shadow-2xl data-[state=open]:animate-fade-in">
           <div className="flex items-start gap-3 mb-4">
             {showIcon && (
               <div
@@ -75,15 +75,15 @@ export default function ConfirmDialog({
               </div>
             )}
             <div className="flex-1">
-              <Dialog.Title className="text-base font-semibold text-gray-100">
+              <Dialog.Title className="text-base font-semibold text-ink">
                 {title}
               </Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm text-gray-400 leading-relaxed">
+              <Dialog.Description className="mt-1 text-sm text-quiet leading-relaxed">
                 {description}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <button aria-label="Close" className="text-gray-400 hover:text-gray-300 transition-colors">
+              <button aria-label="Close" className="text-quiet hover:text-quiet transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </Dialog.Close>
@@ -92,7 +92,7 @@ export default function ConfirmDialog({
           <div className="flex gap-3 justify-end mt-6">
             <Dialog.Close asChild>
               <button
-                className="px-4 py-2 text-sm font-medium text-gray-300 bg-[#1A1A25] hover:bg-[#2A2A35] border border-[#2A2A35] rounded-lg transition-colors"
+                className="px-4 py-2 text-sm font-medium text-quiet bg-raised hover:bg-line border border-line rounded-lg transition-colors"
                 disabled={loading}
               >
                 {cancelLabel}

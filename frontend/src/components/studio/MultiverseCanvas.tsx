@@ -8,7 +8,11 @@ import {
   useImperativeHandle,
 } from "react";
 import type { GraphNode, GraphEdge } from "@/lib/types";
+import { paint, paintFaint } from "@/lib/paint";
+import { useDark } from "@/hooks/useDark";
 import { agentColor } from "@/lib/utils";
+
+const NOTHING = "rgba(0,0,0,0)";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -38,16 +42,6 @@ export interface MultiverseCanvasHandle {
 }
 
 // ---------------------------------------------------------------------------
-// Colour helpers
-// ---------------------------------------------------------------------------
-
-function withOpacity(hex: string, opacity: number): string {
-  const clamped = Math.min(1, Math.max(0, opacity));
-  const alpha = Math.round(clamped * 255).toString(16).padStart(2, "0");
-  return hex + alpha;
-}
-
-// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
@@ -56,6 +50,7 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
     { nodes, edges, selectedAgentId, swarmFocus, highlightedIds, onNodeClick },
     ref
   ) {
+    const dark = useDark();
     const containerRef = useRef<HTMLDivElement>(null);
     const graphRef = useRef<any>(null);
     const mountedRef = useRef(false);
@@ -89,10 +84,11 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
           nodeIds.has(e.source as string) && nodeIds.has(e.target as string)
       );
       const hasHighlight = highlighted && highlighted.size > 0;
+      const dimColor = paint("var(--graph-dim)");
 
       return {
         nodes: ns.map((n) => {
-          const baseColor = agentColor(n.agent_id);
+          const baseColor = paint(agentColor(n.agent_id));
           const isCore = n.type === "agent_core";
           const isHighlighted = hasHighlight && highlighted!.has(n.id);
 
@@ -113,21 +109,21 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
 
             if (inFocus) {
               // Full brightness — keep each agent's own colour
-              color = isCore ? baseColor : withOpacity(baseColor, 0.95);
+              color = isCore ? baseColor : paintFaint(baseColor, 0.95);
               size = isCore ? 22 : Math.min(4 + connections * 0.7, 16) * 1.1;
             } else {
-              // Everything else fades to near-black
-              color = isCore ? withOpacity(baseColor, 0.08) : "#0d0d15";
+              // Everything else steps back
+              color = isCore ? paintFaint(baseColor, 0.08) : dimColor;
               size = isCore ? 12 : Math.min(4 + connections * 0.7, 16) * 0.5;
             }
 
           // ── Priority 2: Swarm query highlight (Zustand) ─────────────────
           } else if (hasHighlight) {
             color = isHighlighted
-              ? "#06B6D4"
+              ? paint("var(--graph-lit)")
               : isCore
-              ? withOpacity(baseColor, 0.2)
-              : "#111118";
+              ? paintFaint(baseColor, 0.2)
+              : dimColor;
             size = isCore
               ? 22
               : isHighlighted
@@ -138,12 +134,12 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
           } else if (sel) {
             const belongsToSelected =
               n.agent_id === sel || (isCore && n.id === sel);
-            color = belongsToSelected ? baseColor : "#111118";
+            color = belongsToSelected ? baseColor : dimColor;
             size = isCore ? 22 : Math.min(4 + connections * 0.7, 16);
 
           // ── Priority 4: Overview — full galaxy ──────────────────────────
           } else {
-            color = isCore ? baseColor : withOpacity(baseColor, 0.85);
+            color = isCore ? baseColor : paintFaint(baseColor, 0.85);
             size = isCore ? 22 : Math.min(4 + connections * 0.7, 16);
           }
 
@@ -160,20 +156,16 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
           let particleColor: string;
           let particleCount: number;
 
-          // Synaptic bridges always render as glowing cyan — highest priority
+          // Connections between knowledge bases always stand out
           if (isBridge) {
-            // In swarm focus, the active bridge gets extra glow; others stay cyan but dimmer
+            // When two of them are looked at, the others step back
             const isActiveBridge =
               swarmFocus &&
               ((src === swarmFocus.source_id && tgt === swarmFocus.target_id) ||
                 (src === swarmFocus.target_id && tgt === swarmFocus.source_id));
 
-            linkColor = isActiveBridge
-              ? "#00ffff"
-              : swarmFocus
-              ? "rgba(0,255,255,0.25)"
-              : "#00ffff";
-            particleColor = isActiveBridge ? "#00ffff" : swarmFocus ? "rgba(0,255,255,0.3)" : "#00ffff";
+            linkColor = swarmFocus && !isActiveBridge ? paintFaint("var(--main)", 0.3) : paint("var(--main)");
+            particleColor = linkColor;
             particleCount = isActiveBridge ? 6 : swarmFocus ? 2 : 4;
 
             return {
@@ -200,17 +192,17 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
             const inFocus = srcInFocus && tgtInFocus;
 
             if (inFocus && !isBta) {
-              const edgeColor = agentColor(e.agent_id);
-              linkColor = withOpacity(edgeColor, 0.75);
+              const edgeColor = paint(agentColor(e.agent_id));
+              linkColor = paintFaint(edgeColor, 0.75);
               particleColor = edgeColor;
               particleCount = 3;
             } else if (isBta && srcInFocus) {
-              linkColor = "rgba(80,80,120,0.12)";
-              particleColor = "rgba(0,0,0,0)";
+              linkColor = paintFaint("var(--graph-link)", 0.3);
+              particleColor = NOTHING;
               particleCount = 0;
             } else {
-              linkColor = "rgba(20,20,30,0.04)";
-              particleColor = "rgba(0,0,0,0)";
+              linkColor = paintFaint("var(--graph-link)", 0.12);
+              particleColor = NOTHING;
               particleCount = 0;
             }
 
@@ -233,11 +225,11 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
 
           if (hasHighlight) {
             linkColor = hasHighlightedEndpoint
-              ? "rgba(6,182,212,0.6)"
-              : "rgba(30,30,50,0.05)";
+              ? paint("var(--main)")
+              : paintFaint("var(--graph-link)", 0.12);
             particleColor = hasHighlightedEndpoint
-              ? "rgba(6,182,212,0.8)"
-              : "rgba(0,0,0,0)";
+              ? paint("var(--main)")
+              : NOTHING;
             particleCount = hasHighlightedEndpoint && !isBta ? 3 : 0;
           // ── Single-agent focus ───────────────────────────────────────────
           } else if (sel) {
@@ -250,26 +242,26 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
               (srcNode?.agent_id === sel || tgtNode?.agent_id === sel);
 
             if (inCluster) {
-              const edgeColor = agentColor(e.agent_id);
+              const edgeColor = paint(agentColor(e.agent_id));
               linkColor = edgeColor;
               particleColor = edgeColor;
               particleCount = 4;
             } else if (isAgentBta) {
-              linkColor = "rgba(100,100,180,0.3)";
-              particleColor = "rgba(0,0,0,0)";
+              linkColor = paintFaint("var(--graph-link)", 0.6);
+              particleColor = NOTHING;
               particleCount = 0;
             } else {
-              linkColor = "rgba(30,30,50,0.08)";
-              particleColor = "rgba(0,0,0,0)";
+              linkColor = paintFaint("var(--graph-link)", 0.12);
+              particleColor = NOTHING;
               particleCount = 0;
             }
           // ── Overview ─────────────────────────────────────────────────────
           } else {
-            const edgeColor = agentColor(e.agent_id);
+            const edgeColor = paint(agentColor(e.agent_id));
             linkColor = isBta
-              ? "rgba(80,80,120,0.15)"
-              : withOpacity(edgeColor, 0.65);
-            particleColor = isBta ? "rgba(0,0,0,0)" : edgeColor;
+              ? paintFaint("var(--graph-link)", 0.4)
+              : paintFaint(edgeColor, 0.65);
+            particleColor = isBta ? NOTHING : edgeColor;
             particleCount = isBta ? 0 : 3;
           }
 
@@ -448,32 +440,28 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
       let sizes: ResizeObserver | null = null;
 
       (async () => {
-        const [{ default: _FG3D }, THREE, { UnrealBloomPass }] =
-          await Promise.all([
-            import("3d-force-graph"),
-            import("three"),
-            import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
-          ]);
+        const { default: _FG3D } = await import("3d-force-graph");
 
         if (left) return;
 
         const ForceGraph3D = _FG3D as any;
         const graph = ForceGraph3D()(container)
-          .backgroundColor("#050508")
+          .backgroundColor(paint("var(--ground)"))
+          .showNavInfo(false) // it would lie under the numbers
           .width(container.clientWidth)
           .height(container.clientHeight)
           .nodeLabel((n: any) =>
             // Bounded + wrapped so long FACT text stays in the box (clamped to
             // 4 lines) instead of stretching the tooltip off screen.
-            `<div style="max-width:340px;background:rgba(8,8,20,0.92);border:1px solid ${agentColor(n.agent_id)}55;border-radius:6px;color:#e4e4e7;font-size:12px;backdrop-filter:blur(6px);padding:4px 10px">
+            `<div style="max-width:340px;background:var(--card);border:1px solid var(--line);border-radius:6px;color:var(--ink);font-size:12px;padding:4px 10px">
               <span style="color:${agentColor(n.agent_id)};font-weight:600;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word">${n.label}</span>
-              <span style="color:#6b7280;margin-left:6px">${n.type}</span>
+              <span style="color:var(--quiet);margin-left:6px">${n.type}</span>
             </div>`
           )
-          .nodeColor((n: any) => n.__color ?? agentColor(n.agent_id))
+          .nodeColor((n: any) => n.__color ?? paint(agentColor(n.agent_id)))
           .nodeVal((n: any) => n.__size ?? 5)
           .nodeOpacity(0.95)
-          .linkColor((l: any) => l.__color ?? "rgba(80,80,120,0.3)")
+          .linkColor((l: any) => l.__color ?? paintFaint("var(--graph-link)", 0.6))
           .linkWidth((l: any) => l.__width ?? 1)
           .linkOpacity(0.7)
           .linkDirectionalArrowLength((l: any) =>
@@ -487,7 +475,7 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
           .linkDirectionalParticleSpeed(0.005)
           .linkDirectionalParticleWidth(2)
           .linkDirectionalParticleColor(
-            (l: any) => l.__particleColor ?? "rgba(0,0,0,0)"
+            (l: any) => l.__particleColor ?? NOTHING
           )
           .onNodeClick((n: any) => {
             onNodeClick?.(n as GraphNode);
@@ -495,25 +483,6 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
           .graphData(buildGraphData());
 
         graphRef.current = graph;
-
-        try {
-          const composer = graph.postProcessingComposer();
-          if (composer) {
-            // strength / radius / threshold. Kept conservative: at high
-            // strength + near-zero threshold the whole galaxy blows out to a
-            // solid white blob once a few hundred nodes overlap. A higher
-            // threshold means only the bright agent cores bloom.
-            const bloom = new UnrealBloomPass(
-              new THREE.Vector2(container.clientWidth, container.clientHeight),
-              0.7,
-              0.5,
-              0.2
-            );
-            composer.addPass(bloom);
-          }
-        } catch {
-          // Bloom not critical
-        }
 
         const ro = new ResizeObserver(() => {
           graphRef.current
@@ -553,6 +522,7 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
     useEffect(() => {
       const g = graphRef.current;
       if (!g) return;
+      g.backgroundColor(paint("var(--ground)"));
       const fresh = buildGraphData();
       const nById = new Map((fresh.nodes as any[]).map((n) => [n.id, n]));
       const lById = new Map((fresh.links as any[]).map((l) => [l.id, l]));
@@ -575,16 +545,12 @@ const MultiverseCanvas = forwardRef<MultiverseCanvasHandle, Props>(
         .linkColor(g.linkColor()).linkWidth(g.linkWidth())
         .linkDirectionalParticles(g.linkDirectionalParticles())
         .linkDirectionalParticleColor(g.linkDirectionalParticleColor());
-    }, [selectedAgentId, swarmFocus, highlightedIds, buildGraphData]);
+    }, [selectedAgentId, swarmFocus, highlightedIds, buildGraphData, dark]);
 
     return (
       <div
         ref={containerRef}
         className="w-full h-full"
-        style={{
-          background:
-            "radial-gradient(ellipse at 50% 35%, #0d0820 0%, #050508 70%)",
-        }}
       />
     );
   }

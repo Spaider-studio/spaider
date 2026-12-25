@@ -43,30 +43,30 @@ export default function AuditPage() {
   }, [agentId, allowed, fetchRuns]);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#0A0A0F]">
+    <div className="flex h-dvh flex-col-reverse overflow-hidden bg-ground md:flex-row">
       <Sidebar />
-      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
 
         {/* Page header */}
-        <div className="flex items-center gap-3 px-6 py-4 border-b border-[#2A2A35]">
-          <div className="w-8 h-8 rounded-lg bg-[#F59E0B]/10 border border-[#F59E0B]/20 flex items-center justify-center">
-            <History className="w-4 h-4 text-[#F59E0B]" />
+        <div className="flex items-center gap-3 px-6 py-4 border-b border-line">
+          <div className="w-8 h-8 rounded-lg bg-warn/10 border border-warn/15 flex items-center justify-center">
+            <History className="w-4 h-4 text-warn" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-[#E4E4E7]">
+            <h1 className="text-2xl font-extrabold tracking-tight md:text-3xl">
               Audit log
             </h1>
-            <p className="text-xs text-[#8B93A3]">
+            <p className="text-xs text-quiet">
               Everything that was added, asked and decided, and by whom
             </p>
           </div>
           {selectedRun && (
             <div className="ml-auto flex items-center gap-2">
-              <span className="text-[10px] text-[#8B93A3] px-2 py-1 bg-white/[0.03] rounded-lg border border-[#2A2A35]">
+              <span className="text-[10px] text-quiet px-2 py-1 bg-ink/3 rounded-lg border border-line">
                 {eventLabel(selectedRun.last_type ?? "")}
               </span>
-              <span className="text-[10px] text-[#A1A1AA]" title={selectedRun.workflow_id}>
+              <span className="text-[10px] text-quiet" title={selectedRun.workflow_id}>
                 {events.length} {events.length === 1 ? "event" : "events"}
               </span>
             </div>
@@ -75,7 +75,7 @@ export default function AuditPage() {
 
         {/* Error banner */}
         {error && (
-          <div className="mx-6 mt-3 px-4 py-2.5 bg-[#EF4444]/10 border border-[#EF4444]/20 rounded-lg text-xs text-[#EF4444]">
+          <div className="mx-6 mt-3 px-4 py-2.5 bg-no/10 border border-no/15 rounded-lg text-xs text-no">
             {error}
           </div>
         )}
@@ -84,7 +84,7 @@ export default function AuditPage() {
         {partial && !error && (
           <div
             role="status"
-            className="mx-6 mt-3 px-4 py-2.5 bg-[#F59E0B]/10 border border-[#F59E0B]/20 rounded-lg text-xs text-[#F59E0B]"
+            className="mx-6 mt-3 px-4 py-2.5 bg-warn/10 border border-warn/15 rounded-lg text-xs text-warn"
           >
             The audit store did not answer, so this list shows only recent runs. Older runs may be missing. Try again
             in a moment.
@@ -92,15 +92,15 @@ export default function AuditPage() {
         )}
 
         {allowed === false && (
-          <p role="note" className="px-6 py-4 text-sm text-zinc-400">
+          <p role="note" className="px-6 py-4 text-sm text-quiet">
             {WHY_NOT["kb.audit"]}
           </p>
         )}
 
         {/* Three-panel layout */}
-        <div className={allowed === false ? "hidden" : "flex-1 flex overflow-hidden"}>
+        <div className={allowed === false ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden"}>
           {/* Left: Workflow selector */}
-          <div className="w-72 flex-shrink-0 border-r border-[#2A2A35] bg-[#12121A]/50 overflow-hidden">
+          <div className="max-h-[45dvh] flex-shrink-0 overflow-y-auto border-b border-line bg-card md:max-h-none md:w-72 md:overflow-hidden md:border-b-0 md:border-r">
             <WorkflowSelector
               runs={runs}
               selectedRun={selectedRun}
@@ -112,7 +112,7 @@ export default function AuditPage() {
           </div>
 
           {/* Center: Timeline */}
-          <div className="w-80 flex-shrink-0 border-r border-[#2A2A35] overflow-hidden">
+          <div className="min-h-24 flex-shrink-0 border-b border-line md:w-80 md:overflow-hidden md:border-b-0 md:border-r">
             <ReplayTimeline
               events={events}
               selectedEvent={selectedEvent}
@@ -122,7 +122,7 @@ export default function AuditPage() {
           </div>
 
           {/* Right: Event detail */}
-          <div className="flex-1 overflow-hidden">
+          <div className="min-h-24 md:min-w-0 md:flex-1 md:overflow-hidden">
             <EventDetail event={selectedEvent} />
           </div>
         </div>

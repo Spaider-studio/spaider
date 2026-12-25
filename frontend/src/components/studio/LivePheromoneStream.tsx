@@ -39,13 +39,13 @@ const RECONNECT_MAX_MS   = 30_000;
 /** Tailwind text-color class per event type. */
 function colorFor(type: string): string {
   const t = type.toLowerCase();
-  if (t === "error")                        return "text-red-500";
-  if (t === "actr" || t === "boost")        return "text-[#39FF14]";   // neon green
-  if (t === "pheromone")                    return "text-cyan-400";
-  if (t === "lease")                        return "text-amber-400";
-  if (t === "ack")                          return "text-emerald-400";
-  if (t === "dispatch")                     return "text-violet-400";
-  return "text-white/50";
+  if (t === "error")                        return "text-no";
+  if (t === "actr" || t === "boost")        return "text-yes";   // neon green
+  if (t === "pheromone")                    return "text-main";
+  if (t === "lease")                        return "text-warn";
+  if (t === "ack")                          return "text-yes";
+  if (t === "dispatch")                     return "text-main";
+  return "text-quiet";
 }
 
 /** Short prefix badge per event type. */
@@ -164,8 +164,8 @@ export default function LivePheromoneStream() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <Terminal className="w-3 h-3 text-[#39FF14]/70" />
-          <span className="text-[10px] font-semibold uppercase tracking-widest text-[#39FF14]/70">
+          <Terminal className="w-3 h-3 text-yes" />
+          <span className="text-[10px] font-semibold text-yes">
             What happens now
           </span>
         </div>
@@ -177,13 +177,13 @@ export default function LivePheromoneStream() {
         >
           {connected ? (
             <>
-              <div className="w-1.5 h-1.5 rounded-full bg-[#39FF14] animate-pulse shadow-[0_0_6px_rgba(57,255,20,0.8)]" />
-              <Wifi className="w-3 h-3 text-[#39FF14]/60" />
+              <div className="w-1.5 h-1.5 rounded-full bg-yes animate-pulse" />
+              <Wifi className="w-3 h-3 text-yes" />
             </>
           ) : (
             <>
-              <div className="w-1.5 h-1.5 rounded-full bg-red-500/60" />
-              <WifiOff className="w-3 h-3 text-red-500/60" />
+              <div className="w-1.5 h-1.5 rounded-full bg-no/50" />
+              <WifiOff className="w-3 h-3 text-no" />
             </>
           )}
         </div>
@@ -194,7 +194,7 @@ export default function LivePheromoneStream() {
         ref={scrollRef}
         className="
           h-48 overflow-y-auto
-          bg-black border border-[#39FF14]/10
+          bg-card border border-yes/10
           rounded-lg p-2
           font-mono text-xs
           scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent
@@ -202,7 +202,7 @@ export default function LivePheromoneStream() {
       >
         {events.length === 0 ? (
           <div className="flex items-center justify-center h-full">
-            <span className="text-white/55 text-[10px]">
+            <span className="text-quiet text-[10px]">
               {connected ? "Nothing yet" : "Connecting…"}
             </span>
           </div>
@@ -216,10 +216,10 @@ export default function LivePheromoneStream() {
 
             return (
               <div key={ev.id} className="leading-5 whitespace-pre-wrap break-all">
-                <span className="text-white/55">{ts} </span>
+                <span className="text-quiet">{ts} </span>
                 <span className={`${color} font-semibold`}>{prefix} </span>
                 {agent && (
-                  <span className="text-white/55">{agent}</span>
+                  <span className="text-quiet">{agent}</span>
                 )}
                 <span className={color}>{msg}</span>
               </div>
@@ -229,7 +229,7 @@ export default function LivePheromoneStream() {
       </div>
 
       {/* Footer: event count */}
-      <div className="text-[9px] text-white/55 text-right font-mono">
+      <div className="text-[9px] text-quiet text-right font-mono">
         {events.length}/{MAX_EVENTS} events
       </div>
     </div>

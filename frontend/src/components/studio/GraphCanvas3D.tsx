@@ -4,6 +4,8 @@ import { useEffect, useRef, useCallback } from "react";
 import type { GraphNode, GraphEdge } from "@/lib/types";
 import { cameraDistance, gather, hasPlace, NameLayer, NOTHING_COVERED, shift, type DrawnNode, type Inset, type Placed } from "@/lib/graphView";
 import { formatCount, graphColor } from "@/lib/utils";
+import { paint, paintFaint } from "@/lib/paint";
+import { useDark } from "@/hooks/useDark";
 import { useMemoryMode } from "@/context/MemoryModeContext";
 
 interface Props {
@@ -60,6 +62,7 @@ export default function GraphCanvas3D({
   covered = NOTHING_COVERED,
   shown = "",
 }: Props) {
+  const dark = useDark();
   const containerRef = useRef<HTMLDivElement>(null);
   const namesRef = useRef<HTMLDivElement>(null);
   const coveredRef = useRef(covered);
@@ -99,14 +102,15 @@ export default function GraphCanvas3D({
       nodes: nodesRef.current.map((n) => {
         const isHighlighted = highlightedIds.has(n.id);
         const isNeighbor = neighbors ? neighbors.has(n.id) : true;
-        const color = isHighlighted ? "#FBBF24" : hasHighlights ? "#1a1a2e" : isNeighbor ? graphColor(n) : "#111118";
+        const dimmed = hasHighlights ? !isHighlighted : !isNeighbor;
+        const color = isHighlighted ? "var(--graph-lit)" : dimmed ? "var(--graph-dim)" : graphColor(n);
         const at = before.get(n.id);
 
         return {
           ...n,
           ...(at?.x !== undefined && { x: at.x, y: at.y, z: at.z }),
-          __color: color,
-          __dimmed: hasHighlights ? !isHighlighted : !isNeighbor,
+          __color: paint(color),
+          __dimmed: dimmed,
           __size: nodeSize(n, edgesRef.current),
         };
       }),
@@ -120,29 +124,15 @@ export default function GraphCanvas3D({
           ? neighbors.has(src) && neighbors.has(tgt)
           : true;
 
-        // V2: strong synapses glow brighter; V1: normal palette
-        const linkColor = isBridge
-          ? "#00ffff"
-          : isStrongSynapse
-          ? "rgba(192,132,252,1.0)"   // bright violet for strong synapses
-          : isActive
-          ? "rgba(139,92,246,0.7)"
-          : "rgba(40,40,60,0.2)";
-
-        const particleColor = isBridge
-          ? "#00ffff"
-          : isStrongSynapse
-          ? "#e879f9"                 // fuchsia particles on strong synapses
-          : isActive
-          ? "#c084fc"
-          : "rgba(0,0,0,0)";
+        // Strong synapses and connections between knowledge bases stand out.
+        const strong = isBridge || isStrongSynapse;
+        const linkColor = strong ? paint("var(--main)") : isActive ? paint("var(--graph-link)") : paintFaint("var(--graph-link)", 0.25);
 
         return {
           ...e,
           source: src,
           target: tgt,
           __color: linkColor,
-          __particleColor: particleColor,
           __weight: weight,
           __isStrongSynapse: isStrongSynapse,
           __isBridge: isBridge,
@@ -163,11 +153,10 @@ export default function GraphCanvas3D({
     };
 
     (async () => {
-      const [{ default: _FG3D }, THREE, { UnrealBloomPass }] =
+      const [{ default: _FG3D }, THREE] =
         await Promise.all([
           import("3d-force-graph"),
           import("three"),
-          import("three/examples/jsm/postprocessing/UnrealBloomPass.js"),
         ]);
 
       // The page may be gone before the library is there.
@@ -175,20 +164,20 @@ export default function GraphCanvas3D({
 
       const ForceGraph3D = _FG3D as any;
       const graph = ForceGraph3D()(container)
-        .backgroundColor("#050508")
+        .backgroundColor(paint("var(--ground)"))
         .showNavInfo(false) // the legend says it
         .width(container.clientWidth)
         .height(container.clientHeight)
         .nodeLabel((n: any) => {
           // max-width + wrapping keeps long FACT-node text (~200 chars) inside a
           // bounded box (line-clamped to 4 lines) instead of a runaway one-liner.
-          const base = `max-width:340px;white-space:normal;word-break:break-word;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;padding:4px 8px;background:rgba(10,10,20,0.9);border:1px solid rgba(139,92,246,0.5);border-radius:6px;color:#e4e4e7;font-size:12px;backdrop-filter:blur(4px)`;
+          const base = `max-width:340px;white-space:normal;word-break:break-word;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;padding:4px 8px;background:var(--card);border:1px solid var(--line);border-radius:6px;color:var(--ink);font-size:12px`;
           if (n.type === "CLUSTER") {
             const count = n.properties?.node_count ?? 0;
             const originalType = n.properties?.original_type ?? n.label;
-            return `<div style="${base}">${originalType} cluster · <span style="color:#a78bfa">${formatCount(count)} nodes</span> — click to drill in</div>`;
+            return `<div style="${base}">${originalType} cluster · <span style="color:var(--quiet)">${formatCount(count)} nodes</span> — click to drill in</div>`;
           }
-          return `<div style="${base}">${n.label} · <span style="color:#a78bfa">${n.type}</span></div>`;
+          return `<div style="${base}">${n.label} · <span style="color:var(--quiet)">${n.type}</span></div>`;
         })
         .nodeColor((n: any) => n.__color)
         .nodeVal((n: any) => n.__size)
@@ -197,7 +186,7 @@ export default function GraphCanvas3D({
         .linkDirectionalArrowLength(4)
         .linkDirectionalArrowRelPos(0.88)
         .linkLabel((l: any) => l.relation)
-        .linkOpacity(0.6)
+        .linkOpacity(0.8)
         // ── V2 Cognitive Graph: edge width = synapse strength ─────────────
         // memoryModeRef is read every frame (callbacks are called per-link
         // by the force-graph renderer), so no re-init needed on toggle.
@@ -226,7 +215,7 @@ export default function GraphCanvas3D({
           if (memoryModeRef.current === "on" && l.__isStrongSynapse) return 1.5;
           return 0;
         })
-        .linkDirectionalParticleColor((l: any) => l.__particleColor)
+        .linkDirectionalParticleColor((l: any) => l.__color)
         .onNodeClick((n: any) => {
           const prev = selectedNodeIdRef.current;
           selectedNodeIdRef.current = prev === n.id ? null : n.id;
@@ -315,24 +304,6 @@ export default function GraphCanvas3D({
       container.addEventListener("pointerdown", takeCamera);
       container.addEventListener("wheel", takeCamera, { passive: true });
 
-      // UnrealBloom — neon glow
-      try {
-        const composer = graph.postProcessingComposer();
-        if (composer) {
-          // strength / radius / threshold. Little enough that every type keeps the
-          // color that the legend and the flat view give it.
-          const bloom = new UnrealBloomPass(
-            new THREE.Vector2(container.clientWidth, container.clientHeight),
-            0.35,
-            0.4,
-            0.6
-          );
-          composer.addPass(bloom);
-        }
-      } catch (err) {
-        console.warn("[SpAIder] Bloom unavailable:", err);
-      }
-
       const ro = new ResizeObserver(() => {
         if (graphRef.current) {
           graphRef.current.width(container.clientWidth).height(container.clientHeight);
@@ -367,6 +338,11 @@ export default function GraphCanvas3D({
     followRef.current = true;
     if (namesRef.current) delete namesRef.current.dataset.settled;
   }, [shown]);
+
+  // The device went from light to dark, or back. The colors of the nodes follow below.
+  useEffect(() => {
+    graphRef.current?.backgroundColor(paint("var(--ground)"));
+  }, [dark]);
 
   // Refresh graph data when nodes/edges or engine version changes
   useEffect(() => {
@@ -421,17 +397,13 @@ export default function GraphCanvas3D({
         // d3Force may not be available in all versions — silent fallback
       }
     }
-  }, [buildGraphData, nodes, edges, memoryMode, selectedNodeId]);
+  }, [buildGraphData, nodes, edges, memoryMode, selectedNodeId, dark]);
 
   return (
     <div className="relative w-full h-full">
       <div
         ref={containerRef}
         className="w-full h-full"
-        style={{
-          background:
-            "radial-gradient(ellipse at 50% 40%, #0d0820 0%, #050508 65%)",
-        }}
       />
       {/* Written for the eye. The same nodes are in the lists beside it. */}
       <div ref={namesRef} aria-hidden data-testid="graph-names" className="graph-names" />

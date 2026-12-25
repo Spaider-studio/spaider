@@ -40,12 +40,12 @@ export default function CommandPalette({ open, onClose }: Props) {
   const overview = useOrgMay("org.admin");
   const pages: CommandItem[] = [...PLACES, ...ADVANCED]
     .filter((place) => !place.needs || overview)
-    .flatMap(({ icon: Icon, color, pages }) =>
+    .flatMap(({ icon: Icon, pages }) =>
       pages.map((page) => ({
         id: page.href,
         label: page.label,
         description: page.about,
-        icon: <Icon className="w-4 h-4" style={{ color }} />,
+        icon: <Icon className="w-4 h-4" />,
         onSelect: () => navigate(page.href),
         category: "Pages",
       }))
@@ -66,7 +66,7 @@ export default function CommandPalette({ open, onClose }: Props) {
       icon: (
         <div
           className="w-4 h-4 rounded-full flex-shrink-0"
-          style={{ background: NODE_TYPE_COLORS[n.type] ?? "#6B7280" }}
+          style={{ background: NODE_TYPE_COLORS[n.type] ?? NODE_TYPE_COLORS.OTHER }}
         />
       ),
       onSelect: () => {
@@ -127,23 +127,23 @@ export default function CommandPalette({ open, onClose }: Props) {
       className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]"
       onClick={onClose}
     >
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+      <div className="absolute inset-0 bg-veil/60 backdrop-blur-sm" />
       <div
-        className="relative w-full max-w-lg bg-[#12121A] border border-[#2A2A35] rounded-2xl shadow-2xl overflow-hidden animate-fade-in"
+        className="relative w-full max-w-lg bg-card border border-line rounded-2xl shadow-2xl overflow-hidden animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#2A2A35]">
-          <Search className="w-4 h-4 text-[#A1A1AA] flex-shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-line">
+          <Search className="w-4 h-4 text-quiet flex-shrink-0" />
           <input
             autoFocus
-            className="flex-1 bg-transparent text-[#E4E4E7] placeholder-[#8B93A3] text-sm focus:outline-none"
+            className="flex-1 bg-transparent text-ink placeholder-quiet text-sm focus:outline-none"
             placeholder="Search pages and what is known"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
           />
-          <kbd className="px-2 py-0.5 text-[10px] text-[#8B93A3] bg-[#1A1A25] border border-[#2A2A35] rounded font-mono">
+          <kbd className="px-2 py-0.5 text-[10px] text-quiet bg-raised border border-line rounded font-mono">
             ESC
           </kbd>
         </div>
@@ -151,13 +151,13 @@ export default function CommandPalette({ open, onClose }: Props) {
         {/* Results */}
         <div className="max-h-[400px] overflow-y-auto py-2">
           {allItems.length === 0 ? (
-            <div className="px-4 py-8 text-center text-sm text-[#8B93A3]">
+            <div className="px-4 py-8 text-center text-sm text-quiet">
               No results found for &quot;{query}&quot;
             </div>
           ) : (
             Object.entries(grouped).map(([category, items]) => (
               <div key={category}>
-                <div className="px-4 py-2 text-[10px] font-semibold text-[#8B93A3] uppercase tracking-wider">
+                <div className="px-4 py-2 text-[10px] font-semibold text-quiet">
                   {category}
                 </div>
                 {items.map((item) => {
@@ -168,8 +168,8 @@ export default function CommandPalette({ open, onClose }: Props) {
                       key={item.id}
                       className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${
                         isSelected
-                          ? "bg-[#3B82F6]/10 text-[#E4E4E7]"
-                          : "text-[#A1A1AA] hover:bg-[#1A1A25] hover:text-[#E4E4E7]"
+                          ? "bg-main/10 text-ink"
+                          : "text-quiet hover:bg-raised hover:text-ink"
                       }`}
                       onClick={item.onSelect}
                       onMouseEnter={() => setSelected(idx)}
@@ -180,13 +180,13 @@ export default function CommandPalette({ open, onClose }: Props) {
                           {item.label}
                         </div>
                         {item.description && (
-                          <div className="text-xs text-[#8B93A3] truncate">
+                          <div className="text-xs text-quiet truncate">
                             {truncate(item.description, 50)}
                           </div>
                         )}
                       </div>
                       {isSelected && (
-                        <ArrowRight className="w-3.5 h-3.5 text-[#3B82F6] flex-shrink-0" />
+                        <ArrowRight className="w-3.5 h-3.5 text-main flex-shrink-0" />
                       )}
                     </button>
                   );
@@ -197,7 +197,7 @@ export default function CommandPalette({ open, onClose }: Props) {
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-2 border-t border-[#2A2A35] flex items-center gap-4 text-[10px] text-[#8B93A3]">
+        <div className="px-4 py-2 border-t border-line flex items-center gap-4 text-[10px] text-quiet">
           <span>
             <kbd className="font-mono">↑↓</kbd> navigate
           </span>

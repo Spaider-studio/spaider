@@ -66,7 +66,7 @@ export default function NodeDetailPanel({ node }: Props) {
         {/* Header */}
         <div>
           <h2
-            className="text-lg font-semibold text-[#E4E4E7] leading-tight break-words line-clamp-4"
+            className="text-lg font-semibold text-ink leading-tight break-words line-clamp-4"
             title={node.label}
           >
             {node.label}
@@ -78,17 +78,17 @@ export default function NodeDetailPanel({ node }: Props) {
 
         {/* ID */}
         <button
-          className="flex items-center gap-2 bg-[#0A0A0F] rounded-lg px-3 py-2 group w-full text-left hover:bg-[#0F0F18] transition-colors"
+          className="flex items-center gap-2 bg-ground rounded-lg px-3 py-2 group w-full text-left hover:bg-raised transition-colors"
           onClick={copyId}
           title="Click to copy ID"
         >
-          <span className="text-xs font-mono text-[#A1A1AA] flex-1 truncate">
+          <span className="text-xs font-mono text-quiet flex-1 truncate">
             {truncate(node.id, 30)}
           </span>
           {copied ? (
-            <span className="text-xs text-[#10B981] flex-shrink-0">Copied!</span>
+            <span className="text-xs text-yes flex-shrink-0">Copied!</span>
           ) : (
-            <Copy className="w-3 h-3 text-[#8B93A3] group-hover:text-[#A1A1AA] transition-colors flex-shrink-0" />
+            <Copy className="w-3 h-3 text-quiet group-hover:text-quiet transition-colors flex-shrink-0" />
           )}
         </button>
 
@@ -97,20 +97,20 @@ export default function NodeDetailPanel({ node }: Props) {
           <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
             {node.agent_id && (
               <>
-                <span className="text-[#8B93A3]">Knowledge base</span>
-                <span className="text-[#A1A1AA] font-mono truncate">{node.agent_id}</span>
+                <span className="text-quiet">Knowledge base</span>
+                <span className="text-quiet font-mono truncate">{node.agent_id}</span>
               </>
             )}
             {node.created_at && (
               <>
-                <span className="text-[#8B93A3]">Created</span>
-                <span className="text-[#A1A1AA]">{formatDate(node.created_at)}</span>
+                <span className="text-quiet">Created</span>
+                <span className="text-quiet">{formatDate(node.created_at)}</span>
               </>
             )}
             {node.updated_at && (
               <>
-                <span className="text-[#8B93A3]">Updated</span>
-                <span className="text-[#A1A1AA]">{formatDate(node.updated_at)}</span>
+                <span className="text-quiet">Updated</span>
+                <span className="text-quiet">{formatDate(node.updated_at)}</span>
               </>
             )}
           </div>
@@ -120,7 +120,7 @@ export default function NodeDetailPanel({ node }: Props) {
         {displayProps.length > 0 && (
           <div>
             <button
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#A1A1AA] uppercase tracking-wider mb-2 hover:text-[#E4E4E7] transition-colors"
+              className="flex items-center gap-1.5 text-xs font-semibold text-quiet mb-2 hover:text-ink transition-colors"
               onClick={() => setPropsExpanded((v) => !v)}
             >
               {propsExpanded ? (
@@ -134,10 +134,10 @@ export default function NodeDetailPanel({ node }: Props) {
               <div className="flex flex-col gap-1.5 pl-1">
                 {displayProps.map(([key, value]) => (
                   <div key={key} className="grid grid-cols-[auto_1fr] gap-x-3 text-xs items-start">
-                    <span className="text-[#8B93A3] font-medium min-w-[4rem] max-w-[7rem] truncate">
+                    <span className="text-quiet font-medium min-w-[4rem] max-w-[7rem] truncate">
                       {key}
                     </span>
-                    <span className="text-[#E4E4E7] break-words">
+                    <span className="text-ink break-words">
                       {typeof value === "object"
                         ? JSON.stringify(value, null, 2)
                         : String(value)}
@@ -152,7 +152,7 @@ export default function NodeDetailPanel({ node }: Props) {
         {/* Connected Edges */}
         {connectedEdges.length > 0 && (
           <div>
-            <p className="text-xs font-semibold text-[#A1A1AA] uppercase tracking-wider mb-2">
+            <p className="text-xs font-semibold text-quiet mb-2">
               Connections ({connectedEdges.length})
             </p>
             <div className="flex flex-col gap-0.5 max-h-44 overflow-y-auto pr-1">
@@ -163,23 +163,18 @@ export default function NodeDetailPanel({ node }: Props) {
                 return (
                   <div
                     key={e.id}
-                    className="flex items-center gap-2 text-xs text-[#A1A1AA] py-1 border-b border-[#1A1A25] last:border-0"
+                    className="flex items-center gap-2 text-xs text-quiet py-1 border-b border-line last:border-0"
                   >
-                    <span className="text-[#8B93A3] w-3 flex-shrink-0 text-center font-mono">
+                    <span className="text-quiet w-3 flex-shrink-0 text-center font-mono">
                       {isSource ? "→" : "←"}
                     </span>
                     <span
-                      className="font-mono text-[10px] px-1.5 py-0.5 rounded flex-shrink-0"
-                      style={{
-                        color: "#3B82F6",
-                        background: "rgba(59,130,246,0.1)",
-                        border: "1px solid rgba(59,130,246,0.2)",
-                      }}
+                      className="font-mono text-[10px] px-1.5 py-0.5 rounded flex-shrink-0 text-main bg-main/10 border border-main/15"
                     >
                       {e.relation}
                     </span>
                     <button
-                      className="text-[#E4E4E7] truncate hover:text-[#3B82F6] transition-colors text-left flex-1"
+                      className="text-ink truncate hover:text-main transition-colors text-left flex-1"
                       onClick={() => {
                         const otherNode = allNodes.find((n) => n.id === otherId);
                         if (otherNode) setSelectedNode(otherNode);
@@ -195,17 +190,17 @@ export default function NodeDetailPanel({ node }: Props) {
         )}
 
         {/* GDPR Delete */}
-        <div className="pt-2 border-t border-[#2A2A35]">
+        <div className="pt-2 border-t border-line">
           <NeedsKbRight right="kb.edit" agentId={node.agent_id ?? agentId}>
             <button
               onClick={() => setConfirmOpen(true)}
-              className="w-full flex items-center justify-center gap-2 text-sm font-medium px-3 py-2.5 rounded-lg bg-[#EF4444]/10 hover:bg-[#EF4444]/20 text-[#EF4444] hover:text-[#FCA5A5] border border-[#EF4444]/20 transition-all disabled:opacity-40"
+              className="w-full flex items-center justify-center gap-2 text-sm font-medium px-3 py-2.5 rounded-lg bg-no/10 hover:bg-no/15 text-no hover:text-no border border-no/15 transition-all disabled:opacity-40"
             >
               <Trash2 className="w-4 h-4" />
               Delete for good
             </button>
           </NeedsKbRight>
-          <p className="text-[10px] text-[#8B93A3] text-center mt-1.5">
+          <p className="text-[10px] text-quiet text-center mt-1.5">
             Deletes it with {connectedEdges.length} {connectedEdges.length === 1 ? "relation" : "relations"}. The audit log records that, without the text.
           </p>
         </div>

@@ -83,9 +83,9 @@ export default function AgentsPage() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#0A0A0F]">
+    <div className="flex h-dvh flex-col-reverse overflow-hidden bg-ground md:flex-row">
       <Sidebar />
-      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
 
         <div className="flex-1 overflow-y-auto p-6">
@@ -93,10 +93,10 @@ export default function AgentsPage() {
             {/* Page header */}
             <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
               <div>
-                <h1 className="text-2xl font-bold text-[#E4E4E7] mb-1">
+                <h1 className="text-2xl font-extrabold tracking-tight md:text-3xl mb-1">
                   Knowledge bases
                 </h1>
-                <p className="text-sm text-[#A1A1AA]">
+                <p className="text-sm text-quiet">
                   Each one is a memory of its own, with its own keys and members
                 </p>
               </div>
@@ -105,7 +105,7 @@ export default function AgentsPage() {
                   onClick={load}
                   disabled={loading}
                   aria-label="Refresh the list"
-                  className="flex items-center gap-2 px-3 py-2 bg-[#1A1A25] border border-[#2A2A35] rounded-lg text-xs text-[#A1A1AA] hover:text-[#E4E4E7] transition-colors disabled:opacity-50"
+                  className="flex items-center gap-2 px-3 py-2 bg-raised border border-line rounded-lg text-xs text-quiet hover:text-ink transition-colors disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
@@ -115,7 +115,7 @@ export default function AgentsPage() {
                   onClick={() => setShowForm(true)}
                   disabled={!mayCreate}
                   title={mayCreate === false ? WHY_NOT["org.create_kb"] : undefined}
-                  className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-40"
+                  className="flex items-center gap-2 px-4 py-2 bg-main hover:bg-main-strong text-on text-sm font-medium rounded-lg transition-colors disabled:opacity-40"
                 >
                   <Plus className="w-4 h-4" />
                   New knowledge base
@@ -124,13 +124,13 @@ export default function AgentsPage() {
             </div>
 
             {/* Tabs */}
-            <div className="flex items-center gap-1 bg-[#12121A] border border-[#2A2A35] rounded-lg p-1 mb-6 w-fit">
+            <div className="flex items-center gap-1 bg-card border border-line rounded-lg p-1 mb-6 w-fit">
               <button
                 onClick={() => setActiveTab("agents")}
                 className={`flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-medium transition-all ${
                   activeTab === "agents"
-                    ? "bg-[#1A1A25] text-[#E4E4E7] border border-[#2A2A35]"
-                    : "text-[#A1A1AA] hover:text-[#E4E4E7]"
+                    ? "bg-raised text-ink border border-line"
+                    : "text-quiet hover:text-ink"
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
@@ -140,8 +140,8 @@ export default function AgentsPage() {
                 onClick={() => setActiveTab("swarm")}
                 className={`flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-medium transition-all ${
                   activeTab === "swarm"
-                    ? "bg-[#1A1A25] text-[#E4E4E7] border border-[#2A2A35]"
-                    : "text-[#A1A1AA] hover:text-[#E4E4E7]"
+                    ? "bg-raised text-ink border border-line"
+                    : "text-quiet hover:text-ink"
                 }`}
               >
                 <Network className="w-3.5 h-3.5" />
@@ -164,18 +164,18 @@ export default function AgentsPage() {
                     <LoadingSpinner size="lg" />
                   </div>
                 ) : agentsError ? (
-                  <p role="alert" className="text-sm text-red-400">
+                  <p role="alert" className="text-sm text-no">
                     Could not load the knowledge bases: {agentsError}
                   </p>
                 ) : agents.length === 0 ? (
                   <div className="text-center py-20">
-                    <div className="w-14 h-14 rounded-xl bg-[#12121A] border border-[#2A2A35] flex items-center justify-center mx-auto mb-4">
-                      <Users className="w-7 h-7 text-[#8B93A3]" />
+                    <div className="w-14 h-14 rounded-xl bg-card border border-line flex items-center justify-center mx-auto mb-4">
+                      <Users className="w-7 h-7 text-quiet" />
                     </div>
-                    <p className="text-[#A1A1AA] text-sm mb-1">
+                    <p className="text-quiet text-sm mb-1">
                       No knowledge bases yet
                     </p>
-                    <p className="text-[#8B93A3] text-xs">
+                    <p className="text-quiet text-xs">
                       {mayCreate ? "Create the first one" : WHY_NOT["org.create_kb"]}
                     </p>
                   </div>
@@ -196,7 +196,7 @@ export default function AgentsPage() {
 
             {activeTab === "swarm" && (
               <div className="flex flex-col gap-6">
-                <p className="text-sm text-zinc-400">
+                <p className="text-sm text-quiet">
                   Links are approved grants. Request and approve them under{" "}
                   <a href="/sharing" className="underline">
                     Sharing

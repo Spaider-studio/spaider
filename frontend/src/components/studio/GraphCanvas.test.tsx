@@ -24,7 +24,6 @@ vi.mock("3d-force-graph", () => ({
   },
 }));
 vi.mock("three", () => ({ Vector2: class {}, Vector3: class {} }));
-vi.mock("three/examples/jsm/postprocessing/UnrealBloomPass.js", () => ({ UnrealBloomPass: class {} }));
 vi.mock("@/context/MemoryModeContext", () => ({ useMemoryMode: () => ({ memoryMode: "off" }) }));
 
 import GraphCanvas3D from "./GraphCanvas3D";

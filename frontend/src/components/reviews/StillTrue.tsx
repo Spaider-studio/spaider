@@ -56,12 +56,12 @@ export default function StillTrue({ agentId }: { agentId: string }) {
     : SPANS;
   return (
     <>
-      <p className="mb-3 text-sm text-zinc-400">
+      <p className="mb-3 text-sm text-quiet">
         A fact can go out of date without anyone saying so. These were not written, confirmed or used for a long time.
         Nothing happens to them by itself.
       </p>
       {found && (
-        <label className="mb-4 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+        <label className="mb-4 flex flex-wrap items-center gap-2 text-xs text-quiet">
           Ask after
           <select
             value={found.after_days}
@@ -71,7 +71,7 @@ export default function StillTrue({ agentId }: { agentId: string }) {
               await setAskAfter(agentId, Number(event.target.value));
               load();
             })}
-            className="rounded border border-white/10 bg-black/30 px-2 py-1 text-sm"
+            className="rounded border border-line bg-ground px-2 py-1 text-sm"
           >
             {spans.map((span) => (
               <option key={span.days} value={span.days}>
@@ -89,11 +89,11 @@ export default function StillTrue({ agentId }: { agentId: string }) {
         {found?.facts.map((fact) => {
           const answer = answered[fact.id];
           return (
-            <li key={fact.id} className="rounded-lg border border-white/10 bg-white/[0.02] px-4 py-3">
-              <p className={`text-sm [overflow-wrap:anywhere] ${answer && !answer.kept ? "text-zinc-400 line-through" : "text-zinc-100"}`}>
+            <li key={fact.id} className="rounded-lg border border-line bg-ink/3 px-4 py-3">
+              <p className={`text-sm [overflow-wrap:anywhere] ${answer && !answer.kept ? "text-quiet line-through" : "text-ink"}`}>
                 {fact.text}
               </p>
-              <p className="mt-1 text-xs text-zinc-400 [overflow-wrap:anywhere]">
+              <p className="mt-1 text-xs text-quiet [overflow-wrap:anywhere]">
                 written by {fact.written_by ?? "someone unknown"}
                 {fact.written_at && <span title={formatDate(fact.written_at)}>, {formatAge(fact.written_at)}</span>}
                 {fact.last_used_at ? `, last used ${formatAge(fact.last_used_at)}` : ", never used in an answer"}
@@ -102,7 +102,7 @@ export default function StillTrue({ agentId }: { agentId: string }) {
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {answer ? (
                     <>
-                      <span role="status" className="text-xs text-zinc-300">
+                      <span role="status" className="text-xs text-quiet">
                         {answer.kept ? "Still true, asked again later" : "Retired, no longer handed out"}
                       </span>
                       <Button disabled={busy === fact.id} onClick={() => void undo(fact.id)}>
@@ -126,7 +126,7 @@ export default function StillTrue({ agentId }: { agentId: string }) {
         })}
       </ul>
       {found && found.total > found.facts.length && (
-        <p className="mt-4 text-sm text-zinc-400">
+        <p className="mt-4 text-sm text-quiet">
           {found.facts.length} of {found.total}.{" "}
           <Button onClick={load} disabled={!Object.keys(answered).length}>
             Show the next ones

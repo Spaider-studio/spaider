@@ -142,7 +142,7 @@ test("a contradiction", async ({ page, browser }) => {
 });
 
 test("the same on a phone", async ({ browser }) => {
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: "dark" });
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: "light" });
   const page = await phone.newPage();
   await loginWithKey(page, world.mira);
   await page.goto("/reviews");

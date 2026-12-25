@@ -91,7 +91,7 @@ test("replacing one's own key signs in again with the new one", async ({ page })
   await expect(page.getByText("Your new key")).toBeVisible();
   expect((await signedIn).ok()).toBe(true);
   await page.goto("/reviews");
-  await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /review/i })).toBeVisible();
   await expect(api("GET", "/auth/whoami", mia.api_key)).rejects.toThrow("401");
 });
 

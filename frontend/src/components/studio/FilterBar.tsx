@@ -3,6 +3,7 @@
 import { SlidersHorizontal, X } from "lucide-react";
 import { isKnowledgeBase } from "@/lib/graphCounts";
 import type { GraphNode } from "@/lib/types";
+import { wash } from "@/lib/paint";
 import { getNodeColor } from "@/lib/utils";
 
 /** What to leave out. New types that appear in the data are shown until someone hides them. */
@@ -46,14 +47,14 @@ export default function FilterBar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+        <h3 className="text-xs font-semibold text-quiet flex items-center gap-1.5">
           <SlidersHorizontal className="w-3 h-3" />
           Find and filter
         </h3>
         {isFiltering(filters) && (
           <button
             onClick={() => onChange(NO_FILTERS)}
-            className="text-xs text-gray-400 hover:text-gray-300 flex items-center gap-1 transition-colors"
+            className="text-xs text-quiet hover:text-quiet flex items-center gap-1 transition-colors"
           >
             <X className="w-3 h-3" />
             Reset
@@ -63,7 +64,7 @@ export default function FilterBar({
 
       <input
         aria-label="Find by name"
-        className="w-full bg-[#12121A] border border-[#2A2A35] rounded-lg px-3 py-1.5 text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:border-accent-blue transition-colors"
+        className="w-full bg-card border border-line rounded-lg px-3 py-1.5 text-xs text-ink placeholder-quiet focus:outline-none focus:border-main transition-colors"
         placeholder="Find by name"
         value={filters.search}
         onChange={(e) => onChange({ ...filters, search: e.target.value })}
@@ -80,14 +81,14 @@ export default function FilterBar({
               onClick={() => toggleType(type)}
               className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs transition-all"
               style={{
-                backgroundColor: active ? `${color}22` : "transparent",
-                color: active ? color : "#8B93A3",
+                backgroundColor: active ? wash(color, 13) : "transparent",
+                color: active ? color : "var(--quiet)",
                 // Some types are grey when they are shown, too.
                 textDecoration: active ? undefined : "line-through",
-                border: `1px solid ${active ? `${color}44` : "#2A2A35"}`,
+                border: `1px solid ${active ? wash(color, 27) : "var(--line)"}`,
               }}
             >
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: active ? color : "#52525b" }} />
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: active ? color : "var(--edge)" }} />
               {type}
             </button>
           );

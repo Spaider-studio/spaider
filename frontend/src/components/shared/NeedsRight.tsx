@@ -16,7 +16,7 @@ export function Controls({ allowed, right, note, children }: {
   return (
     <>
       {allowed === false && why && (
-        <p role="note" className="mb-2 text-xs text-zinc-400">
+        <p role="note" className="mb-2 text-xs text-quiet">
           {why}
         </p>
       )}

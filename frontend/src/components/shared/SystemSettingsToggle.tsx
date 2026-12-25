@@ -47,15 +47,15 @@ export default function SystemSettingsToggle() {
     return (
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-[#1A1A25] border border-[#2A2A35] flex items-center justify-center">
-            <Brain className="w-4 h-4 text-[#8B93A3]" />
+          <div className="w-8 h-8 rounded-lg bg-raised border border-line flex items-center justify-center">
+            <Brain className="w-4 h-4 text-quiet" />
           </div>
           <div className="flex flex-col gap-1">
-            <div className="h-3 w-40 bg-[#2A2A35] rounded animate-pulse" />
-            <div className="h-2.5 w-56 bg-[#1A1A25] rounded animate-pulse" />
+            <div className="h-3 w-40 bg-line rounded animate-pulse" />
+            <div className="h-2.5 w-56 bg-raised rounded animate-pulse" />
           </div>
         </div>
-        <div className="w-11 h-6 bg-[#2A2A35] rounded-full animate-pulse" />
+        <div className="w-11 h-6 bg-line rounded-full animate-pulse" />
       </div>
     );
   }
@@ -63,7 +63,7 @@ export default function SystemSettingsToggle() {
   // ── Fetch error ────────────────────────────────────────────────────────────
   if (fetchError) {
     return (
-      <div className="flex items-center gap-2 text-xs text-[#EF4444]">
+      <div className="flex items-center gap-2 text-xs text-no">
         <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
         Could not reach backend — check your connection.
       </div>
@@ -79,39 +79,39 @@ export default function SystemSettingsToggle() {
           className={[
             "w-8 h-8 rounded-lg border flex items-center justify-center flex-shrink-0 transition-all duration-300",
             enabled
-              ? "bg-green-500/10 border-green-500/30 shadow-[0_0_12px_2px_rgba(34,197,94,0.15)]"
-              : "bg-[#1A1A25] border-[#2A2A35]",
+              ? "bg-yes/10 border-yes/30"
+              : "bg-raised border-line",
           ].join(" ")}
         >
           <Brain
             className={[
               "w-4 h-4 transition-colors duration-300",
-              enabled ? "text-green-400" : "text-[#8B93A3]",
+              enabled ? "text-yes" : "text-quiet",
             ].join(" ")}
           />
         </div>
 
         <div className="flex flex-col gap-0.5 min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-[#E4E4E7]">
+            <span className="text-sm font-medium text-ink">
               Tidy up by itself
             </span>
 
             {/* Pulsing active badge */}
             {enabled && (
-              <span className="flex items-center gap-1 text-[10px] text-green-400 animate-pulse">
-                <span className="w-1.5 h-1.5 rounded-full bg-green-400 inline-block" />
+              <span className="flex items-center gap-1 text-[10px] text-yes animate-pulse">
+                <span className="w-1.5 h-1.5 rounded-full bg-yes inline-block" />
                 On
               </span>
             )}
           </div>
-          <p className="text-[11px] text-[#8B93A3] leading-tight">
+          <p className="text-[11px] text-quiet leading-tight">
             {enabled
               ? "Joins duplicates, removes loose ends, and lets fade what nobody uses, on the schedule of each knowledge base."
               : "Off. You can still tidy up each knowledge base by hand."}
           </p>
           {saveError && (
-            <p role="alert" className="text-[11px] text-red-400">
+            <p role="alert" className="text-[11px] text-no">
               Not changed: {saveError}
             </p>
           )}
@@ -126,29 +126,24 @@ export default function SystemSettingsToggle() {
         onClick={handleToggle}
         disabled={toggling}
         className={[
-          "relative flex-shrink-0 w-11 h-6 rounded-full transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12121A]",
+          "relative flex-shrink-0 w-11 h-6 rounded-full transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
           enabled
-            ? "bg-green-500 focus-visible:ring-green-500"
-            : "bg-[#2A2A35] focus-visible:ring-[#6B7280]",
+            ? "bg-yes focus-visible:ring-yes"
+            : "bg-edge focus-visible:ring-quiet",
           toggling ? "opacity-60 cursor-not-allowed" : "cursor-pointer",
         ].join(" ")}
         title={enabled ? "Switch off" : "Switch on"}
       >
-        {/* Track glow when active */}
-        {enabled && (
-          <span className="absolute inset-0 rounded-full shadow-[0_0_10px_2px_rgba(34,197,94,0.4)] pointer-events-none" />
-        )}
-
         {/* Thumb */}
         <span
           className={[
             "absolute top-0.5 left-0.5 w-5 h-5 rounded-full flex items-center justify-center",
-            "bg-white shadow-sm transition-transform duration-300",
+            "bg-on shadow-sm transition-transform duration-300",
             enabled ? "translate-x-5" : "translate-x-0",
           ].join(" ")}
         >
           {toggling && (
-            <Loader2 className="w-3 h-3 text-[#8B93A3] animate-spin" />
+            <Loader2 className="w-3 h-3 text-quiet animate-spin" />
           )}
         </span>
       </button>

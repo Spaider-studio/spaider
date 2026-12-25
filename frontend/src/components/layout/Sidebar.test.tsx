@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/members" }));
@@ -123,17 +123,35 @@ describe("Signing out", () => {
 });
 
 describe("Sidebar on a phone", () => {
-  it("starts collapsed, and can still be opened", () => {
+  beforeEach(() => {
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
-    try {
-      render(<Sidebar />);
+    return () => vi.unstubAllGlobals();
+  });
 
-      fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+  it("is a bar with what is used most, and what waits", async () => {
+    vi.mocked(countReviews).mockResolvedValue({ waiting: 3, knowledge_bases: [] });
+    render(<Sidebar />);
 
-      expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeTruthy();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const bar = screen.getByRole("navigation", { name: "Menu" });
+    expect(await within(bar).findByText(", 3 waiting for you")).toBeTruthy();
+    expect(within(bar).getAllByRole("link").map((link) => link.textContent)).toEqual(["Reviews3, 3 waiting for you", "Memory", "Activity"]);
+  });
+
+  it("has everything else behind More, until something is chosen or Escape is pressed", async () => {
+    vi.mocked(whoAmI).mockResolvedValue({ name: "Ada", org_actions: [] } as never);
+    render(<Sidebar />);
+    const more = screen.getByRole("button", { name: "More" });
+    fireEvent.click(more);
+    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "All knowledge bases" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Sign out Ada" })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    expect(more.getAttribute("aria-expanded")).toBe("false");
   });
 });
 

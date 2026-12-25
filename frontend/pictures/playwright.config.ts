@@ -19,7 +19,7 @@ export default defineConfig({
     baseURL: process.env.RIG_STUDIO ?? "http://localhost:13000",
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 1.25,
-    colorScheme: "dark",
+    colorScheme: "light",
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: "reduce",

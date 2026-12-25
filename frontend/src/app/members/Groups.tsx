@@ -7,7 +7,7 @@ import {
   addToGroup, createGroup, deleteGroup, listGroups, listPrincipals, removeFromGroup, type Group, type Principal,
 } from "@/lib/api";
 
-const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
+const FIELD = "rounded border border-line bg-ground px-2 py-1 text-sm";
 
 /** Several people who get their role together. A group is added to a knowledge base like a person. */
 export default function Groups({ added, onChanged }: { added: number; onChanged: () => void }) {
@@ -42,7 +42,7 @@ export default function Groups({ added, onChanged }: { added: number; onChanged:
   return (
     <section className="mt-8">
       <h2 className="mb-1 text-sm font-medium">Groups</h2>
-      <p className="mb-2 text-xs text-zinc-400">
+      <p className="mb-2 text-xs text-quiet">
         A group gets a role on a knowledge base like a person, above under “Someone in your organization”. Everyone in it
         has that role as long as they are in the group.
       </p>
@@ -55,7 +55,7 @@ export default function Groups({ added, onChanged }: { added: number; onChanged:
           setName("");
         }}
       >
-        <label className="flex flex-col gap-1 text-xs text-zinc-400">
+        <label className="flex flex-col gap-1 text-xs text-quiet">
           New group
           <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Backend team" className={FIELD} />
         </label>
@@ -64,7 +64,7 @@ export default function Groups({ added, onChanged }: { added: number; onChanged:
         </Button>
       </form>
       {groups?.length === 0 && <Empty>No groups yet.</Empty>}
-      <ul className="divide-y divide-white/10">
+      <ul className="divide-y divide-line">
         {groups?.map((group) => {
           const inside = new Set(group.members.map((member) => member.id));
           return (
@@ -72,7 +72,7 @@ export default function Groups({ added, onChanged }: { added: number; onChanged:
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {group.name}{" "}
-                  <span className="text-xs text-zinc-400">
+                  <span className="text-xs text-quiet">
                     {group.knowledge_bases === 1 ? "a role on 1 knowledge base" : `roles on ${group.knowledge_bases} knowledge bases`}
                   </span>
                 </span>
@@ -97,12 +97,12 @@ export default function Groups({ added, onChanged }: { added: number; onChanged:
               </div>
               <ul className="mt-1 flex flex-wrap gap-1">
                 {group.members.map((member) => (
-                  <li key={member.id} className="flex items-center gap-1 rounded bg-white/5 px-2 py-0.5 text-xs">
+                  <li key={member.id} className="flex items-center gap-1 rounded bg-ink/5 px-2 py-0.5 text-xs">
                     {label(member)}
                     <button
                       aria-label={`Remove ${label(member)} from ${group.name}`}
                       onClick={() => act(removeFromGroup(group.id, member.id))}
-                      className="text-zinc-400 hover:text-white"
+                      className="text-quiet hover:text-ink"
                     >
                       ×
                     </button>

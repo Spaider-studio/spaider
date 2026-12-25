@@ -58,16 +58,16 @@ export default function SwarmConnectionManager() {
   }
 
   return (
-    <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-xl p-5 flex flex-col gap-4">
+    <div className="bg-ink/5 border border-line rounded-xl p-5 flex flex-col gap-4">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Zap className="w-4 h-4 text-cyan-400" />
-          <h3 className="text-sm font-semibold text-[#E4E4E7]">
+          <Zap className="w-4 h-4 text-main" />
+          <h3 className="text-sm font-semibold text-ink">
             Links between knowledge bases
           </h3>
           {!loading && (
-            <span className="text-[10px] px-1.5 py-0.5 bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 rounded-full">
+            <span className="text-[10px] px-1.5 py-0.5 bg-main/10 border border-main/15 text-main rounded-full">
               {links.length}
             </span>
           )}
@@ -75,7 +75,7 @@ export default function SwarmConnectionManager() {
         <button
           onClick={load}
           disabled={loading}
-          className="p-1.5 text-[#8B93A3] hover:text-[#E4E4E7] hover:bg-white/5 rounded-lg transition-all disabled:opacity-40"
+          className="p-1.5 text-quiet hover:text-ink hover:bg-ink/5 rounded-lg transition-all disabled:opacity-40"
           title="Refresh"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -85,13 +85,13 @@ export default function SwarmConnectionManager() {
       {/* Body */}
       {loading ? (
         <div className="flex items-center justify-center py-8">
-          <RefreshCw className="w-5 h-5 text-[#8B93A3] animate-spin" />
+          <RefreshCw className="w-5 h-5 text-quiet animate-spin" />
         </div>
       ) : links.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 gap-2">
-          <Unlink className="w-8 h-8 text-[#3A3A45]" />
-          <p className="text-xs text-[#8B93A3]">No links</p>
-          <p className="text-[10px] text-[#8B93A3]">
+          <Unlink className="w-8 h-8 text-quiet" />
+          <p className="text-xs text-quiet">No links</p>
+          <p className="text-[10px] text-quiet">
             Request access to another knowledge base under Sharing
           </p>
         </div>
@@ -104,12 +104,12 @@ export default function SwarmConnectionManager() {
             return (
               <li
                 key={key}
-                className="flex items-center justify-between bg-white/[0.03] border border-white/[0.06] rounded-lg px-4 py-3 group hover:border-white/[0.12] transition-colors"
+                className="flex items-center justify-between bg-ink/3 border border-line rounded-lg px-4 py-3 group hover:border-line transition-colors"
               >
-                <div className="flex items-center gap-2 text-sm text-[#E4E4E7] min-w-0">
+                <div className="flex items-center gap-2 text-sm text-ink min-w-0">
                   
                   <span className="font-medium truncate">{link.source_name}</span>
-                  <span className="shrink-0 text-cyan-400 text-xs font-bold mx-1">
+                  <span className="shrink-0 text-main text-xs font-bold mx-1">
                     ➔
                   </span>
                   
@@ -119,7 +119,7 @@ export default function SwarmConnectionManager() {
                 {mayEnd(link) && <button
                   onClick={() => handleDisconnect(link)}
                   disabled={isDeleting}
-                  className="ml-3 shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#8B93A3] hover:text-[#EF4444] hover:bg-[#EF4444]/10 border border-transparent hover:border-[#EF4444]/20 rounded-lg transition-all opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="ml-3 shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-quiet hover:text-no hover:bg-no/10 border border-transparent hover:border-no/15 rounded-lg transition-all opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Disconnect"
                 >
                   {isDeleting ? (

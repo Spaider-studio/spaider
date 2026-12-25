@@ -15,7 +15,7 @@ export default function GraphLegend({ nodes, is3D, left = 0 }: { nodes: GraphNod
   const types = [...counts].sort(([a, m], [b, n]) => Number(a === "OTHER") - Number(b === "OTHER") || n - m || a.localeCompare(b));
   if (types.length === 0) return null;
   return (
-    <div style={{ left }} className="absolute bottom-0 right-0 z-[5] px-4 pb-2 text-xs text-zinc-300 pointer-events-none select-none">
+    <div style={{ left }} className="absolute bottom-0 right-0 z-[5] px-4 pb-2 text-xs text-quiet pointer-events-none select-none">
       <ul aria-label="What the colors mean" className="flex flex-wrap gap-x-4 gap-y-1">
         {types.map(([type]) => (
           <li key={type} className="flex items-center gap-1.5 whitespace-nowrap">
@@ -24,7 +24,7 @@ export default function GraphLegend({ nodes, is3D, left = 0 }: { nodes: GraphNod
           </li>
         ))}
       </ul>
-      <p className="mt-1 hidden text-[11px] md:block text-zinc-400">
+      <p className="mt-1 hidden text-[11px] md:block text-quiet">
         {is3D ? "Drag to turn, scroll to zoom, drag with the right button to move." : "Drag to move, scroll to zoom."}
       </p>
     </div>

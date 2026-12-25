@@ -27,16 +27,16 @@ interface Progress {
 function CopyLine({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <span className="my-2 flex w-fit max-w-full items-center gap-2 rounded bg-black/40 px-3 py-2 font-mono text-[13px] text-zinc-200">
+    <span className="my-2 flex w-fit max-w-full items-center gap-2 rounded bg-ground px-3 py-2 font-mono text-[13px] text-ink">
       <span className="min-w-0 break-words">{text}</span>
       <button
         aria-label={`Copy: ${text}`}
-        className="shrink-0 rounded p-1 text-zinc-400 hover:text-white"
+        className="shrink-0 rounded p-1 text-quiet hover:text-ink"
         onClick={() => {
           void navigator.clipboard?.writeText(text).then(() => setCopied(true));
         }}
       >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? <Check className="h-3.5 w-3.5 text-yes" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
     </span>
   );
@@ -44,16 +44,16 @@ function CopyLine({ text }: { text: string }) {
 
 function Step({ number, title, done, children }: { number: number; title: string; done: boolean; children: React.ReactNode }) {
   return (
-    <li className="flex gap-4 border-t border-white/10 py-5 first:border-t-0">
+    <li className="flex gap-4 border-t border-line py-5 first:border-t-0">
       <span
         className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm ${
-          done ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10 text-zinc-200"
+          done ? "bg-yes/15 text-yes" : "bg-ink/10 text-ink"
         }`}
       >
         {done ? <Check className="h-4 w-4" aria-label="Done" /> : number}
       </span>
-      <div className="min-w-0 text-sm text-zinc-400">
-        <h2 className="mb-1 text-base font-medium text-zinc-100">{title}</h2>
+      <div className="min-w-0 text-sm text-quiet">
+        <h2 className="mb-1 text-base font-medium text-ink">{title}</h2>
         {children}
       </div>
     </li>
@@ -106,7 +106,7 @@ export function Start({ agentId }: { agentId: string }) {
 
   return (
     <div className="max-w-2xl">
-      <p className="mb-2 text-sm text-zinc-400">
+      <p className="mb-2 text-sm text-quiet">
         Your agents write down what they learn, and you decide what counts. Three steps, and this page follows along.
       </p>
       <ErrorNote message={error} />
@@ -118,7 +118,7 @@ export function Start({ agentId }: { agentId: string }) {
             That is for Claude Code. For another one, name it: <code>--for cursor</code>, <code>--for codex</code>,{" "}
             <code>--for opencode</code>.
           </p>
-          {!!now?.clients?.length && <p className="mt-2 text-emerald-300">Has a key: {now.clients.join(", ")}.</p>}
+          {!!now?.clients?.length && <p className="mt-2 text-yes">Has a key: {now.clients.join(", ")}.</p>}
         </Step>
         <Step number={2} title="Tell it one thing worth remembering" done={written}>
           <p>For example:</p>
@@ -147,13 +147,13 @@ export function Start({ agentId }: { agentId: string }) {
             </p>
           )}
           {!!now?.waiting && (
-            <Link href="/reviews" className="mt-2 inline-block rounded bg-amber-400 px-3 py-1.5 font-medium text-black">
+            <Link href="/reviews" className="mt-2 inline-block rounded bg-mark px-3 py-1.5 font-medium text-mark-ink">
               {now.waiting === 1 ? "One statement waits for you" : `${now.waiting} statements wait for you`}
             </Link>
           )}
         </Step>
       </ol>
-      <p className="border-t border-white/10 pt-4 text-sm text-zinc-400">
+      <p className="border-t border-line pt-4 text-sm text-quiet">
         <Link href="/studio" className="underline">
           {written ? "See it in the graph" : "Skip this and open the Studio"}
         </Link>

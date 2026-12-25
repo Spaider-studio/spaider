@@ -49,7 +49,7 @@ function Learning({ agentId }: { agentId: string }) {
 
   return (
     <>
-      <p className="mb-3 max-w-2xl text-sm text-zinc-400">
+      <p className="mb-3 max-w-2xl text-sm text-quiet">
         While it sleeps, a knowledge base turns notes into facts, merges duplicates and lets go of what nobody uses.
         {schedule && ` ${scheduleText(schedule)}`} Editors choose how often under Knowledge bases.
       </p>
@@ -65,11 +65,11 @@ function Learning({ agentId }: { agentId: string }) {
       {report === null && <Empty>This knowledge base has not slept yet.</Empty>}
       {report && (
         <>
-          <p className="mb-2 text-sm text-zinc-400">
+          <p className="mb-2 text-sm text-quiet">
             Last run {new Date(report.finished_at).toLocaleString("en-US")}: {report.status}
           </p>
           <table className="w-full text-left text-sm">
-            <thead className="text-zinc-400">
+            <thead className="text-quiet">
               <tr>
                 <th className="py-1 pr-4 font-normal">Step</th>
                 <th className="py-1 pr-4 font-normal">Status</th>
@@ -78,15 +78,15 @@ function Learning({ agentId }: { agentId: string }) {
             </thead>
             <tbody>
               {Object.entries(report.passes).map(([name, pass]) => (
-                <tr key={name} className="border-t border-white/10 align-top">
+                <tr key={name} className="border-t border-line align-top">
                   <td className="py-1 pr-4">
                     {PASSES[name]?.label ?? name}
-                    {PASSES[name] && <span className="block text-xs text-zinc-400">{PASSES[name].does}</span>}
+                    {PASSES[name] && <span className="block text-xs text-quiet">{PASSES[name].does}</span>}
                   </td>
-                  <td className={pass.status === "ok" ? "py-1 pr-4 text-emerald-400" : "py-1 pr-4 text-red-400"}>
+                  <td className={pass.status === "ok" ? "py-1 pr-4 text-yes" : "py-1 pr-4 text-no"}>
                     {pass.status}
                   </td>
-                  <td className="py-1 text-zinc-400">{resultOf(pass)}</td>
+                  <td className="py-1 text-quiet">{resultOf(pass)}</td>
                 </tr>
               ))}
             </tbody>

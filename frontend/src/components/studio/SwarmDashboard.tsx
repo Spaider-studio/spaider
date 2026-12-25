@@ -60,33 +60,24 @@ export default function SwarmDashboard() {
     <div className="flex flex-col gap-3">
       {/* ── Swarm Mode Header ──────────────────────────────────────────── */}
       <div
-        className="flex items-center gap-2 px-3 py-2 rounded-lg border"
-        style={{
-          background:
-            "linear-gradient(135deg, rgba(6,182,212,0.12) 0%, rgba(16,185,129,0.08) 100%)",
-          borderColor: "rgba(6,182,212,0.35)",
-          boxShadow:
-            "0 0 16px rgba(6,182,212,0.15), inset 0 0 12px rgba(6,182,212,0.05)",
-        }}
+        className="flex items-center gap-2"
       >
         <Zap
-          className="w-3.5 h-3.5 flex-shrink-0"
-          style={{ color: "#06B6D4", filter: "drop-shadow(0 0 4px #06B6D4)" }}
+          className="w-3.5 h-3.5 flex-shrink-0 text-main"
         />
         <span
-          className="text-xs font-bold tracking-widest uppercase"
-          style={{ color: "#06B6D4", textShadow: "0 0 8px rgba(6,182,212,0.6)" }}
+          className="text-sm font-semibold"
         >
           Ask all knowledge bases
         </span>
         {highlightActive && (
           <div className="ml-auto flex items-center gap-1.5">
-            <span className="text-[10px] font-medium text-amber-400">
+            <span className="text-[10px] font-medium text-warn">
               {result?.source_node_ids.length} highlighted
             </span>
             <button
               onClick={handleClear}
-              className="text-white/55 hover:text-white/70 transition-colors"
+              className="text-quiet hover:text-ink transition-colors"
               title="Remove the highlight"
             >
               <X className="w-3 h-3" />
@@ -107,9 +98,9 @@ export default function SwarmDashboard() {
           placeholder="What do you want to know?"
           rows={3}
           className={cn(
-            "w-full resize-none rounded-lg px-3 py-2 text-xs text-white/80",
-            "placeholder:text-white/55 bg-white/5 border border-white/10",
-            "focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/20",
+            "w-full resize-none rounded-lg px-3 py-2 text-xs text-ink",
+            "placeholder:text-quiet bg-ink/5 border border-line",
+            "focus:outline-none focus:border-main/50 focus:ring-1 focus:ring-main/15",
             "transition-colors"
           )}
         />
@@ -117,18 +108,10 @@ export default function SwarmDashboard() {
           type="submit"
           disabled={loading || !query.trim()}
           className={cn(
-            "flex items-center justify-center gap-2 w-full py-2 rounded-lg",
-            "text-xs font-semibold uppercase tracking-wider transition-all",
+            "flex items-center justify-center gap-2 w-full py-2 rounded-lg bg-main text-on hover:bg-main-strong",
+            "text-sm font-semibold transition-all",
             "disabled:opacity-40 disabled:cursor-not-allowed"
           )}
-          style={{
-            background: loading
-              ? "rgba(6,182,212,0.15)"
-              : "linear-gradient(135deg, rgba(6,182,212,0.3), rgba(16,185,129,0.25))",
-            border: "1px solid rgba(6,182,212,0.4)",
-            color: "#06B6D4",
-            boxShadow: loading ? "none" : "0 0 12px rgba(6,182,212,0.2)",
-          }}
         >
           {loading ? (
             <>
@@ -146,7 +129,7 @@ export default function SwarmDashboard() {
 
       {/* ── Error ──────────────────────────────────────────────────────── */}
       {error && (
-        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-red-500/10 border border-red-500/25 text-xs text-red-400">
+        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-no/10 border border-no/15 text-xs text-no">
           <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
           <span>{error}</span>
         </div>
@@ -155,38 +138,29 @@ export default function SwarmDashboard() {
       {/* ── Result ─────────────────────────────────────────────────────── */}
       {result && (
         <div
-          className="flex flex-col gap-3 rounded-lg p-3"
-          style={{
-            background: "rgba(6,182,212,0.04)",
-            border: "1px solid rgba(6,182,212,0.18)",
-          }}
+          className="flex flex-col gap-3 rounded-lg border border-line bg-ground p-3"
         >
           {result.agents_involved.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {result.agents_involved.map((agentId) => (
                 <span
                   key={agentId}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
-                  style={{
-                    background: "rgba(6,182,212,0.12)",
-                    border: "1px solid rgba(6,182,212,0.3)",
-                    color: "#67E8F9",
-                  }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border border-main/30 bg-main/10 text-main"
                 >
                   <Bot className="w-2.5 h-2.5" />
                   {agentId.slice(0, 8)}…
                 </span>
               ))}
-              <span className="flex items-center px-2 py-0.5 text-[10px] text-white/55">
+              <span className="flex items-center px-2 py-0.5 text-[10px] text-quiet">
                 {result.source_node_ids.length} sources
               </span>
             </div>
           )}
-          <p className="text-xs text-white/80 leading-relaxed whitespace-pre-wrap">
+          <p className="text-xs text-ink leading-relaxed whitespace-pre-wrap">
             {result.answer}
           </p>
           {highlightActive && (
-            <p className="text-[10px] text-amber-400">
+            <p className="text-[10px] text-warn">
               The sources that the picture shows are highlighted
             </p>
           )}

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, LogOut, SlidersHorizontal, Wifi, WifiOff } from "lucide-react";
 import { useMayAudit, useMe, useOrgMay } from "@/hooks/useAccess";
 import ConfirmDialog from "@/components/shared/ConfirmDialog";
+import Logo from "@/components/shared/Logo";
 import { signOut } from "@/lib/auth";
 import { useNarrow } from "@/hooks/useNarrow";
 import { useKeepCounting } from "@/hooks/useWaitingReviews";
@@ -25,9 +26,9 @@ function Account({ expanded }: { expanded: boolean }) {
   }
   const name = me.name || (me.kind === "service_account" ? "An app's key" : "Signed in");
   return (
-    <div className={cn("border-t border-white/10 px-3 py-2 flex items-center gap-2", !expanded && "justify-center px-0")}>
+    <div className={cn("border-t border-side-ink/15 px-3 py-2 flex items-center gap-2", !expanded && "justify-center px-0")}>
       {expanded && (
-        <span className="min-w-0 flex-1 truncate text-xs text-[#A1A1AA]" title={name}>
+        <span className="min-w-0 flex-1 truncate text-xs text-side-quiet" title={name}>
           {name}
         </span>
       )}
@@ -36,7 +37,7 @@ function Account({ expanded }: { expanded: boolean }) {
         disabled={busy}
         aria-label={`Sign out ${name}`}
         title="Sign out"
-        className="rounded p-1.5 text-[#8B93A3] hover:bg-white/5 hover:text-[#E4E4E7] disabled:opacity-50"
+        className="rounded p-1.5 text-side-quiet hover:bg-side-sel/60 hover:text-side-ink disabled:opacity-50"
       >
         <LogOut className="h-3.5 w-3.5" />
       </button>
@@ -55,51 +56,112 @@ function Account({ expanded }: { expanded: boolean }) {
   );
 }
 
+/** Where an item leads. The audit log is for stewards and auditors. Everyone else starts with a page that is not a refusal. */
+function useStart(place: Place): string {
+  const mayAudit = useMayAudit();
+  return (place.pages.find((page) => page.href !== "/audit" || mayAudit) ?? place.pages[0]).href;
+}
+
+/** How many reviews wait. The marker is only ever for that. */
+function Waiting({ count, className }: { count: number; className?: string }) {
+  if (count === 0) return null;
+  return (
+    <span className={cn("rounded bg-mark font-bold leading-none tabular-nums text-mark-ink", className)}>
+      <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+      <span className="sr-only">, {count} waiting for you</span>
+    </span>
+  );
+}
+
 function Item({ place, expanded, count = 0 }: { place: Place; expanded: boolean; count?: number }) {
   const active = isIn(place, usePathname());
-  const { label, icon: Icon, color } = place;
-  const mayAudit = useMayAudit();
-  // The audit log is for stewards and auditors. Everyone else starts with a page that is not a refusal.
-  const start = place.pages.find((page) => page.href !== "/audit" || mayAudit) ?? place.pages[0];
+  const { label, icon: Icon } = place;
   return (
     <Link
-      href={start.href}
+      href={useStart(place)}
       title={!expanded ? label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center rounded-lg text-sm font-medium transition-all relative group",
+        "relative flex items-center rounded-lg text-sm transition-colors",
         expanded ? "gap-3 px-3 py-2.5" : "justify-center p-2.5",
-        active
-          ? "bg-white/5 border border-white/15"
-          : "text-[#A1A1AA] hover:text-[#E4E4E7] hover:bg-white/5 border border-transparent"
+        active ? "bg-side-sel font-bold text-side-ink" : "font-medium text-side-quiet hover:bg-side-sel/60 hover:text-side-ink"
       )}
-      style={active ? { color } : undefined}
     >
-      {active && (
-        <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-full" style={{ background: color }} />
-      )}
       <Icon className={cn("flex-shrink-0", expanded ? "w-4 h-4" : "w-5 h-5")} />
       {expanded ? <span>{label}</span> : <span className="sr-only">{label}</span>}
-      {count > 0 && (
-        <span
-          className={cn(
-            "rounded-full bg-amber-400 text-black font-semibold leading-none tabular-nums",
-            expanded ? "ml-auto px-1.5 py-1 text-[11px]" : "absolute right-0.5 top-0.5 px-1 py-0.5 text-[10px]"
-          )}
-        >
-          <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
-          <span className="sr-only">, {count} waiting for you</span>
-        </span>
-      )}
+      <Waiting
+        count={count}
+        className={expanded ? "ml-auto px-1.5 py-1 text-[11px]" : "absolute right-0.5 top-0.5 px-1 py-0.5 text-[10px]"}
+      />
     </Link>
   );
 }
 
+const TAB = "flex min-h-12 items-center justify-center gap-1.5 rounded-md text-sm";
+const tabLook = (active: boolean) => (active ? "bg-side-sel font-bold text-side-ink" : "text-side-quiet");
+
+function Tab({ place, count = 0 }: { place: Place; count?: number }) {
+  const active = isIn(place, usePathname());
+  return (
+    <Link href={useStart(place)} aria-current={active ? "page" : undefined} className={cn(TAB, tabLook(active))}>
+      {place.label}
+      <Waiting count={count} className="px-1.5 py-1 text-[11px]" />
+    </Link>
+  );
+}
+
+const ON_THE_BAR = ["Reviews", "Memory", "Activity"];
+
+/** On a phone the menu is a bar at the bottom, and everything else is behind "More". */
+function Bar({ places, waiting }: { places: Place[]; waiting: number }) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const rest = places.filter((place) => !ON_THE_BAR.includes(place.label));
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
+
+  return (
+    <div className="relative z-40 flex-shrink-0 bg-side pb-[env(safe-area-inset-bottom)]">
+      {open && (
+        <>
+          <button aria-label="Close the menu" onClick={() => setOpen(false)} className="fixed inset-0 bg-veil/60" />
+          <div id="more" className="absolute inset-x-0 bottom-full max-h-[70dvh] overflow-y-auto rounded-t-xl bg-side p-3">
+            <nav aria-label="More" onClick={() => setOpen(false)} className="flex flex-col gap-1 pb-3">
+              {rest.map((place) => (
+                <Item key={place.label} place={place} expanded />
+              ))}
+            </nav>
+            <Account expanded />
+          </div>
+        </>
+      )}
+      <nav aria-label="Menu" className="relative grid grid-cols-4 gap-1 bg-side p-2">
+        {places
+          .filter((place) => ON_THE_BAR.includes(place.label))
+          .map((place) => (
+            <Tab key={place.label} place={place} count={place.label === "Reviews" ? waiting : 0} />
+          ))}
+        <button
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-controls="more"
+          className={cn(TAB, tabLook(open || rest.some((place) => isIn(place, pathname))))}
+        >
+          More
+        </button>
+      </nav>
+    </div>
+  );
+}
+
 export default function Sidebar() {
-  // On a phone the open menu would leave no room for the page.
   const narrow = useNarrow();
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const expanded = chosen ?? !narrow;
+  const [expanded, setExpanded] = useState(true);
   const [connected, setConnected] = useState<boolean | null>(null);
   const pathname = usePathname();
   const waiting = useKeepCounting();
@@ -126,44 +188,25 @@ export default function Sidebar() {
     return () => clearInterval(interval);
   }, []);
 
+  const advanced = ADVANCED.filter((place) => !place.needs || overview);
+  if (narrow) return <Bar places={[...PLACES, ...advanced]} waiting={waiting} />;
+
   return (
     <aside
       className={cn(
-        "flex flex-col bg-black/50 backdrop-blur-md border-r border-white/10 h-full transition-all duration-300 relative flex-shrink-0",
+        "flex flex-col bg-side h-full transition-all duration-300 relative flex-shrink-0",
         expanded ? "w-56" : "w-16"
       )}
     >
       {/* Logo */}
       <div
         className={cn(
-          "flex items-center gap-3 px-4 py-5 border-b border-white/10",
+          "flex items-center gap-2.5 px-4 pt-5 pb-3",
           !expanded && "justify-center px-0"
         )}
       >
-        {/* Spider web SVG */}
-        <svg
-          viewBox="0 0 24 24"
-          className="w-7 h-7 flex-shrink-0 text-[#3B82F6]"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        >
-          <circle cx="12" cy="12" r="10" strokeOpacity="0.2" />
-          <circle cx="12" cy="12" r="6" strokeOpacity="0.35" />
-          <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
-          <line x1="12" y1="2" x2="12" y2="22" strokeOpacity="0.5" />
-          <line x1="2" y1="12" x2="22" y2="12" strokeOpacity="0.5" />
-          <line x1="4.9" y1="4.9" x2="19.1" y2="19.1" strokeOpacity="0.5" />
-          <line x1="19.1" y1="4.9" x2="4.9" y2="19.1" strokeOpacity="0.5" />
-        </svg>
-        {expanded && (
-          <div>
-            <div className="text-sm font-bold text-[#E4E4E7] tracking-tight leading-none">
-              SpAIder
-            </div>
-            <div className="text-[10px] text-[#A1A1AA] mt-0.5">Studio</div>
-          </div>
-        )}
+        <Logo className="w-8 h-8 flex-shrink-0 text-side-ink" />
+        {expanded && <span className="text-lg font-extrabold leading-none text-side-ink">SpAIder</span>}
       </div>
 
       {/* Navigation */}
@@ -177,7 +220,7 @@ export default function Sidebar() {
           aria-label="Advanced"
           title={!expanded ? "Advanced" : undefined}
           className={cn(
-            "mt-2 flex items-center rounded-lg border border-transparent text-sm font-medium text-[#A1A1AA] transition-all hover:bg-white/5 hover:text-[#E4E4E7]",
+            "mt-2 flex items-center rounded-lg text-sm font-medium text-side-quiet transition-all hover:bg-side-sel/60 hover:text-side-ink",
             expanded ? "gap-3 px-3 py-2.5" : "justify-center p-2.5"
           )}
         >
@@ -190,7 +233,7 @@ export default function Sidebar() {
           )}
         </button>
         {showMore &&
-          ADVANCED.filter((place) => !place.needs || overview).map((place) => (
+          advanced.map((place) => (
             <Item key={place.label} place={place} expanded={expanded} />
           ))}
       </nav>
@@ -200,7 +243,7 @@ export default function Sidebar() {
       {/* Connection status */}
       <div
         className={cn(
-          "px-3 py-3 border-t border-white/10 flex items-center gap-2",
+          "px-3 py-3 border-t border-side-ink/15 flex items-center gap-2",
           !expanded && "justify-center"
         )}
         title={
@@ -216,19 +259,19 @@ export default function Sidebar() {
             className={cn(
               "w-2 h-2 rounded-full",
               connected === null
-                ? "bg-[#6B7280]"
+                ? "bg-quiet"
                 : connected
-                ? "bg-[#10B981]"
-                : "bg-[#EF4444]"
+                ? "bg-yes"
+                : "bg-no"
             )}
           />
           {connected === true && (
-            <div className="absolute inset-0 w-2 h-2 rounded-full bg-[#10B981] animate-ping opacity-60" />
+            <div className="absolute inset-0 w-2 h-2 rounded-full bg-yes animate-ping opacity-60" />
           )}
         </div>
         {expanded && (
           <>
-            <span className="text-xs text-[#A1A1AA] flex-1">
+            <span className="text-xs text-side-quiet flex-1">
               {connected === null
                 ? "Checking..."
                 : connected
@@ -236,9 +279,9 @@ export default function Sidebar() {
                 : "API Offline"}
             </span>
             {connected ? (
-              <Wifi className="w-3.5 h-3.5 text-[#10B981]" />
+              <Wifi className="w-3.5 h-3.5 text-yes" />
             ) : (
-              <WifiOff className="w-3.5 h-3.5 text-[#EF4444]" />
+              <WifiOff className="w-3.5 h-3.5 text-no" />
             )}
           </>
         )}
@@ -246,10 +289,10 @@ export default function Sidebar() {
 
       {/* Collapse toggle */}
       <button
-        onClick={() => setChosen(!expanded)}
+        onClick={() => setExpanded(!expanded)}
         aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
         aria-expanded={expanded}
-        className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/60 border border-white/15 flex items-center justify-center text-[#A1A1AA] hover:text-[#E4E4E7] hover:border-[#3A3A45] transition-all z-10 shadow-md"
+        className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-card border border-edge flex items-center justify-center text-quiet hover:text-ink transition-all z-10 shadow-md"
       >
         {expanded ? (
           <ChevronLeft className="w-3 h-3" />

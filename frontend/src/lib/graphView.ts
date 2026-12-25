@@ -152,7 +152,7 @@ export class NameLayer {
   private readonly pen = document.createElement("canvas").getContext("2d");
 
   constructor(private readonly layer: HTMLElement) {
-    if (this.pen) this.pen.font = "11px Inter, system-ui, sans-serif";
+    if (this.pen) this.pen.font = `500 11px ${getComputedStyle(layer).fontFamily}`;
   }
 
   private measure = (text: string) => {

@@ -38,17 +38,17 @@ export default function KbPage({
 
   return (
     <DashboardShell>
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-4 md:p-8">
         <div className="mb-4 flex flex-wrap items-baseline gap-3">
-          <h1 className="text-lg font-semibold">{title}</h1>
-          {current && <span className="text-sm text-zinc-400">{current.name}</span>}
+          <h1 className="text-2xl font-extrabold tracking-tight md:text-3xl">{title}</h1>
+          {current && <span className="text-sm text-quiet">{current.name}</span>}
         </div>
         {agentsError ? (
-          <div role="alert" className="text-sm text-red-400">
+          <div role="alert" className="text-sm text-no">
             <p>Could not load your knowledge bases: {agentsError}</p>
             <button
               onClick={() => void loadAgents(true)}
-              className="mt-2 rounded border border-white/10 px-3 py-1 text-zinc-200"
+              className="mt-2 rounded border border-line px-3 py-1 text-ink"
             >
               Try again
             </button>
@@ -56,7 +56,7 @@ export default function KbPage({
         ) : current ? (
           children(current.id)
         ) : agentsLoaded && agents.length === 0 ? (
-          <p className="text-sm text-zinc-400">
+          <p className="text-sm text-quiet">
             There is no knowledge base you can open. Create one under{" "}
             <Link href="/agents" className="underline">
               Knowledge bases

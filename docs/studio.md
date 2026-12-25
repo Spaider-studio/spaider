@@ -54,6 +54,8 @@ An empty memory shows three steps: connect an agent, tell it one thing worth rem
 
 ## The menu
 
+On a phone it is a bar at the bottom, and what is missing there is under **More**. The Studio is light or dark, as your device is set.
+
 The Studio opens on **Reviews** when something waits for you, on the first steps while the memory is empty, and on **Memory** otherwise. What your role does not allow is switched off on a page, and says who could do it.
 
 - **Reviews** is where people decide what agents may remember. It has [a page of its own](review.md).

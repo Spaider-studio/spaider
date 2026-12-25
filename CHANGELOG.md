@@ -11,8 +11,15 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Added
+
+- **The Studio in light and dark.** It follows the setting of your device, also while it is open. The graph has its own colors for each.
+
 ### Changed
 
+- **The Studio has a new look:** one typeface, one logo, and a calmer set of colors. Yellow marks only what waits for you.
+- **On a phone** the menu is a bar at the bottom, with everything else under **More**. Sharing, the audit log, training data and the page with all knowledge bases fit the screen now.
+- **The 3D graph no longer glows,** so its colors are those of the legend.
 - **The image `spaider-frontend` is smaller,** 24 MB of the Studio instead of 61: it no longer holds a library for pictures that the Studio does not have.
 
 ### Fixed

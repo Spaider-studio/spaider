@@ -19,7 +19,7 @@ import {
 import { useKbMay } from "@/hooks/useAccess";
 import Evaluate, { Metrics } from "./Evaluate";
 
-const FIELD = "rounded border border-white/10 bg-black/30 px-2 py-1 text-sm";
+const FIELD = "rounded border border-line bg-ground px-2 py-1 text-sm";
 
 // Provider catalogs change often, so this suggests a start and links to the real list.
 const PROVIDERS: Record<string, { label: string; docs?: string }> = {
@@ -70,7 +70,7 @@ function Train({ agentId }: { agentId: string }) {
 
   return (
     <>
-      <ol className="mb-3 max-w-2xl list-inside list-decimal space-y-0.5 text-sm text-zinc-400">
+      <ol className="mb-3 max-w-2xl list-inside list-decimal space-y-0.5 text-sm text-quiet">
         <li>Pick a provider and the model to start from. Your data trains a private copy of it.</li>
         <li>Public (clearance 1) knowledge from this knowledge base is sent to that provider for training.</li>
         <li>When training finishes, compare it below with the default model, on questions of your own.</li>
@@ -93,7 +93,7 @@ function Train({ agentId }: { agentId: string }) {
       )}
       <Controls allowed={steward} right="kb.manage" note="Only stewards of this knowledge base can train and promote models.">
       {current && !current.configured && (
-        <p role="status" className="mb-3 max-w-2xl rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
+        <p role="status" className="mb-3 max-w-2xl rounded border border-warn/30 bg-warn/10 p-2 text-sm">
           {meta.label} is not set up. Add <code>{current.env_var}</code> to your server&apos;s <code>.env</code> and
           restart the API.
         </p>
@@ -105,7 +105,7 @@ function Train({ agentId }: { agentId: string }) {
           act(createModelVersion({ agent_id: agentId, provider, base_model: baseModel.trim(), data_clearance: 1 }));
         }}
       >
-        <label className="flex flex-col gap-1 text-xs text-zinc-400">
+        <label className="flex flex-col gap-1 text-xs text-quiet">
           Provider
           <select
             value={provider}
@@ -122,7 +122,7 @@ function Train({ agentId }: { agentId: string }) {
             ))}
           </select>
         </label>
-        <label className="flex min-w-72 flex-col gap-1 text-xs text-zinc-400">
+        <label className="flex min-w-72 flex-col gap-1 text-xs text-quiet">
           Model to start from (the provider&apos;s exact model ID)
           <input
             value={baseModel}
@@ -166,7 +166,7 @@ function Train({ agentId }: { agentId: string }) {
           setCancelling(null);
         }}
       />
-      <p className="mb-4 text-xs text-zinc-400">
+      <p className="mb-4 text-xs text-quiet">
         {meta.docs ? (
           <a href={meta.docs} target="_blank" rel="noreferrer" className="underline">
             See which models {meta.label} can train
@@ -176,13 +176,13 @@ function Train({ agentId }: { agentId: string }) {
         )}
       </p>
       {versions?.length === 0 && <Empty>No training jobs yet.</Empty>}
-      <ul className="divide-y divide-white/10">
+      <ul className="divide-y divide-line">
         {versions?.map((version) => (
           <li key={version.id} className="py-2 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="min-w-0 truncate">
-              {version.provider} / {version.base_model} <span className="text-zinc-400">{version.status}</span>
-              {version.error && <span className="text-red-400"> {version.error}</span>}
+              {version.provider} / {version.base_model} <span className="text-quiet">{version.status}</span>
+              {version.error && <span className="text-no"> {version.error}</span>}
             </span>
             <span className="flex shrink-0 gap-1">
               {version.status === "training" && (
@@ -191,7 +191,7 @@ function Train({ agentId }: { agentId: string }) {
                   {steward && <Button onClick={() => setCancelling(version)}>Cancel</Button>}
                 </>
               )}
-              {version.status === "trained" && <span className="text-xs text-zinc-400">Ready to compare</span>}
+              {version.status === "trained" && <span className="text-xs text-quiet">Ready to compare</span>}
               {(version.status === "evaluated" || version.status === "retired") && steward && (
                 <Button onClick={() => act(promoteModelVersion(version.id))} disabled={!passed(version)}>
                   {version.status === "retired" ? "Promote again" : "Promote"}

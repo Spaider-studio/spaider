@@ -5,6 +5,7 @@ import { RefreshCw, CheckCircle2, XCircle, Circle, Wifi, Activity } from "lucide
 import { getServiceHealth, getSwarmHealth } from "@/lib/api";
 import type { ServiceHealthResponse, SwarmHealthResponse } from "@/lib/api";
 import { useOrgMay } from "@/hooks/useAccess";
+import { wash } from "@/lib/paint";
 
 const NO_WORKERS: SwarmHealthResponse = { active_agents: [], total: 0 };
 
@@ -21,15 +22,15 @@ const POLL_INTERVAL_MS = 10_000;
  *  that does not exist (this panel used to invent Flink and a Schema Registry)
  *  never does. A key that is not listed here is shown under its own name. */
 const SERVICE_META: Record<string, { label: string; color: string }> = {
-  neo4j:        { label: "Neo4j",        color: "#10B981" },
-  redis:        { label: "Redis",        color: "#F59E0B" },
-  kafka:        { label: "Kafka",        color: "#3B82F6" },
-  clickhouse:   { label: "ClickHouse",   color: "#8B5CF6" },
-  postgres:     { label: "Postgres",     color: "#EC4899" },
-  vector_index: { label: "Vector index", color: "#06B6D4" },
+  neo4j:        { label: "Neo4j",        color: "var(--type-organization)" },
+  redis:        { label: "Redis",        color: "var(--type-location)" },
+  kafka:        { label: "Kafka",        color: "var(--type-person)" },
+  clickhouse:   { label: "ClickHouse",   color: "var(--type-technology)" },
+  postgres:     { label: "Postgres",     color: "var(--type-product)" },
+  vector_index: { label: "Vector index", color: "var(--type-team)" },
 };
 const SERVICE_ORDER = Object.keys(SERVICE_META);
-const FALLBACK_COLOR = "#6B7280";
+const FALLBACK_COLOR = "var(--quiet)";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -145,17 +146,17 @@ export default function ServiceConnectivityPanel() {
             <div
               className={`w-2.5 h-2.5 rounded-full ${
                 !connected
-                  ? "bg-[#6B7280]"
+                  ? "bg-quiet"
                   : allOk
-                  ? "bg-[#10B981]"
-                  : "bg-[#EF4444]"
+                  ? "bg-yes"
+                  : "bg-no"
               }`}
             />
             {allOk && (
-              <div className="absolute inset-0 w-2.5 h-2.5 rounded-full bg-[#10B981] animate-ping opacity-40" />
+              <div className="absolute inset-0 w-2.5 h-2.5 rounded-full bg-yes animate-ping opacity-40" />
             )}
           </div>
-          <span className="text-sm text-[#E4E4E7] font-medium">
+          <span className="text-sm text-ink font-medium">
             {!connected
               ? "Checking services..."
               : allOk
@@ -168,7 +169,7 @@ export default function ServiceConnectivityPanel() {
         <button
           onClick={runCheck}
           disabled={checking}
-          className="flex items-center gap-1.5 text-xs text-[#8B93A3] hover:text-[#A1A1AA] transition-colors disabled:opacity-50"
+          className="flex items-center gap-1.5 text-xs text-quiet hover:text-quiet transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-3 h-3 ${checking ? "animate-spin" : ""}`} />
           Refresh
@@ -177,9 +178,9 @@ export default function ServiceConnectivityPanel() {
 
       {/* ── Error banner ──────────────────────────────────────────────── */}
       {healthError && (
-        <div className="flex items-center gap-2 py-2 px-3 bg-[#EF4444]/10 border border-[#EF4444]/20 rounded-lg">
-          <XCircle className="w-3.5 h-3.5 text-[#EF4444] flex-shrink-0" />
-          <span className="text-xs text-[#EF4444]">{healthError}</span>
+        <div className="flex items-center gap-2 py-2 px-3 bg-no/10 border border-no/15 rounded-lg">
+          <XCircle className="w-3.5 h-3.5 text-no flex-shrink-0" />
+          <span className="text-xs text-no">{healthError}</span>
         </div>
       )}
 
@@ -202,7 +203,7 @@ export default function ServiceConnectivityPanel() {
 
       {/* ── Timestamp ─────────────────────────────────────────────────── */}
       {lastChecked && (
-        <div className="text-[10px] text-[#8B93A3] text-right">
+        <div className="text-[10px] text-quiet text-right">
           Last checked: {lastChecked.toLocaleTimeString("en-US")} · auto-refresh every{" "}
           {POLL_INTERVAL_MS / 1000}s
         </div>
@@ -226,17 +227,17 @@ function SectionBlock({ title, icon, muted = false, children }: SectionBlockProp
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5 mb-1">
-        <span className={`${muted ? "text-[#8B93A3]" : "text-[#8B93A3]"}`}>
+        <span className={`${muted ? "text-quiet" : "text-quiet"}`}>
           {icon}
         </span>
         <span
-          className={`text-[10px] font-semibold uppercase tracking-widest ${
-            muted ? "text-[#8B93A3]" : "text-[#8B93A3]"
+          className={`text-[10px] font-semibold ${
+            muted ? "text-quiet" : "text-quiet"
           }`}
         >
           {title}
         </span>
-        <div className="flex-1 h-px bg-[#1A1A25]" />
+        <div className="flex-1 h-px bg-raised" />
       </div>
       <div className="flex flex-col gap-0">{children}</div>
     </div>
@@ -259,17 +260,17 @@ function ServiceRow({ svc, isLast }: ServiceRowProps) {
   return (
     <div
       className={`flex items-center justify-between py-3 px-1 ${
-        isLast ? "" : "border-b border-[#1A1A25]"
+        isLast ? "" : "border-b border-line"
       }`}
     >
       <div className="flex items-center gap-3">
         <div
           className="w-7 h-7 rounded-lg flex items-center justify-center"
-          style={{ background: `${svc.color}15` }}
+          style={{ background: wash(svc.color, 10) }}
         >
-          <Wifi className="w-3.5 h-3.5" style={{ color: isStatic ? "#6B7280" : svc.color }} />
+          <Wifi className="w-3.5 h-3.5" style={{ color: isStatic ? "var(--quiet)" : svc.color }} />
         </div>
-        <span className={`text-sm ${isStatic ? "text-[#A1A1AA]" : "text-[#E4E4E7]"}`}>
+        <span className={`text-sm ${isStatic ? "text-quiet" : "text-ink"}`}>
           {svc.label}
         </span>
       </div>
@@ -277,18 +278,18 @@ function ServiceRow({ svc, isLast }: ServiceRowProps) {
       <div className="flex items-center gap-2">
         {isStatic ? (
           <>
-            <span className="text-xs text-[#8B93A3]">Not used in this setup</span>
-            <Circle className="w-3.5 h-3.5 text-[#8B93A3]" />
+            <span className="text-xs text-quiet">Not used in this setup</span>
+            <Circle className="w-3.5 h-3.5 text-quiet" />
           </>
         ) : isOk ? (
           <>
-            <span className="text-xs font-medium text-[#10B981]">Connected</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+            <span className="text-xs font-medium text-yes">Connected</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-yes" />
           </>
         ) : (
           <>
-            <span className="text-xs font-medium text-[#EF4444]">Unavailable</span>
-            <XCircle className="w-3.5 h-3.5 text-[#EF4444]" />
+            <span className="text-xs font-medium text-no">Unavailable</span>
+            <XCircle className="w-3.5 h-3.5 text-no" />
           </>
         )}
       </div>
@@ -315,23 +316,23 @@ function SwarmSection({ swarmHealth }: SwarmSectionProps) {
       {!hasWorkers ? (
         /* ── Standby state ─────────────────────────────────────────────── */
         <div className="flex items-center gap-2.5 py-3 px-1">
-          <div className="w-7 h-7 rounded-lg bg-[#F59E0B]/5 border border-[#F59E0B]/10 flex items-center justify-center flex-shrink-0">
-            <Activity className="w-3.5 h-3.5 text-[#8B93A3]" />
+          <div className="w-7 h-7 rounded-lg bg-warn/10 border border-warn/10 flex items-center justify-center flex-shrink-0">
+            <Activity className="w-3.5 h-3.5 text-quiet" />
           </div>
-          <p className="text-xs text-[#8B93A3] leading-relaxed">
+          <p className="text-xs text-quiet leading-relaxed">
             No background worker has reported.{" "}
-            <span className="text-[#8B93A3]">One starts with the server. Restart SpAIder if this stays.</span>
+            <span className="text-quiet">One starts with the server. Restart SpAIder if this stays.</span>
           </p>
         </div>
       ) : (
         /* ── Live workers list ─────────────────────────────────────────── */
         <div className="flex flex-col gap-0">
           {/* Worker count header */}
-          <div className="flex items-center justify-between py-2 px-1 border-b border-[#1A1A25]">
-            <span className="text-xs text-[#8B93A3]">
+          <div className="flex items-center justify-between py-2 px-1 border-b border-line">
+            <span className="text-xs text-quiet">
               Active workers
             </span>
-            <span className="text-xs font-semibold text-[#10B981]">
+            <span className="text-xs font-semibold text-yes">
               {swarmHealth.total} online
             </span>
           </div>
@@ -341,21 +342,21 @@ function SwarmSection({ swarmHealth }: SwarmSectionProps) {
               key={agentId}
               className={`animate-fade-in flex items-center justify-between py-2.5 px-1 ${
                 i < swarmHealth.active_agents.length - 1
-                  ? "border-b border-[#1A1A25]"
+                  ? "border-b border-line"
                   : ""
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 {/* Pulsing LED dot */}
                 <div className="relative flex-shrink-0">
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" />
+                  <div className="w-2 h-2 rounded-full bg-yes animate-pulse" />
                 </div>
                 {/* Worker ID */}
-                <code className="text-[11px] text-[#A1A1AA] font-mono truncate">
+                <code className="text-[11px] text-quiet font-mono truncate">
                   {agentId}
                 </code>
               </div>
-              <span className="text-[10px] font-medium text-[#10B981] flex-shrink-0 ml-2">
+              <span className="text-[10px] font-medium text-yes flex-shrink-0 ml-2">
                 ● live
               </span>
             </div>

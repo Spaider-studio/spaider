@@ -1,6 +1,7 @@
 "use client";
 
 import { NODE_TYPE_COLORS } from "@/lib/constants";
+import { wash } from "@/lib/paint";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -20,9 +21,9 @@ export default function Badge({ type, className, small }: Props) {
         className
       )}
       style={{
-        backgroundColor: `${color}22`,
+        backgroundColor: wash(color, 13),
         color,
-        border: `1px solid ${color}44`,
+        border: `1px solid ${wash(color, 27)}`,
       }}
     >
       {type}

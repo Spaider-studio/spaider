@@ -82,13 +82,13 @@ export default function HibernationCadence({
 
   return (
     <div className="flex items-center gap-2">
-      <Moon className="w-3 h-3 text-[#8B93A3] flex-shrink-0" />
-      <span className="text-[11px] text-[#8B93A3]">How often</span>
+      <Moon className="w-3 h-3 text-quiet flex-shrink-0" />
+      <span className="text-[11px] text-quiet">How often</span>
       <select
         value={ready ? String(hours) : "0"}
         disabled={!ready || saving}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="bg-[#12121A] border border-[#2A2A35] text-[#E4E4E7] text-[11px] rounded-lg px-2 py-1 focus:outline-none focus:border-[#3B82F6] cursor-pointer disabled:opacity-40 transition-colors"
+        className="bg-card border border-line text-ink text-[11px] rounded-lg px-2 py-1 focus:outline-none focus:border-main cursor-pointer disabled:opacity-40 transition-colors"
         aria-label="How often this knowledge base is tidied up"
         title="Joins duplicates, removes loose ends, lets fade what nobody uses."
       >
@@ -103,8 +103,8 @@ export default function HibernationCadence({
         onClick={onConsolidateNow}
         disabled={running || !ready}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium
-          bg-[#1A1A25] border border-[#2A2A35] text-[#A1A1AA]
-          hover:text-[#E4E4E7] hover:border-[#3A3A45]
+          bg-raised border border-line text-quiet
+          hover:text-ink hover:border-edge
           disabled:opacity-40 disabled:cursor-not-allowed transition-all"
         title="Join duplicates and remove loose ends right now"
       >
