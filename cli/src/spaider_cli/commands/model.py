@@ -40,7 +40,7 @@ def model(
     force: bool = typer.Option(False, "--force", help="Also if the provider does not know the name."),
 ) -> None:
     """Show or change the model that learns and answers. The provider and its key stay."""
-    root = None if native_is_meant(directory) else _stack(directory)
+    root = None if directory is None and native_is_meant(None) else _stack(directory)
     file = native.env_file() if root is None else root / ".env"
     if not file.exists() or (root is not None and not _is_ours(root)):
         console.print("[red]✗[/] No settings at", escape(str(file)))

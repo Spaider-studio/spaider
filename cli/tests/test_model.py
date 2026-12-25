@@ -100,6 +100,17 @@ def test_the_stack_of_somebody_else_is_left_alone(world, monkeypatch):
     assert (world.path / ".env").read_text() == "SHOP=1\n"
 
 
+def test_a_named_directory_counts_even_if_the_other_one_runs(world, monkeypatch):
+    named = world.path / "docker"
+    named.mkdir()
+    (named / "docker-compose.yml").write_text("image: spaider-backend\n")
+    (named / ".env").write_text(SETTINGS)
+    monkeypatch.setattr(stack, "compose", lambda *a, **k: SimpleNamespace(returncode=0, stdout=""))
+    assert _run("gpt-6-luna", "--dir", str(named)).exit_code == 0
+    assert world.settings()["LLM_MODEL"] == "gpt-4o" and world.restarts == []
+    assert env.parse_env_text((named / ".env").read_text())["LLM_MODEL"] == "gpt-6-luna"
+
+
 def test_an_older_server_is_updated_first(world, monkeypatch):
     monkeypatch.setattr(model_cmd.api, "health_report", lambda: {"version": "0.8.0"})
     result = _run("gpt-6-luna")
