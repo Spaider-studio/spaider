@@ -250,6 +250,16 @@ class FineTuneService:
         return {"agent_id": agent_id, "answer_model": None}
 
 
+async def served_models(driver) -> list[str]:
+    """The trained models at OpenAI that answer for a knowledge base. Other providers' ends are not known."""
+    async with driver.session() as session:
+        result = await session.run(
+            "MATCH (a:SystemAgent {answer_provider: 'openai'}) WHERE a.answer_model IS NOT NULL "
+            "RETURN DISTINCT a.answer_model AS model"
+        )
+        return [row["model"] for row in await result.data()]
+
+
 async def serving_override(driver, agent_id: str, clearance: int) -> Optional[dict]:
     """The promoted model's call arguments, if this caller may be served by it.
 

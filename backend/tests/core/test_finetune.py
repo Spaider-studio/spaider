@@ -14,7 +14,7 @@ from app.services import purge_service
 from app.services.finetune import gate
 from app.services.finetune.adapters import OpenAIAdapter, ProviderNotConfigured, TinkerAdapter, TogetherAdapter
 from app.services.finetune.gate import GateParams, GateRejected
-from app.services.finetune.service import FineTuneService, artifact_root, serving_override
+from app.services.finetune.service import FineTuneService, artifact_root, served_models, serving_override
 from app.services.graph_service import get_graph_service
 from app.services.synthesizer import SynthesizeResult
 
@@ -290,8 +290,10 @@ async def test_a_better_model_is_promoted_and_served(auth_world, dataset):
     assert promoted["status"] == "active"
     served = await serving_override(auth_world.driver, kb["id"], 5)
     assert served["model"] == provider.model and served["api_key"] == "k-openai"
+    assert await served_models(auth_world.driver) == [provider.model]
 
     await service.rollback(owner, kb["id"])
+    assert await served_models(auth_world.driver) == []
     assert await serving_override(auth_world.driver, kb["id"], 5) is None
 
 

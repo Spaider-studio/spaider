@@ -34,7 +34,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from spaider_cli.commands.model import how_to_change
+from spaider_cli.commands.model import how_to_change, how_to_leave_trained
 from spaider_cli.lib import api as api_client
 from spaider_cli.lib import autostart
 from spaider_cli.lib import clients as clients_lib
@@ -174,6 +174,19 @@ def check_model() -> CheckResult | None:
     if ends["on"] <= date.today().isoformat():
         return _fail("model", f"{ends['model']} was switched off on {ends['on']}. Nothing is learned. {change}")
     return _warn("model", f"{ends['model']} is switched off on {ends['on']}. {change}")
+
+
+def check_trained_model() -> CheckResult | None:
+    """A knowledge base may answer with a trained model, which ends with the model it was made from."""
+    ends = (api_client.health_report() or {}).get("trained_model_ends")
+    if not ends:
+        return None
+    over = ends["on"] <= date.today().isoformat()
+    detail = (
+        f"a knowledge base answers with a model trained from {ends['from']}, which "
+        f"{'was' if over else 'is'} switched off on {ends['on']}. {how_to_leave_trained()}"
+    )
+    return (_fail if over else _warn)("trained model", detail)
 
 
 def _said(response: httpx.Response) -> str:
@@ -461,6 +474,8 @@ def run(
     results.append(check_backend_health())
     if (model := check_model()) is not None:
         results.append(model)
+    if (trained := check_trained_model()) is not None:
+        results.append(trained)
     results.append(check_login())
     results.append(check_embedding_dimensions())
     results.append(check_mcp_config())

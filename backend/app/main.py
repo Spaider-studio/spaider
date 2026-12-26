@@ -24,6 +24,7 @@ from app.logging_config import configure_logging
 from app.middleware.logging_middleware import RequestLoggingMiddleware
 from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.services.finetune import service as finetune_service
 from app.services.graph_service import VectorIndexUnavailableError
 
 configure_logging()
@@ -627,6 +628,16 @@ async def health() -> dict[str, Any]:
     except Exception as exc:
         logger.debug("Neo4j health check failed: %s", exc)
     status["services"]["neo4j"] = "ok" if neo4j_ok else "unavailable"
+
+    # The same for a trained model that answers for a knowledge base. It is a field of its own, because
+    # clients that read "model_ends" would tell people to change a setting.
+    status["trained_model_ends"] = None
+    if neo4j_ok:
+        try:
+            models = await finetune_service.served_models(_graph_service._driver)
+            status["trained_model_ends"] = model_rules.first_trained_to_end(models)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Could not read the answer models: %s", type(exc).__name__)
 
     # Redis. Without REDIS_URL the key-value store runs in the process, which
     # is a choice (the Lite profile), not a failure.

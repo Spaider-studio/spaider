@@ -21,6 +21,14 @@ def how_to_change(ends: dict) -> str:
     return f"Set {ends['setting']}={ends['use']} in .env, and start SpAIder again."
 
 
+def how_to_leave_trained() -> str:
+    """A trained model cannot be changed, only left. Then the configured model answers again."""
+    return (
+        "Go back to the configured model: `spaider finetune rollback <knowledge base>`. "
+        "`spaider finetune list <knowledge base>` shows its trained models."
+    )
+
+
 def _is_ours(directory: Path) -> bool:
     try:
         return "spaider-backend" in (directory / "docker-compose.yml").read_text(encoding="utf-8")
@@ -51,9 +59,16 @@ def model(
 
     if name is None:
         console.print(f"[bold]{escape(current or 'not set')}[/], set in {escape(str(file))}")
-        if ends := (api.health_report() or {}).get("model_ends"):
+        report = api.health_report() or {}
+        if ends := report.get("model_ends"):
             console.print(f"[yellow]![/] The provider switches {escape(ends['model'])} off on {ends['on']}.")
             console.print(escape(how_to_change(ends)))
+        if trained := report.get("trained_model_ends"):
+            console.print(
+                f"[yellow]![/] A knowledge base answers with a model trained from {escape(trained['from'])}. "
+                f"The provider switches it off on {trained['on']}."
+            )
+            console.print(escape(how_to_leave_trained()))
         return
 
     name = name.strip()

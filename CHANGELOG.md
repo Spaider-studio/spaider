@@ -19,6 +19,8 @@ for their released versions. The release process is documented in
 
 ### Fixed
 
+- **A trained model that is about to end gets a notice too.** If a knowledge base answers with a model trained from one that OpenAI switches off, the Studio, `spaider doctor` and `spaider model` say when, and how to go back to the configured model. OpenAI switches fine-tuned versions off together with their [base model](https://developers.openai.com/api/docs/deprecations). `/health` has the new field `trained_model_ends`; it names only the base model.
+
 - **An incomplete answer no longer says that the rest was never stored.** It says that the search did not find it, and to try other words or an exact name.
 - **A statement is no longer refused because the model wrote something behind its JSON.** The first complete object is taken.
 
