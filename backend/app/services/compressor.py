@@ -980,9 +980,14 @@ class SemanticCompressor:
 
     @staticmethod
     def _first_object(raw: str):
-        """The first complete JSON object, whatever the model wrote behind it. A broken one still raises."""
+        """The first complete JSON object, whatever the model wrote behind it. A broken one still raises.
+
+        So does a small object in front of the real one: another try is better than an empty graph.
+        """
         if raw.startswith("{"):
-            return json.JSONDecoder().raw_decode(raw)[0]
+            data, _ = json.JSONDecoder().raw_decode(raw)
+            if "nodes" in data:
+                return data
         return json.loads(raw)
 
     @staticmethod

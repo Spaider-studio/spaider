@@ -139,6 +139,16 @@ async def test_extract_takes_the_first_object_if_something_follows_it(compressor
 
 
 @pytest.mark.asyncio
+async def test_extract_asks_again_if_a_small_object_comes_before_the_real_one(compressor):
+    with patch("litellm.acompletion", new_callable=AsyncMock) as mock_llm:
+        mock_llm.side_effect = [_mock_litellm_response('{"status": "ok"}\n' + SAMPLE_JSON), _mock_litellm_response(SAMPLE_JSON)]
+        payload = await compressor.extract("test")
+
+    assert len(payload.nodes) == 3
+    assert mock_llm.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_extract_still_refuses_a_broken_object(compressor):
     """A complete object inside a broken one is not taken in its place."""
     from app.services.compressor import ExtractionError
