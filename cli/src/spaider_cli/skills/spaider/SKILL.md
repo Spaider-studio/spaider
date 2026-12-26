@@ -108,7 +108,7 @@ whether the facts are **right**, not about whether they were enough.
 |---|---|
 | Facts that are right and about the question, also if they answer only a part of it | `success=true` |
 | A fact that is wrong, outdated or misleading | `success=false`, and store the right one with `spaider.ingest_fact` |
-| Right, but something is missing (`Complete: no`) | never `success=false`. The rest was simply never stored |
+| Right, but something is missing (`Complete: no`) | never `success=false`. The search did not find the rest: try other words or an exact name |
 | Nothing, or you cannot tell | no call |
 
 Example: you ask "How do we deploy the shop?" and get "We deploy the shop with Heroku." The

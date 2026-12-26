@@ -381,7 +381,7 @@ class QueryResult(BaseModel):
     )
     complete: Optional[bool] = Field(
         default=None,
-        description="False if something that was asked is not stored; `verifier_feedback` names it. "
+        description="False if the search did not find something that was asked; `verifier_feedback` names it. "
         "Null if it was not judged.",
     )
     verifier_feedback: Optional[list[str]] = Field(

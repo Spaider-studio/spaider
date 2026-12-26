@@ -141,7 +141,7 @@ async def list_tools() -> list[mcp_types.Tool]:
             description=(
                 "Ask SpAIder a question. Searches the calling agent's knowledge and returns "
                 "an answer with the facts it rests on. `Confidence` says how clearly these facts "
-                "are about the question, `Complete: no` that a part of it was never stored."
+                "are about the question, `Complete: no` that the search did not find a part of it."
             ),
             inputSchema={
                 "type": "object",
@@ -485,8 +485,9 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         if nodes and getattr(result, "complete", None) is False:
             missing = ", ".join(dict.fromkeys(result.verifier_feedback or []))
             sections.append(
-                "Complete: no. What is stored is above; the rest was never stored"
-                + (f" ({missing})" if missing else "") + ". That does not make these facts wrong."
+                "Complete: no. The search did not find the rest"
+                + (f" ({missing})" if missing else "") + ". Try other words or an exact name. "
+                "That does not make these facts wrong."
             )
 
         if fact_nodes or notes:
