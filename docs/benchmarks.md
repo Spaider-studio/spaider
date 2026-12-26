@@ -40,7 +40,28 @@ So on a private knowledge base of any real size, SpAIder is both **more accurate
 
 → Full results: **[benchmarks/reports/COMPARISON.md](../benchmarks/reports/COMPARISON.md)** · per-corpus [HotpotQA](../benchmarks/reports/scorecard_hotpotqa.md) / [AcmeAI](../benchmarks/reports/scorecard_acmeai.md) · token economics + methodology: **[docs/token-economics.md](token-economics.md)** · reproduce with `make bench-scorecard`.
 
-### Does the memory help a coding agent? Not shown
+### Does the memory help a coding agent? Yes, but no more than a file
+
+December 2026, SpAIder 0.10. Our first test (below) was too easy to show anything, so we made a harder one, with a project that is not ours: [Datasette](https://github.com/simonw/datasette). Its maintainer writes decisions into the issues before building them. A script split their issue comments since 2024 into single statements and left out very short pieces, code and links. That gave about 2,700 notes, and nobody chose or rewrote one by hand. Then we gave the same agent (Claude Sonnet 5.6 in Claude Code) 11 tasks that each depend on one of these decisions. The task never says that there is a decision.
+
+We tried 21 tasks with the code alone and kept only those that failed 3 times of 3: 15 at first, which left 7, then six more by the same rule. The rules, the tasks and the hidden checks were fixed before the first of the 99 runs that count. A task counts as solved if at least 2 of 3 runs pass.
+
+| What the agent has | Tasks solved | Runs passed | Found the decision |
+|---|---|---|---|
+| Only the code | 0 of 11 | 0 of 33 | |
+| The code and 2,700 notes in one file | 11 of 11 | 30 of 33 | 33 of 33 |
+| The code and the same notes in SpAIder | 10 of 11 | 27 of 33 | 30 of 33 |
+
+- **Against a plain file: SpAIder does not help.** It solved one task less. Our rule asked for three more. The file was too long to read as a whole, but the agent searched it by word and by issue number, and found the decision every time.
+- **Against only the code: it helps,** in 10 tasks of 11. The zero in the first row is there because we chose the tasks that way. "Solved" means done the way the maintainer had decided. In 6 of the 11 tasks that includes an exact name, which no agent can guess, so some of the failed runs had built something that works.
+- **Why SpAIder missed three:** twice its search did not return a note that was there and that fitted the question. Once it returned a note, but not the one right after it: "I think I'll make it POST only". On its own, that does not say what "it" is. In the file, a search for the issue number shows the whole thread. Each time SpAIder also said that the rest "was never stored", which was wrong.
+- **When the decision was found,** both did the same: 30 of 33 runs passed with the file, 27 of 30 with SpAIder.
+- **Time and tokens:** SpAIder cost the most. The median run read 491,000 tokens with only the code, 652,000 with the file and 723,000 with SpAIder. It took 5.9, 5.4 and 5.7 minutes, on average 6.5, 5.8 and 7.3. Filling SpAIder cost about 1.10 USD for the model and took 35 minutes. The file cost nothing.
+- **One check was too strict:** it refused two right solutions, one with the file and one with SpAIder. We found that after counting. Corrected, it is 31 and 28 runs, the same tasks, and the same verdict.
+
+**Not tested:** several agents or people with one memory, notes that a person has reviewed, other models, and other projects. Three of the 11 decisions replaced an earlier one, too few to say anything about outdated notes on their own. Five of the 2,722 notes could not be loaded into SpAIder, none of them needed for a task.
+
+### The first test: too easy to show anything
 
 December 2026, SpAIder 0.9. We gave the same agent (Claude Sonnet 5.6 in Claude Code) 12 small tasks from our own history, each in three ways and three times: 108 runs. The rules were written down before the first run that counts. A pilot of 9 runs came first. After it we changed two checks and the search of SpAIder, which may have helped in the one task that SpAIder won. A task counts as solved if at least 2 of 3 runs pass a check that the agent cannot see.
 
