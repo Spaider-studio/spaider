@@ -504,6 +504,8 @@ async def _judge(new_text: str, candidates: list[dict]) -> set[str]:
     numbered = "\n".join(f'- id={c["edge_id"]}: {c["text"]}' for c in candidates)
     # Comparing before deciding is what makes a model that does not think first as good as one that does.
     # Measured with tests/eval/run_replacing.py: measure again before changing a word.
+    # "A person checks your answer" is not true where the wording leaves no doubt. It stays: with "A person can check
+    # your answer and undo it", gpt-6-luna missed 24 and 19 of the 105 changes in two runs, against 19 and 19.
     prompt = (
         "An assistant keeps notes. A NEW statement just arrived. Decide which of the EXISTING statements it makes "
         "OUTDATED. A person checks your answer before anything is removed, so name every statement that can no "

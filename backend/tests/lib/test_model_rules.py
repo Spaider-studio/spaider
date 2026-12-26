@@ -111,6 +111,14 @@ def test_the_other_models_are_looked_at_too():
     }
 
 
+def test_a_trained_answer_model_ends_with_the_model_it_was_made_from():
+    trained = ["ft:gpt-6-luna:acme::a", "ft:gpt-4o-mini-2024-07-18:acme::b", "ft:gpt-3.5-turbo:acme::c"]
+    assert model_rules.first_trained_to_end(trained[:2]) == {"from": "gpt-4o-mini-2024-07-18", "on": "2027-01-14"}
+    assert model_rules.first_trained_to_end(trained)["from"] == "gpt-3.5-turbo"
+    assert model_rules.first_trained_to_end(trained[:1]) is None
+    assert model_rules.first_trained_to_end([]) is None
+
+
 def test_an_answer_is_read_even_if_what_comes_before_it_is_broken():
     from app.services.supersession import _parse_superseded_ids
 

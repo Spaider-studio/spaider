@@ -65,12 +65,14 @@ for (const width of [1440, 375]) {
     await page.route("**/api/health", async (route) => {
       const response = await route.fetch();
       const model_ends = { model: "gpt-4o-mini", on: "2999-01-14", use: "gpt-6-luna", setting: "LLM_MODEL" };
-      await route.fulfill({ response, json: { ...(await response.json()), model_ends } });
+      const trained_model_ends = { from: "gpt-4o-mini-2024-07-18", on: "2999-01-14" };
+      await route.fulfill({ response, json: { ...(await response.json()), model_ends, trained_model_ends } });
     });
     await login(page, "owner");
     for (const path of ["/studio", "/agents", "/train"]) {
       await page.goto(path);
       await expect(page.getByText("spaider model gpt-6-luna")).toBeVisible();
+      await expect(page.getByText("spaider finetune rollback <knowledge base>")).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow).toBeLessThanOrEqual(1);
     }

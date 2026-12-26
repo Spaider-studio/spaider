@@ -140,3 +140,19 @@ def test_the_doctor_names_the_day_and_the_command(monkeypatch, day, status):
 def test_the_doctor_is_silent_for_a_model_that_stays_and_for_older_servers(monkeypatch, report):
     monkeypatch.setattr(doctor.api_client, "health_report", lambda: report)
     assert doctor.check_model() is None
+
+
+@pytest.mark.parametrize(("day", "status"), [("2999-01-14", "warn"), ("2020-01-14", "fail")])
+def test_the_doctor_names_a_trained_model_that_ends(monkeypatch, day, status):
+    report = {"model_ends": None, "trained_model_ends": {"from": "gpt-4o-mini", "on": day}}
+    monkeypatch.setattr(doctor.api_client, "health_report", lambda: report)
+    result = doctor.check_trained_model()
+    assert result.status == status and day in result.detail and "gpt-4o-mini" in result.detail
+    assert "spaider finetune rollback" in result.detail
+    assert doctor.check_model() is None
+
+
+@pytest.mark.parametrize("report", [None, {}, {"trained_model_ends": None}])
+def test_the_doctor_is_silent_without_a_trained_model_that_ends(monkeypatch, report):
+    monkeypatch.setattr(doctor.api_client, "health_report", lambda: report)
+    assert doctor.check_trained_model() is None

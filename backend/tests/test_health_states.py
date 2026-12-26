@@ -101,3 +101,18 @@ async def test_neo4j_down_is_down(monkeypatch):
 
     assert body["services"]["neo4j"] == "unavailable"
     assert body["status"] == "down"
+
+
+@pytest.mark.asyncio
+async def test_a_trained_answer_model_that_ends_is_reported_without_its_name(monkeypatch):
+    """/health is open to everybody, and the name of a trained model carries the organization's."""
+    served = AsyncMock(return_value=["ft:gpt-4o-mini-2024-07-18:acme::abc"])
+    monkeypatch.setattr("app.services.finetune.service.served_models", served)
+    graph = _Graph()
+    graph._driver = object()
+
+    body = await _health(monkeypatch, graph=graph, llm_model="gpt-6-luna", llm_base_url="http://my-own/v1")
+
+    assert body["trained_model_ends"] == {"from": "gpt-4o-mini-2024-07-18", "on": "2027-01-14"}
+    assert body["model_ends"] is None
+    assert "acme" not in str(body)

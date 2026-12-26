@@ -102,6 +102,17 @@ def ends(model: str, base_url: Optional[str] = None) -> Optional[dict[str, str]]
     return {"model": name, "on": day.isoformat(), "use": DEFAULT_MODELS[provider]} if day else None
 
 
+def first_trained_to_end(models: list[str]) -> Optional[dict[str, str]]:
+    """Of the trained copies that answer for a knowledge base, the one that ends first.
+
+    Only the model it was made from is named: /health is open to everybody, and the name of a
+    trained copy carries the organization's.
+    """
+    known = [ends(model) for model in models if model.startswith("ft:")]
+    first = min((end for end in known if end), key=lambda end: end["on"], default=None)
+    return {"from": first["model"].split(":")[1], "on": first["on"]} if first else None
+
+
 def first_to_end(settings) -> Optional[dict[str, str]]:
     """Of the models that are set, the one that ends first, and the setting that names it."""
     named = {

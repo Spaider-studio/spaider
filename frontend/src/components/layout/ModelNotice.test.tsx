@@ -6,8 +6,8 @@ vi.mock("@/hooks/useAccess", () => ({ useOrgMay: () => may.admin }));
 
 import ModelNotice from "./ModelNotice";
 
-const health = (model_ends: object | null) => {
-  const fetching = vi.fn().mockResolvedValue({ json: async () => ({ model_ends }) });
+const health = (model_ends: object | null, trained_model_ends: object | null = null) => {
+  const fetching = vi.fn().mockResolvedValue({ json: async () => ({ model_ends, trained_model_ends }) });
   vi.stubGlobal("fetch", fetching);
   return fetching;
 };
@@ -28,6 +28,13 @@ describe("ModelNotice", () => {
     health({ model: "claude-sonnet-4-5", on: "2020-11-30", use: "claude-haiku-5-5", setting: "LLM_MODEL" });
     render(<ModelNotice />);
     expect(await screen.findByText(/Nothing new is learned until you change/)).toBeTruthy();
+  });
+
+  it("says when a trained answer model ends, and how to leave it", async () => {
+    health(null, { from: "gpt-4o-mini", on: "2999-01-14" });
+    render(<ModelNotice />);
+    expect(await screen.findByText(/trained from gpt-4o-mini. The provider switches it off on 14 January 2999/)).toBeTruthy();
+    expect(screen.getByText("spaider finetune rollback <knowledge base>")).toBeTruthy();
   });
 
   it("is silent for a model that stays, and for everyone who cannot change it", async () => {
