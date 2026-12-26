@@ -11,6 +11,12 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Changed
+
+- **The search shows what was written next to a hit.** `recall` adds `next_to` to its best hit: the statement written right before and right after it, by the same author, from the same source and session, within ten minutes. Who may not find a statement by search does not see it here either.
+- **A clear name finds its statements.** A name with `#` (such as `#2914`), in backticks or with an underscore puts the statements that hold it first and names them in `exact`. They take at most two thirds of the places.
+- An answer is longer by about a tenth. No data migration. Two indexes are created at the next start and fill in the background.
+
 ### Fixed
 
 - **An incomplete answer no longer says that the rest was never stored.** It says that the search did not find it, and to try other words or an exact name.

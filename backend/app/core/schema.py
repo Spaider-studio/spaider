@@ -32,6 +32,8 @@ FOUNDATION_SCHEMA: tuple[str, ...] = (
     "CREATE CONSTRAINT model_version_id IF NOT EXISTS FOR (m:ModelVersion) REQUIRE m.id IS UNIQUE",
     "CREATE INDEX model_version_kb IF NOT EXISTS FOR (m:ModelVersion) ON (m.agent_id, m.status)",
     "CREATE INDEX episode_agent_time IF NOT EXISTS FOR (e:Episode) ON (e.agent_id, e.occurred_at)",
+    "CREATE INDEX episode_agent_recorded IF NOT EXISTS FOR (e:Episode) ON (e.agent_id, e.recorded_at)",
+    "CREATE FULLTEXT INDEX episode_text IF NOT EXISTS FOR (e:Episode) ON EACH [e.content, e.agent_id]",
     "CREATE POINT INDEX episode_location IF NOT EXISTS FOR (e:Episode) ON (e.location)",
     "CREATE VECTOR INDEX episode_hash_embedding IF NOT EXISTS FOR (e:Episode) ON (e.hash_embedding) "
     f"OPTIONS {{indexConfig: {{`vector.dimensions`: {HASH_EMBEDDING_DIM}, "

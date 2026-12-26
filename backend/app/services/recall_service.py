@@ -29,6 +29,7 @@ from app.core.hashing import hash_embed
 from app.core.relevance import Question
 from app.core.temporal import node_visible, text_at, to_utc_iso
 from app.core.vector_index import window_was_full
+from app.services import search_around
 from app.services.episode_store import Location
 from app.services.evidence import WRITTEN_BY_A_MODEL
 from app.services.federation import FederationService, policy_predicate, sources_param
@@ -93,6 +94,10 @@ class RecallQuery:
     min_similarity: Optional[float] = None
     # Compare by meaning, too: None if the words fit poorly, True always, False never.
     meaning: Optional[bool] = None
+    # Bring the statements that hold a clear name of the question. See ``search_around``.
+    exact: bool = False
+    # Say with the best hits what was written right before and after them.
+    neighbours: bool = False
     extra: dict = field(default_factory=dict)
 
 
@@ -113,6 +118,8 @@ class RecallService:
 
     async def recall(self, query: RecallQuery) -> list[dict]:
         found = await self._recall(query)
+        if query.neighbours and query.text and query.near is None:
+            found = await self._with_neighbours(query, found)
         if query.provenance:
             known = await origins(self._driver, query.agent_id, [row["id"] for row in found])
             found = [{**row, **known.get(row["id"], {})} for row in found]
@@ -124,6 +131,10 @@ class RecallService:
             return episodes[: query.limit]
         nodes = await self._nodes(query) if query.include_nodes else []
         found = self._merge(episodes, nodes)
+        named = {}
+        if query.exact:
+            rows, named = await self._named(query)
+            found = self._merge(found, rows, ranked=True)
         question = Question(query.text, [self._said(row) for row in found])
         for row in found:
             row["score"] = round(question.covered_by(self._said(row)), 3)
@@ -134,7 +145,7 @@ class RecallService:
             # Some of the words fit, so the question is about something that is known here.
             known = best >= floor > 0
             found = self._merge(found, await self._by_meaning(query, known), ranked=True)
-        return self._choose(found, query, by_meaning=poor)
+        return self._choose(found, query, by_meaning=poor, named=named)
 
     @staticmethod
     def _said(row: dict) -> str:
@@ -142,12 +153,55 @@ class RecallService:
         name = row.get("label")
         return row["text"] if not name or name.lower() in row["text"].lower() else f"{name}: {row['text']}"
 
-    def _choose(self, found: list[dict], query: RecallQuery, by_meaning: bool) -> list[dict]:
+    async def _named(self, query: RecallQuery) -> tuple[list[dict], dict]:
+        """The episodes that hold a clear name of the question, and by statement: how much the names it
+        holds single it out, and which they are."""
+        held = await search_around.holding(
+            self._driver, query.text, self._params(query), _EPISODE_FIELDS, _EPISODE_FILTER
+        )
+        rows, named = {}, {}
+        for term, episodes in held:
+            for row in episodes:
+                row = {**row, "type": "episode", "score": 0.0, "metadata": json.loads(row.get("metadata") or "{}")}
+                rows.setdefault(row["id"], row)
+                known = named.setdefault((row["agent_id"], _wording(row["text"])), [0.0, []])
+                known[0] += 1.0 / len(episodes)
+                known[1].append(term)
+        best_first = sorted(rows.values(), key=lambda row: -named[(row["agent_id"], _wording(row["text"]))][0])
+        return best_first, named
+
+    async def _with_neighbours(self, query: RecallQuery, found: list[dict]) -> list[dict]:
+        # Only of the own knowledge base: through a grant, what was said elsewhere is not searched either.
+        ids = [row["id"] for row in found if row["agent_id"] == query.agent_id]
+        around = await search_around.neighbours(self._driver, ids, self._params(query), _EPISODE_FILTER)
+        shown = {_wording(row["text"]) for row in found}
+        for row in found:
+            items = []
+            for item in around.get(row["id"], []):
+                if _wording(item["text"]) not in shown:
+                    shown.add(_wording(item["text"]))
+                    items.append(item)
+            if items:
+                row["next_to"] = items
+        return found
+
+    def _choose(self, found: list[dict], query: RecallQuery, by_meaning: bool, named: dict) -> list[dict]:
         floor = settings.recall_min_relevance if query.min_relevance is None else query.min_relevance
-        fitting = [row for row in found if row["score"] >= floor or row.get("close")]
+        # A statement that holds a clear name of the question is let through. Everything else has to fit as before.
+        weights = {}
+        for row in found:
+            known = named.get((row["agent_id"], _wording(row["text"])))
+            if known:
+                weights[id(row)], row["exact"] = known
+        fitting = [row for row in found if row["score"] >= floor or row.get("close") or id(row) in weights]
         # Stable, so that equal ones keep the order in which they were found. "When does Atlas ship?" shares one word
         # with everything about Atlas, so the closest by meaning comes before those.
         fitting.sort(key=lambda row: (by_meaning and row.get("close", False), row["score"]), reverse=True)
+        # They come first, but leave a third of the places to the rest.
+        first = sorted((row for row in fitting if id(row) in weights), key=lambda row: -weights[id(row)])
+        first = first[: max(1, query.limit * 2 // 3)]
+        ahead = {id(row) for row in first}
+        fitting = first + [row for row in fitting if id(row) not in ahead]
         for row in fitting:
             row.pop("close", None)
         return fitting[: query.limit]

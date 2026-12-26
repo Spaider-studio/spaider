@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.core.authorship import Author, refuse_unreviewed
@@ -100,7 +100,9 @@ class EpisodeStore:
             refuse_unreviewed(episode.author)
         now = datetime.now(timezone.utc).isoformat()
         rows = []
-        for episode in episodes:
+        # One import says nothing about its order but the order itself. A microsecond apart keeps it.
+        written = datetime.fromisoformat(now)
+        for position, episode in enumerate(episodes):
             episode_id = str(uuid.uuid4())
             rows.append({
                 "id": episode_id,
@@ -109,7 +111,7 @@ class EpisodeStore:
                 "kind": episode.kind,
                 "session_id": episode.session_id,
                 "source": episode.source,
-                "occurred_at": to_utc_iso(episode.occurred_at) or now,
+                "occurred_at": to_utc_iso(episode.occurred_at or written + timedelta(microseconds=position)),
                 "embedding": hash_embed(episode.content),
                 "metadata": json.dumps(episode.metadata, default=str),
                 "clearance_level": episode.clearance_level,

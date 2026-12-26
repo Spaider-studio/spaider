@@ -10385,7 +10385,7 @@
     },
     "/api/v1/recall": {
       "post": {
-        "description": "Search what was said, for sub-100 ms use, without a language model.\n\nIf the words fit poorly, one request to the embedding model compares the meaning, and what is closest comes\nfirst. See `meaning`.\n\nEvery hit says when it was written, by whom and from which source, and who approved it. An empty list means that\nnothing stored fits. `score` is the share of the query that a hit covers.\nQuestions that were asked are not returned, unless `kinds` names them (`query`, `answer`).",
+        "description": "Search what was said, for sub-100 ms use, without a language model.\n\nIf the words fit poorly, one request to the embedding model compares the meaning, and what is closest comes\nfirst. See `meaning`.\n\nA name with `#`, in backticks or with an underscore brings the statements that hold it. The best hit\ncomes with `next_to`: what was written right before and after them.\n\nEvery hit says when it was written, by whom and from which source, and who approved it. An empty list means that\nnothing stored fits. `score` is the share of the query that a hit covers.\nQuestions that were asked are not returned, unless `kinds` names them (`query`, `answer`).",
         "operationId": "recall_api_v1_recall_post",
         "parameters": [
           {

@@ -60,6 +60,11 @@ How often the language model misses an update, or suggests a wrong one, depends 
 
 `recall` searches the statements themselves, without a language model. It holds each one against the question and leaves out what covers too little of it (`RECALL_MIN_RELEVANCE`, 0.3). If nothing is left, the answer is that nothing stored fits. An agent that uses `spaider.recall` then sees up to three statements with a cosine of at least 0.25, marked as possibly about something else. Where the words fit poorly, it also compares the meaning, which takes one request to the embedding model (`RECALL_MIN_SIMILARITY`, a cosine of 0.4, chosen for `text-embedding-3-small`), and what is closest comes first: "When does Atlas ship?" shares a word with everything about Atlas. `"meaning": false` switches that off.
 
+`recall` does two things on top, because a single statement found by its likeness is often not enough:
+
+- **Clear names.** A name with `#` (`#2914`), in backticks or with an underscore brings the statements that hold it as written, whatever `RECALL_MIN_RELEVANCE` says, as long as no more than 40 hold it. Bare numbers, words in quotes and rare words do not count. Such hits say so in `exact`, come first, and take at most two thirds of `limit`.
+- **Neighbours.** The best hit comes with `next_to`: the statement written right before and right after. That means the same knowledge base, source, session and author, at most ten minutes apart, in the order of writing and, within one batch, the order of the batch. Where nothing tells the order, there are none. They are read through the same filter as the search itself (clearance, review, replaced and deleted statements, time and kind), and a neighbour whose fact is replaced or restricted is left out. A hit through a grant gets none.
+
 `query` asks a language model for an answer, but only if something stored is about the question. It tells apart whether the facts are right and about it (`confidence_score`) and whether something is missing (`complete`).
 
 Questions that agents asked, and the answers they got, are kept, so that SpAIder can learn which facts helped, but they are not handed out as knowledge.

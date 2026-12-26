@@ -563,6 +563,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
             clearance=principal.clearance_level,
             federated=bool(arguments.get("federated")),
             provenance=True,
+            exact=True,
+            neighbours=True,
         )
         results = await service.recall(query)
         said = ""
