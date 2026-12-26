@@ -1,8 +1,8 @@
 """
 What a search by meaning and by rare words misses.
 
-**Exact names.** A number such as ``#2914``, a name in backticks or quotes, or a word that hardly any
-statement holds, brings the statements that hold it, however the rest of them reads.
+**Exact names.** A name with ``#``, in backticks or with an underscore brings the statements that hold it,
+however the rest of them reads. Nothing else does: a bare number or an everyday word would push out better hits.
 
 **Neighbours.** A single statement often only makes sense with the one before it: "I'll make it POST
 only" does not say what "it" is. Two statements are next to each other if they are of one knowledge
@@ -20,57 +20,44 @@ import re
 from datetime import datetime, timedelta
 
 from app.core.fulltext import scoped
-from app.core.relevance import _EMPTY
 from app.core.temporal import node_visible, text_at
 
 logger = logging.getLogger(__name__)
 
-_QUOTED = re.compile(
-    r"""`([^`\n]{2,80})`|"([^"\n]{2,80})"|“([^”\n]{2,80})”|„([^“\n]{2,80})“|(?<!\w)'([^'\n]{2,80})'(?!\w)"""
-)
-_TOKEN = re.compile(r"#?\w+(?:[.\-]\w+)*")
+_BACKTICKS = re.compile(r"`([^`\n]{2,80})`")
+_MARKED = re.compile(r"#\w+|\b\w+_\w+")
 _MOST_TERMS = 12
 # A name that more statements hold than this does not single anything out.
 _NAMED_AT_MOST = 40
-# A word that nobody marked counts if this few statements hold it, and they are at most one in fifty.
-_RARE_AT_MOST = 3
-_RARE_SHARE = 50
 
-# Hits that get their neighbours, and how far apart two statements may have been written.
-_HITS = 3
+# Hits that get their neighbours, and how far apart two statements may have been written. More than the best one
+# found little more on real notes and doubled what it adds to an answer.
+_HITS = 1
 _APART = timedelta(minutes=10)
 
 
-def names_in(text: str) -> tuple[list[str], list[str]]:
-    """What a question names exactly, and its other words that may turn out to be rare."""
-    marked = [next(part for part in found if part).strip() for found in _QUOTED.findall(text)]
-    other = []
-    for token in _TOKEN.findall(_QUOTED.sub(" ", text)):
-        if "_" in token or (len(token) > 1 and any(char.isdigit() for char in token)):
-            marked.append(token)
-        elif len(token) >= 4 and token.lower() not in _EMPTY:
-            other.append(token)
-    marked = [name for name in dict.fromkeys(marked) if re.search(r"\w", name)]
-    return marked[:_MOST_TERMS], list(dict.fromkeys(other))[:_MOST_TERMS]
+def names_in(text: str) -> list[str]:
+    """What a question names clearly: with ``#``, in backticks or with an underscore."""
+    found = [name.strip() for name in _BACKTICKS.findall(text)] + _MARKED.findall(_BACKTICKS.sub(" ", text))
+    return [name for name in dict.fromkeys(found) if re.search(r"\w", name)][:_MOST_TERMS]
 
 
 def _phrase(term: str, kb: str) -> str:
     return scoped('content:"' + term.replace("\\", "\\\\").replace('"', '\\"') + '"', [kb])
 
 
-async def holding(driver, text: str, params: dict, fields: str, visible: str) -> list[tuple[str, bool, list[dict]]]:
-    """For every name in ``text`` that singles something out: the name, whether it was marked as one,
-    and the episodes that hold it."""
-    marked, other = names_in(text)
-    terms = [*marked, *other]
+async def holding(driver, text: str, params: dict, fields: str, visible: str) -> list[tuple[str, list[dict]]]:
+    """For every name in ``text`` that singles something out: the name and the episodes that hold it."""
+    terms = names_in(text)
     if not terms:
         return []
+    # The index finds the words. That the name stands there as written, ``#`` included, is checked on the text.
     cypher = f"""
         UNWIND $terms AS term
         CALL {{
             WITH term
             CALL db.index.fulltext.queryNodes('episode_text', term.search) YIELD node AS e
-            WHERE {visible}
+            WHERE {visible} AND toLower(e.content) CONTAINS toLower(term.name)
             RETURN e LIMIT $most
         }}
         RETURN term.name AS term, {fields}
@@ -79,25 +66,13 @@ async def holding(driver, text: str, params: dict, fields: str, visible: str) ->
     try:
         async with driver.session() as session:
             rows = await (await session.run(cypher, **params, terms=search, most=_NAMED_AT_MOST + 1)).data()
-            found: dict[str, list[dict]] = {}
-            for row in rows:
-                found.setdefault(row.pop("term"), []).append(row)
-            rare = [term for term in other if 0 < len(found.get(term, [])) <= _RARE_AT_MOST]
-            if rare:
-                need = _RARE_SHARE * max(len(found[term]) for term in rare)
-                total = (await (await session.run(
-                    "MATCH (e:Episode {agent_id: $kb}) WITH e LIMIT $need RETURN count(e) AS total",
-                    kb=params["kb"], need=need,
-                )).single())["total"]
-                rare = [term for term in rare if total >= _RARE_SHARE * len(found[term])]
     except Exception as exc:  # noqa: BLE001, the index may still be filling and the search works without it
         logger.warning("Search for exact names was skipped: %s", type(exc).__name__)
         return []
-    return [
-        (term, term in marked, found[term])
-        for term in terms
-        if term in rare or (term in marked and 0 < len(found.get(term, [])) <= _NAMED_AT_MOST)
-    ]
+    found: dict[str, list[dict]] = {}
+    for row in rows:
+        found.setdefault(row.pop("term"), []).append(row)
+    return [(term, found[term]) for term in terms if 0 < len(found.get(term, [])) <= _NAMED_AT_MOST]
 
 
 _SAME_GROUP = """
@@ -117,13 +92,13 @@ _BEHIND = f"""
            h.session_id AS session_id, h.author_id AS author_id, count(t) AS tied
 """
 
-_SIDES = (("before", "<", "DESC", ">="), ("after", ">", "ASC", "<="))
+_SIDES = (("before", "<", "DESC"), ("after", ">", "ASC"))
 
 
-def _side(visible: str, than: str, order: str, limit: str) -> str:
+def _side(visible: str, than: str, order: str) -> str:
     return f"""
         MATCH (e:Episode {{agent_id: $kb}})
-        WHERE e.recorded_at {limit} $edge AND e.id <> $hit
+        WHERE e.recorded_at >= $low AND e.recorded_at <= $high AND e.id <> $hit
           AND (e.recorded_at {than} $recorded_at OR e.recorded_at = $recorded_at AND e.occurred_at {than} $occurred_at)
           AND {_SAME_GROUP.format(e="e", source="$group_source", session="$group_session", author="$group_author")}
           AND {visible}
@@ -143,7 +118,7 @@ _WITHHELD = f"""
 
 
 async def neighbours(driver, ids: list[str], params: dict, visible: str) -> dict[str, list[dict]]:
-    """By id of a hit, the statements written before and after it. At most ``_HITS`` hits get any."""
+    """By id of a hit, the statements written before and after it. Only the best ``_HITS`` hits get any."""
     found: dict[str, list[dict]] = {}
     try:
         async with driver.session() as session:
@@ -152,10 +127,11 @@ async def neighbours(driver, ids: list[str], params: dict, visible: str) -> dict
                 if hit["tied"]:
                     continue
                 recorded = datetime.fromisoformat(hit["recorded_at"])
-                for where, than, order, limit in _SIDES:
-                    edge = recorded - _APART if where == "before" else recorded + _APART
+                for where, than, order in _SIDES:
+                    low, high = (recorded - _APART, recorded) if where == "before" else (recorded, recorded + _APART)
                     rows = await (await session.run(
-                        _side(visible, than, order, limit), **params, edge=edge.isoformat(), hit=hit["id"],
+                        _side(visible, than, order), **params, hit=hit["id"],
+                        low=low.isoformat(), high=high.isoformat(),
                         recorded_at=hit["recorded_at"], occurred_at=hit["occurred_at"],
                         group_source=hit["source"], group_session=hit["session_id"], group_author=hit["author_id"],
                     )).data()

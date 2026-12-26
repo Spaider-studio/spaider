@@ -5,9 +5,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.api.v1 import mcp_server
-from app.services.graph_service import get_graph_service
-
 PLAN = "I am going to add an endpoint for counting the rows of a table."
 CHOICE = "I think I'll make it POST only, so that crawlers cannot fire expensive requests."
 AFTER = "The design was tweaked a bit and looks different now."
@@ -19,9 +16,11 @@ async def memory(auth_world, openai_stub):
     kb = await auth_world.create_kb()
     headers = auth_world.headers(auth_world.owner_key)
 
-    async def write(*texts: str, **fields) -> list[str]:
-        body = {"agent_id": kb["id"], "episodes": [{"content": text, **fields} for text in texts]}
-        response = await auth_world.client.post("/api/v1/episodes", json=body, headers=headers)
+    async def write(*texts: str, key: str | None = None, kb: str = kb["id"], **fields) -> list[str]:
+        body = {"agent_id": kb, "episodes": [{"content": text, **fields} for text in texts]}
+        response = await auth_world.client.post(
+            "/api/v1/episodes", json=body, headers=auth_world.headers(key) if key else headers
+        )
         assert response.status_code == 201, response.text
         async with auth_world.driver.session() as session:
             await session.run("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()")
@@ -122,11 +121,41 @@ async def test_a_number_brings_the_notes_that_hold_it(memory, question):
     assert NAMED in [row["text"] for row in await memory.recall(question, limit=5)]
 
 
-async def test_a_rare_name_counts_more_than_the_common_words(memory):
-    await memory(*[f"What was decided about counting rows: point {number}." for number in range(60)], source="notes")
-    await memory("Hibiscus needs a POST.")
-    results = await memory.recall("What was decided about counting rows for hibiscus?", limit=5)
-    assert results[0]["text"] == "Hibiscus needs a POST."
+async def test_a_name_with_an_underscore_leads(memory):
+    await memory(*CLOSER, source="notes")
+    await memory("Raise sql_time_limit_ms first.")
+    results = await memory.recall("What was decided about counting rows and sql_time_limit_ms?", limit=5)
+    assert results[0]["text"] == "Raise sql_time_limit_ms first."
+
+
+ATLAS = ["We deploy Atlas with Helm to the servers.", "Atlas is deployed to the servers on Fridays."]
+MINUTES = [f"The backup of shop {number} took 10 minutes." for number in (1, 2, 3)]
+
+
+async def test_a_bare_number_does_not_push_out_better_hits(memory):
+    await memory(*ATLAS, *MINUTES)
+    results = await memory.recall("How do we deploy Atlas on the 10 servers?")
+    assert sorted(row["text"] for row in results) == sorted(ATLAS)
+
+
+@pytest.mark.parametrize(
+    "question", ["Which visa do I need for 10 days in Japan?", 'Which visa do I need for "minutes" in Japan?']
+)
+async def test_nothing_fits_stays_empty_with_a_number_or_a_quoted_word(memory, question):
+    await memory(*MINUTES, "The shop opens at nine.")
+    assert await memory.recall(question) == []
+
+
+async def test_a_rare_everyday_word_does_not_take_the_first_place(memory):
+    await memory(*[f"We deploy the shop with Heroku, step {number}." for number in range(60)], source="notes")
+    await memory("Lunch is usually late.")
+    results = await memory.recall("How do we usually deploy the shop with Heroku?", limit=5)
+    assert "Lunch" not in str(results)
+
+
+async def test_a_number_with_a_hash_does_not_bring_the_bare_number(memory):
+    await memory(*MINUTES)
+    assert await memory.recall("Which visa does #10 need for Japan?") == []
 
 
 async def test_a_name_that_is_nowhere_brings_nothing(memory):
@@ -140,28 +169,37 @@ async def test_a_name_does_not_lift_the_clearance(memory):
     assert await memory.recall("What is #2914?", key=reader["api_key"]) == []
 
 
-async def test_a_question_gets_the_notes_next_to_the_hit(memory, openai_stub):
-    """``query`` hands its evidence to a model, which has to see the neighbours as well."""
-    for text in (PLAN, CHOICE):
-        await memory(text)
+async def test_another_author_is_not_next_to_it(memory):
+    other = await memory.world.member(memory.kb, "editor")
+    await memory(PLAN, key=other["api_key"])
+    await memory(CHOICE)
+    await memory(AFTER, key=other["api_key"])
+    assert next_to(await memory.recall(QUESTION)) == []
+
+
+async def test_another_knowledge_base_is_not_next_to_it(memory):
+    other = await memory.world.create_kb("other")
+    await memory(PLAN, kb=other["id"])
+    await memory(CHOICE)
+    await memory(AFTER, kb=other["id"])
+    assert next_to(await memory.recall(QUESTION)) == []
+
+
+async def test_a_hit_through_a_grant_gets_no_neighbours(memory):
+    source = await memory.world.create_kb("source")
+    headers = memory.world.headers(memory.world.owner_key)
+    await memory(PLAN, kb=source["id"])
     response = await memory.world.client.post(
-        "/api/v1/query", json={"agent_id": memory.kb, "question": QUESTION},
-        headers=memory.world.headers(memory.world.owner_key),
+        "/api/v1/ingest/sync", json={"agent_id": source["id"], "text": CHOICE}, headers=headers
     )
-    assert response.status_code == 200, response.text
-    assert PLAN in str(openai_stub.chat_calls)
-
-
-async def test_an_agent_reads_the_neighbours_apart_from_the_facts(memory, monkeypatch):
-    for text in (PLAN, CHOICE):
-        await memory(text)
-    monkeypatch.setattr(mcp_server, "_get_graph_service", get_graph_service)
-    principal = await memory.world.identity.resolve_key(memory.world.owner_key)
-    tokens = mcp_server._AGENT_ID.set(memory.kb), mcp_server._PRINCIPAL.set(principal)
-    try:
-        answer = (await mcp_server.call_tool("spaider.query", {"question": QUESTION}))[0].text
-    finally:
-        mcp_server._AGENT_ID.reset(tokens[0])
-        mcp_server._PRINCIPAL.reset(tokens[1])
-    facts, beside = answer.split("Written next to these")
-    assert CHOICE in facts and f"- {PLAN}" not in facts and f"- {PLAN}" in beside
+    assert response.status_code < 300, response.text
+    await memory(AFTER, kb=source["id"])
+    grant = await memory.world.client.post(
+        "/api/v1/federation/grants", json={"source_kb": source["id"], "target_kb": memory.kb}, headers=headers
+    )
+    await memory.world.client.post(
+        f"/api/v1/federation/grants/{grant.json()['id']}/approve", json={}, headers=headers
+    )
+    results = await memory.recall(QUESTION, federated=True)
+    assert CHOICE in [row["text"] for row in results]
+    assert not any("next_to" in row for row in results) and PLAN not in str(results)

@@ -460,8 +460,6 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
         # FACT nodes carry what was said, word for word. The subgraph also holds their
         # neighbours, so only facts that the answer cites or that are about the question are shown.
         notes = list(getattr(result, "notes", None) or [])
-        beside = [note for note in notes if note.get("next_to")]
-        notes = [note for note in notes if not note.get("next_to")]
         fact_nodes = _facts_behind(question, result, nearest=not notes)
         shown = {n.id for n in fact_nodes}
         linked = {
@@ -504,12 +502,6 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[mcp_types.Text
                 for item, text in behind
             ]
             sections.append("Top supporting facts:\n" + "\n".join(fact_lines))
-
-        if beside:
-            sections.append(
-                "Written next to these (same source, right before or after):\n"
-                + "\n".join(f"- {note['text'].strip()[:600]}" for note in beside)
-            )
 
         entity_summary = ", ".join(
             f"{n.label}({n.type})" for n in entity_nodes[:8]

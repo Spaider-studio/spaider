@@ -138,8 +138,8 @@ async def recall(body: RecallBody, auth: Principal = Depends(get_principal)):
     If the words fit poorly, one request to the embedding model compares the meaning, and what is closest comes
     first. See `meaning`.
 
-    A number, a name in backticks or quotes, or a rare word brings the statements that hold it. The best hits
-    come with `next_to`: what was written right before and after them.
+    A name with `#`, in backticks or with an underscore brings the statements that hold it. The best hit
+    comes with `next_to`: what was written right before and after them.
 
     Every hit says when it was written, by whom and from which source, and who approved it. An empty list means that
     nothing stored fits. `score` is the share of the query that a hit covers.
