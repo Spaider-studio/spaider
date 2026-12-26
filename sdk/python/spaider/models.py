@@ -78,7 +78,7 @@ class QueryResult(BaseModel):
     iterations_used: int = 1
     re_query_happened: bool = False
     confidence_score: float = Field(default=1.0, ge=0.0, le=1.0, description="How clearly the facts are about it")
-    complete: Optional[bool] = Field(default=None, description="False if the search did not find something that was asked")
+    complete: Optional[bool] = Field(default=None, description="False if the search did not find all that was asked")
     verifier_feedback: Optional[list[str]] = None
 
 
