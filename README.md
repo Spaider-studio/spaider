@@ -82,7 +82,7 @@ Experimental, and not where the work goes right now: [on-device memory for robot
 
 - That retired and deleted facts stay gone, and who may retire them, is covered by [tests](backend/tests/core) against a real Neo4j. There is no independent benchmark of it yet.
 - SpAIder does not answer questions better than its competitors. On private data a model can't already know (16 questions), `gpt-4o-mini` alone scores **0.00** and with SpAIder **0.96** (95% CI 0.89 to 1.00, judged by `gpt-4o`, measured on 0.5.0). In earlier head-to-head tests it was statistically tied with two of them.
-- For one coding agent, SpAIder is no better than a file of notes. In 11 tasks that depend on an earlier decision, the agent solved none with only the code, 10 with 2,700 notes in SpAIder, and 11 with the same notes in one file that it can search. Several agents or people with one memory are not tested yet.
+- For one coding agent, SpAIder is no better than a file of notes. In 11 tasks that we chose because the code alone was not enough, the agent solved 10 with 2,700 notes in SpAIder, and 11 with the same notes in one file that it can search. Several agents or people with one memory are not tested yet.
 
 Methods and full results: [benchmarks](docs/benchmarks.md).
 

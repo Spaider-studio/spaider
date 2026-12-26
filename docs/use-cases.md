@@ -138,6 +138,6 @@ spaider grant revoke ID_OF_THE_GRANT
 
 ## What to expect
 
-- Whether a memory shared by several agents or people makes coding agents better has not been measured. For one agent, it helps against having no notes, but [a file of notes does the same](benchmarks.md#does-the-memory-help-a-coding-agent-yes-but-no-more-than-a-file). What is tested is that they get the same facts, and that replaced ones stay out.
+- Whether a memory shared by several agents or people makes coding agents better has not been measured. For one agent, it helps against having no notes, but [a file of notes did at least as well](benchmarks.md#does-the-memory-help-a-coding-agent-yes-but-no-more-than-a-file). What is tested is that they get the same facts, and that replaced ones stay out.
 - Reviews cover new statements. Editors and stewards can still change and delete facts directly. Agents connected as above are contributors, who can't.
 - A statement is as good as its wording. "We deploy the shop with Fly.io" is found later, "we use the other one now" is not.
