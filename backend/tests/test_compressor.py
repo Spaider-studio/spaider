@@ -122,6 +122,36 @@ async def test_extract_strips_markdown_code_block(compressor):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("behind", [
+    "}",
+    '\n{"nodes": [], "edges": []}',
+    "\nThat is all I found. :}",
+])
+@pytest.mark.parametrize("fenced", [False, True])
+async def test_extract_takes_the_first_object_if_something_follows_it(compressor, behind, fenced):
+    answer = SAMPLE_JSON + behind
+    with patch("litellm.acompletion", new_callable=AsyncMock) as mock_llm:
+        mock_llm.return_value = _mock_litellm_response(f"```json\n{answer}\n```" if fenced else answer)
+        payload = await compressor.extract("test")
+
+    assert len(payload.nodes) == 3
+    assert mock_llm.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_extract_still_refuses_a_broken_object(compressor):
+    """A complete object inside a broken one is not taken in its place."""
+    from app.services.compressor import ExtractionError
+
+    with patch("litellm.acompletion", new_callable=AsyncMock) as mock_llm:
+        mock_llm.return_value = _mock_litellm_response(SAMPLE_JSON[:-1])
+        with pytest.raises(ExtractionError) as excinfo:
+            await compressor.extract("test")
+
+    assert "JSON parse error" in excinfo.value.last_error
+
+
+@pytest.mark.asyncio
 async def test_extract_empty_text_returns_empty_payload(compressor):
     """Empty/blank text should return an empty GraphPayload without calling LLM."""
     with patch("litellm.acompletion", new_callable=AsyncMock) as mock_llm:
