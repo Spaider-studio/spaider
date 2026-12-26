@@ -371,6 +371,21 @@ _DEFAULT_CLEARANCE = 1
 # Response type
 # ---------------------------------------------------------------------------
 
+def _notes_of(fitting: Optional[list[dict]]) -> list[dict]:
+    """What goes to the model word for word: quick notes, what holds an exact name of the question, and what
+    was written next to the best hits. Each statement once."""
+    notes: dict[str, dict] = {}
+    for hit in fitting or []:
+        if hit["type"] == "episode" or "exact" in hit:
+            notes.setdefault(hit["text"], hit)
+    for hit in fitting or []:
+        for item in hit.get("next_to", []):
+            of = f'"{hit["text"][:40]}"'
+            notes.setdefault(item["text"], {**item, "agent_id": hit["agent_id"], "of": of,
+                                            "occurred_at": item["written_at"]})
+    return list(notes.values())
+
+
 class QueryDeadlineExceeded(RuntimeError):
     """The query ran past ``query_deadline_seconds``."""
 
@@ -656,7 +671,7 @@ class QueryService:
 
                 hits = await RecallService(self._graph._driver, known).recall(RecallQuery(
                     agent_id, text=question, limit=_NOTES, clearance=clearance, federated=True,
-                    names=True,
+                    names=True, exact=True, neighbours=True,
                     min_relevance=settings.query_min_relevance, min_similarity=settings.query_min_similarity,
                 ))
                 found |= {hit["id"]: hit for hit in hits}
@@ -669,15 +684,14 @@ class QueryService:
     def _note_lines(fitting: Optional[list[dict]], context_nodes: list, source: str) -> list[str]:
         """Quick notes as evidence. They are not in the graph until the sleep cycle has read them."""
         lines = []
-        for note in fitting or []:
-            if note["type"] != "episode":
-                continue
+        for note in _notes_of(fitting):
             context_nodes.append(SimpleNamespace(
                 id=note["id"], label=note["text"][:80], agent_id=note["agent_id"], clearance_level=1,
                 text=note["text"],
             ))
-            written = f" (written {note['occurred_at'][:10]})" if note["occurred_at"] else ""
-            lines.append(f"[n{len(context_nodes)}] [Source: {source}] - Note{written}: {note['text'][:_NOTE_CHARS]}")
+            written = f" (written {note['occurred_at'][:10]})" if note.get("occurred_at") else ""
+            kind = f"Note written right {note['where']} {note['of']}" if "where" in note else "Note"
+            lines.append(f"[n{len(context_nodes)}] [Source: {source}] - {kind}{written}: {note['text'][:_NOTE_CHARS]}")
         return lines
 
     async def _cited(self, agent_id: str, citations: list[dict]) -> list[dict]:
@@ -1809,7 +1823,10 @@ class QueryService:
             query_id=query_id,
             citations=citations,
             complete=verifier_result.is_sufficient if verifier_result else None,
-            notes=[{"id": hit["id"], "text": hit["text"]} for hit in fitting or [] if hit["type"] == "episode"],
+            notes=[
+                {"id": note["id"], "text": note["text"], **({"next_to": True} if "where" in note else {})}
+                for note in _notes_of(fitting)
+            ],
         )
 
         self._learn_from_answer(agent_id, memory_mode, result, context_nodes)
