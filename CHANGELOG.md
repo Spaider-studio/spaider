@@ -43,7 +43,7 @@ A Studio in plain words that starts with what waits for you, and a memory that s
 
 - **An agent finds a note that uses other words.** Where nothing clearly fits, `spaider.recall` shows up to three statements that come close, and says that they may be about something else. In our own notes, the right one was often there, but not shown. The API still returns only what fits.
 - **`spaider doctor` warns before the disk is full.** Neo4j stops for good when it can no longer write.
-- **A test of whether the memory helps a coding agent,** with an honest result: not shown. 12 tasks, 108 runs. SpAIder solved one task more than the code alone, and a plain file with the same 63 notes did at least as well. See [benchmarks](docs/benchmarks.md#does-the-memory-help-a-coding-agent-not-shown).
+- **A test of whether the memory helps a coding agent,** with an honest result: not shown. 12 tasks, 108 runs. SpAIder solved one task more than the code alone, and a plain file with the same 63 notes did at least as well. See [benchmarks](docs/benchmarks.md#the-first-test-too-easy-to-show-anything).
 
 ### Changed
 
