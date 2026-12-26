@@ -397,7 +397,7 @@ class QueryResult:
     ) -> None:
         # Quick notes among the evidence. They are not nodes, so they are not in the subgraph.
         self.notes = notes or []
-        # Whether everything that was asked is stored. None if it was not judged.
+        # Whether the search found everything that was asked. None if it was not judged.
         self.complete = complete
         self.query_id = query_id
         self.citations = citations or []

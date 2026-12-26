@@ -951,7 +951,7 @@ class SemanticCompressor:
             raw = self._strip_markdown(last_raw)
 
             try:
-                data = json.loads(raw)
+                data = self._first_object(raw)
             except json.JSONDecodeError as exc:
                 last_error = f"JSON parse error: {exc}"
                 logger.warning("Attempt %d/%d: JSON parse error: %s", attempt, _MAX_RETRIES, exc)
@@ -977,6 +977,18 @@ class SemanticCompressor:
             last_error=last_error,
             last_raw=last_raw,
         )
+
+    @staticmethod
+    def _first_object(raw: str):
+        """The first complete JSON object, whatever the model wrote behind it. A broken one still raises.
+
+        So does a small object in front of the real one: another try is better than an empty graph.
+        """
+        if raw.startswith("{"):
+            data, _ = json.JSONDecoder().raw_decode(raw)
+            if "nodes" in data:
+                return data
+        return json.loads(raw)
 
     @staticmethod
     def _strip_markdown(raw: str) -> str:

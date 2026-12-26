@@ -226,6 +226,39 @@ async def test_call_tool_query_uses_agent_id_from_context():
 
 
 @pytest.mark.asyncio
+async def test_an_incomplete_answer_says_the_search_did_not_find_the_rest():
+    """Not found is not the same as never stored: an agent that reads the latter stops looking."""
+    _AGENT_ID.set("agent-x")
+    result = type("R", (), {
+        "answer": "We deploy the shop with Heroku.",
+        "confidence_score": 0.95,
+        "iterations_used": 1,
+        "from_cache": False,
+        "subgraph": GraphPayload(nodes=[Node(id="n1", label="Shop", type="PRODUCT")], edges=[]),
+        "complete": False,
+        "verifier_feedback": ["deployment steps"],
+    })()
+    fake_qs = AsyncMock()
+    fake_qs.query_nl = AsyncMock(return_value=result)
+
+    with patch.object(mcp_module, "_get_query_service", return_value=fake_qs), patch.object(
+        mcp_module, "fire_replay_event"
+    ):
+        text = (await call_tool("spaider.query", {"question": "How do we deploy the shop?"}))[0].text
+
+    assert "never stored" not in text
+    assert "Complete: no. The search did not find the rest (deployment steps)." in text
+    assert "Try other words or an exact name." in text
+
+
+@pytest.mark.asyncio
+async def test_the_query_tool_does_not_promise_to_know_what_was_never_stored():
+    query_tool = next(t for t in await list_tools() if t.name == "spaider.query")
+    assert "never stored" not in query_tool.description
+    assert "the search did not find a part of it" in query_tool.description
+
+
+@pytest.mark.asyncio
 async def test_call_tool_query_surfaces_fact_descriptions_separately():
     """when the subgraph contains FACT-type nodes, their
     descriptions must appear in a dedicated `Top supporting facts:`

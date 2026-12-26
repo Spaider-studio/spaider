@@ -11,6 +11,11 @@ for their released versions. The release process is documented in
 
 ## [Unreleased]
 
+### Fixed
+
+- **An incomplete answer no longer says that the rest was never stored.** It says that the search did not find it, and to try other words or an exact name.
+- **A statement is no longer refused because the model wrote something behind its JSON.** The first complete object is taken.
+
 ## [0.10.0] - 2026-12-25
 
 One look for the Studio, the website and the docs. The Studio is light or dark, as your device is.
