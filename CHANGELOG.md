@@ -14,7 +14,7 @@ for their released versions. The release process is documented in
 ### Changed
 
 - **The search shows what was written next to a hit.** `recall` adds `next_to` to its best three hits: the statement written right before and right after it, by the same author, from the same source and session, within ten minutes. `query` hands those to the model as well. Who may not find a statement by search does not see it here either.
-- **An exact number or name finds its statements.** A number such as `#2914`, a name in backticks or quotes, or a word that hardly any statement holds, puts the statements that hold it first. They take at most two thirds of the places.
+- **An exact number or name finds its statements.** A number such as `#2914`, a name in backticks or quotes, or a word that hardly any statement holds, puts the statements that hold it first and names them in `exact`. They take at most two thirds of the places.
 - Answers are longer by those neighbours. No data migration. Two indexes are created at the next start and fill in the background.
 
 ### Fixed
