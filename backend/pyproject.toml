@@ -47,7 +47,7 @@ spaider-mcp = "app.mcp_stdio:main"
 
 [project.optional-dependencies]
 # Java for Neo4j where there is no Docker. Neo4j 5.23 runs on Java 17 and 21.
-native = ["jdk4py>=21.0.13,<22"]
+native = ["jdk4py>=21.0.13,<26"]
 # For a workstation and CI: `uv sync --extra dev` in backend/. Not in the images.
 dev = [
     "pytest==9.2.0",

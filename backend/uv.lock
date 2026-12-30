@@ -1847,14 +1847,14 @@ wheels = [
 
 [[package]]
 name = "jdk4py"
-version = "21.0.13.1"
+version = "25.0.5.1"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7d/65/ca8f75c99de1ddf01b7821391dcc2b67b2275f867f7f1e37f67b7a38ed2b/jdk4py-21.0.13.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:7df5a59ef40709acd6a380e8c7dc71b8cbfa86546ba9a98558736be5a45bff3e", size = 29903392, upload-time = "2026-11-23T09:39:56.232Z" },
-    { url = "https://files.pythonhosted.org/packages/e4/f2/86211abb8a532b75ad6a9d5990fa39b989ce612e47c1e400d7dfefb50ea9/jdk4py-21.0.13.1-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:30773865a98fb13ebfd9fd578f3826db0f97dd53f4110b8319c1ab698b2f3b11", size = 31094390, upload-time = "2026-11-23T09:40:00.698Z" },
-    { url = "https://files.pythonhosted.org/packages/67/0e/29544bd75288b827ebb7f39970754f3abfa1e8c3bdc2358059a2304b860b/jdk4py-21.0.13.1-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:8b732a11659bacc97414a2f5f0d7b33cdf3feaa6f1e77346d419c9a68079bef2", size = 33789272, upload-time = "2026-11-23T09:40:04.962Z" },
-    { url = "https://files.pythonhosted.org/packages/09/9c/705fba90518488a5a48ab7820bb9d5f8194657def8d4c92be25a9184ef5f/jdk4py-21.0.13.1-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:0a33a1f5ebec0f92db30e5635c190ce25ab4dab94ac1cf97df24c08ce4158cbd", size = 34383283, upload-time = "2026-11-23T09:40:09.621Z" },
-    { url = "https://files.pythonhosted.org/packages/1c/45/e82d71b89ee5a1df31e53a6a42c2cb832cb0e0333738acc98a3e93ebb093/jdk4py-21.0.13.1-py3-none-win_amd64.whl", hash = "sha256:12c4f7b98ba96cf74df6a8e90740e27b4e5b83c0c58e20dd7d7bede10868994b", size = 30864793, upload-time = "2026-11-23T09:40:14.159Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/d4/d997fc7a5d82878016d6fedae66e4cd9a7013f195ff92625ad719656c73d/jdk4py-25.0.5.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:13a20f55a743fc5cc211980915549f63c68830d188a16e79eb1e68eee107bca2", size = 30002896, upload-time = "2026-11-20T19:39:19.649Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/c1/0188ec35a603662272274da2644b3601c1c9aa5c266e18c5bccbdd25bf4f/jdk4py-25.0.5.1-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:b128a1d959a8d0a5b24502d672655af0e80ebf57565c1c7786c5be2a675e5d72", size = 31359441, upload-time = "2026-11-20T19:39:22.981Z" },
+    { url = "https://files.pythonhosted.org/packages/21/63/b62fcdbc1a186330c45beb60ba0db4ec827a387eb850b0c42b90503938f9/jdk4py-25.0.5.1-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:c301be7519ab32b10b40fe8b541167dce2e3ea19d575af236d86932cdabf0d94", size = 34746808, upload-time = "2026-11-20T19:39:26.215Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/7f/6647eb46d22167085af910f11776630f3027f67447104b857054bfb769b4/jdk4py-25.0.5.1-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:b989b35d24f704cb40b402a82003d131056bf2b9794c33acb84bf42b5ebffd34", size = 35695265, upload-time = "2026-11-20T19:39:29.363Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/14/4baef08289d39b90bf31229b194b517c46e4b50dc5037ce54fa23db5fbb6/jdk4py-25.0.5.1-py3-none-win_amd64.whl", hash = "sha256:faeb2e188e003a67c0b91a17a00f95ae0cf0e2f0803892d1e44c410eca0a08db", size = 31117266, upload-time = "2026-11-20T19:39:32.084Z" },
 ]
 
 [[package]]
@@ -4457,7 +4457,7 @@ requires-dist = [
     { name = "fakeredis", specifier = ">=2.26.0" },
     { name = "fastapi", specifier = "==0.168.4" },
     { name = "httpx", specifier = "==0.29.0" },
-    { name = "jdk4py", marker = "extra == 'native'", specifier = ">=21.0.13,<22" },
+    { name = "jdk4py", marker = "extra == 'native'", specifier = ">=21.0.13,<26" },
     { name = "levenshtein", specifier = ">=0.26.0" },
     { name = "litellm", specifier = ">=1.67.0" },
     { name = "markdown-it-py", specifier = ">=3.0.0" },
